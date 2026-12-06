@@ -1,0 +1,3538 @@
+/* ==========================================================================
+   KŌBŌ × Celeste — Unified Primary Shell Stylesheet (Light + Dark)
+   Scoped onto :root[data-ui="kobo"] body so host inline :root theme variables
+   (--text-scale, --motion-scale, fonts) still cascade cleanly while KŌBŌ owns
+   its warm-paper Light palette & obsidian-studio Dark palette consistently
+   across KŌBŌ views, hosted specialist workspaces (DSP/Tags/Settings), and
+   shared overlays (Signal Path, Audio Dialog, Context Menu, Record Room).
+   ========================================================================== */
+
+:root[data-ui="kobo"] body {
+  --canvas: #eae6df;
+  --surface: #f5f2ec;
+  --surface-2: #fcfbf8;
+  --well: #e2ddd4;
+  --well-deep: #d5cfc4;
+  --ink: #181817;
+  --ink-2: #56544e;
+  --muted: #8d8980;
+  --faint: #beb9af;
+  --line: rgba(24, 24, 23, 0.095);
+  --line-strong: rgba(24, 24, 23, 0.18);
+  --btn-hover-bg: #ffffff;
+  --deck-top-glow: rgba(255, 255, 255, 0.85);
+  --bay-bg: linear-gradient(145deg, #ece8e0, #dfd9ce);
+  --bay-rim: rgba(255, 255, 255, 0.7);
+  --screw-bg: #c9c3b8;
+  --ring-bg: #d5cfc4;
+  --wave-idle: #d2cdc3;
+  --lyr-idle: rgba(24, 24, 23, 0.28);
+  --lyr-near: rgba(24, 24, 23, 0.56);
+  --lyr-hover: rgba(24, 24, 23, 0.72);
+  --halo-stroke: rgba(24, 24, 23, 0.09);
+  --scroll-thumb: rgba(24, 24, 23, 0.16);
+
+  --signal: #e5481f;
+  --signal-hi: #f25b33;
+  --signal-soft: rgba(229, 72, 31, 0.11);
+  --green: #2d8a5b;
+  --green-soft: rgba(45, 138, 91, 0.11);
+  --blue: #2c64a8;
+  --blue-soft: rgba(44, 100, 168, 0.11);
+
+  --serif: "Georgia", "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  --sans: var(--font-ui, "Segoe UI Variable Text", "Segoe UI"), var(--font-cjk, "Microsoft YaHei UI", "PingFang SC"), sans-serif;
+  --mono: var(--font-mono, "Cascadia Mono", "JetBrains Mono", "Consolas"), monospace;
+  --ease: cubic-bezier(0.22, 0.82, 0.26, 1);
+
+  /* Shared semantic tokens for hosted DSP / Tags / Settings / AudioChain / Dialogs / Menus */
+  --bg: #eae6df;
+  --shell: #f5f2ec;
+  --bg-elevated: #f5f2ec;
+  --panel: #fcfbf8;
+  --panel-strong: #f5f2ec;
+  --panel-soft: #eae6df;
+  --panel-ink: #181817;
+  --panel-hover: rgba(24, 24, 23, 0.055);
+  --heading: #181817;
+  --text: #181817;
+  --on-muted: #56544e;
+  --accent: #e5481f;
+  --accent-strong: #c83a14;
+  --accent-2: #2d8a5b;
+  --accent-soft: rgba(229, 72, 31, 0.11);
+  --on-accent: #ffffff;
+  --row: #fcfbf8;
+  --row-hover: rgba(24, 24, 23, 0.045);
+  --row-active: rgba(229, 72, 31, 0.1);
+  --chip: #e2ddd4;
+  --focus: #e5481f;
+  --hover: rgba(24, 24, 23, 0.055);
+  --pressed: rgba(229, 72, 31, 0.13);
+  --input-bg: #fcfbf8;
+  --input-line: rgba(24, 24, 23, 0.16);
+  --menu-bg: #fcfbf8;
+  --overlay: rgba(24, 24, 23, 0.36);
+  --shadow: rgba(24, 24, 23, 0.22);
+}
+
+:root[data-ui="kobo"][data-theme="dark"] body {
+  --canvas: #131312;
+  --surface: #1b1a18;
+  --surface-2: #23221f;
+  --well: #161513;
+  --well-deep: #0e0d0c;
+  --ink: #f1ede6;
+  --ink-2: #b9b4aa;
+  --muted: #8a857c;
+  --faint: #57534c;
+  --line: rgba(241, 237, 230, 0.095);
+  --line-strong: rgba(241, 237, 230, 0.18);
+  --btn-hover-bg: #2c2b27;
+  --deck-top-glow: rgba(255, 255, 255, 0.04);
+  --bay-bg: linear-gradient(145deg, #21201d, #171614);
+  --bay-rim: rgba(255, 255, 255, 0.06);
+  --screw-bg: #3b3833;
+  --ring-bg: #2d2b27;
+  --wave-idle: #3c3a35;
+  --lyr-idle: rgba(241, 237, 230, 0.3);
+  --lyr-near: rgba(241, 237, 230, 0.6);
+  --lyr-hover: rgba(241, 237, 230, 0.8);
+  --halo-stroke: rgba(241, 237, 230, 0.11);
+  --scroll-thumb: rgba(241, 237, 230, 0.18);
+
+  --signal: #f06036;
+  --signal-hi: #ff744b;
+  --signal-soft: rgba(240, 96, 54, 0.16);
+  --green: #48b87e;
+  --green-soft: rgba(72, 184, 126, 0.16);
+  --blue: #5d97de;
+  --blue-soft: rgba(93, 151, 222, 0.16);
+
+  --bg: #131312;
+  --shell: #1b1a18;
+  --bg-elevated: #1b1a18;
+  --panel: #23221f;
+  --panel-strong: #1b1a18;
+  --panel-soft: #171614;
+  --panel-ink: #f1ede6;
+  --panel-hover: rgba(241, 237, 230, 0.06);
+  --heading: #f1ede6;
+  --text: #f1ede6;
+  --on-muted: #b9b4aa;
+  --accent: #f06036;
+  --accent-strong: #ff744b;
+  --accent-2: #48b87e;
+  --accent-soft: rgba(240, 96, 54, 0.16);
+  --on-accent: #ffffff;
+  --row: #23221f;
+  --row-hover: rgba(241, 237, 230, 0.055);
+  --row-active: rgba(240, 96, 54, 0.15);
+  --chip: #2c2a26;
+  --focus: #f06036;
+  --hover: rgba(241, 237, 230, 0.065);
+  --pressed: rgba(240, 96, 54, 0.2);
+  --input-bg: #1b1a18;
+  --input-line: rgba(241, 237, 230, 0.16);
+  --menu-bg: #23221f;
+  --overlay: rgba(0, 0, 0, 0.56);
+  --shadow: rgba(0, 0, 0, 0.48);
+}
+
+/* Primary KŌBŌ mode: hide ONLY classic chrome (.titlebar/.workspace/.player),
+   NOT .shell itself — so shared overlays (#chain-drawer, #now-playing) stay live & above #kobo-root. */
+:root[data-ui="kobo"] > body > .shell {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 120 !important;
+  background: transparent !important;
+  pointer-events: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+:root[data-ui="kobo"] > body > .shell > .titlebar,
+:root[data-ui="kobo"] > body > .shell > .workspace,
+:root[data-ui="kobo"] > body > .shell > .player,
+:root[data-ui="kobo"] #corner-orbit {
+  display: none !important;
+}
+
+:root[data-ui="kobo"] #now-playing,
+:root[data-ui="kobo"] #chain-scrim,
+:root[data-ui="kobo"] #chain-drawer {
+  pointer-events: auto;
+}
+
+:root[data-ui="kobo"] #now-playing { z-index: 120; }
+:root[data-ui="kobo"] #chain-scrim { z-index: 130; }
+:root[data-ui="kobo"] #chain-drawer { z-index: 135; }
+:root[data-ui="kobo"] #transport-dialog { z-index: 140; }
+:root[data-ui="kobo"] #transport-more-menu { z-index: 145; }
+:root[data-ui="kobo"] .rr-root { z-index: 160 !important; }
+:root[data-ui="kobo"] .track-selection-bar-host { z-index: 170; bottom: 88px; }
+:root[data-ui="kobo"] .track-context-menu,
+:root[data-ui="kobo"] .ui-popup { z-index: 240 !important; }
+:root[data-ui="kobo"] #recovery-overlay { z-index: 900 !important; }
+:root[data-ui="kobo"] #toast { z-index: 950 !important; }
+
+:root:not([data-ui="kobo"]) #kobo-root {
+  display: none !important;
+}
+
+/* Harmonize shared context menu & dialogs in KŌBŌ Light + Dark */
+:root[data-ui="kobo"] .track-context-menu,
+:root[data-ui="kobo"] .context-menu {
+  background: var(--menu-bg) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line-strong) !important;
+  border-radius: 13px !important;
+  box-shadow: 0 22px 48px -14px var(--shadow) !important;
+}
+
+:root[data-ui="kobo"] .modal-backdrop {
+  z-index: 310 !important;
+}
+
+/* Floating return pill when in passthrough mode (Tags / DSP / Settings) or Classic UI */
+.kobo-return-pill {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(229, 72, 31, 0.35);
+  background: rgba(229, 72, 31, 0.12);
+  color: #e5481f;
+  font-family: "Cascadia Mono", "JetBrains Mono", "Segoe UI", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.kobo-return-pill:hover {
+  background: #e5481f;
+  color: #ffffff;
+}
+
+.kobo-return-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ==========================================================================
+   #kobo-root — Exact KŌBŌ Design Draft Layout & Components
+   ========================================================================== */
+#kobo-root {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: calc(13px * var(--text-scale, 1));
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+#kobo-root *,
+#kobo-root *::before,
+#kobo-root *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+#kobo-root button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+#kobo-root input,
+#kobo-root select {
+  font: inherit;
+  color: inherit;
+}
+
+#kobo-root svg.i {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+#kobo-root .mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+#kobo-root .ell {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.shot #kobo-root * {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* 主框架：左侧全分类导轨 + 右侧(顶栏 / 内容区 / 纯图标底栏) */
+#kobo-root .app {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+}
+
+/* 左侧导轨：容纳全部 12 个分类页入口 */
+#kobo-root .k-rail {
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 0 12px;
+  justify-content: space-between;
+  z-index: 25;
+}
+
+#kobo-root .logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--surface-2);
+  display: grid;
+  place-items: center;
+  position: relative;
+  cursor: pointer;
+  flex: none;
+  box-shadow: 0 4px 10px rgba(24, 24, 23, 0.18);
+}
+
+#kobo-root .logo::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--signal);
+}
+
+#kobo-root .rail-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: center;
+}
+
+#kobo-root .rbtn {
+  width: 40px;
+  height: 35px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  position: relative;
+  transition: 0.14s;
+}
+
+#kobo-root .rbtn svg.i {
+  width: 16.5px;
+  height: 16.5px;
+}
+
+#kobo-root .rbtn:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+
+#kobo-root .rbtn.on {
+  background: var(--ink);
+  color: var(--surface-2);
+}
+
+#kobo-root .rbtn.on::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  width: 3px;
+  height: 16px;
+  border-radius: 0 3px 3px 0;
+  background: var(--signal);
+}
+
+/* 悬停气泡提示 */
+#kobo-root .rbtn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50px;
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  background: var(--ink);
+  color: var(--surface-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 9px;
+  border-radius: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s, transform 0.14s;
+  z-index: 60;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+}
+
+#kobo-root .rbtn[data-tip]:hover::after {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+#kobo-root .rail-div {
+  width: 22px;
+  height: 1px;
+  background: var(--line);
+  margin: 3px 0;
+}
+
+/* 右侧工作区 */
+#kobo-root .k-workspace {
+  display: grid;
+  grid-template-rows: 56px minmax(0, 1fr) 82px;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+/* 顶栏 */
+#kobo-root .topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 0 12px 0 22px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(245, 242, 236, 0.86);
+  backdrop-filter: blur(10px);
+  z-index: 20;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+#kobo-root .topbar button,
+#kobo-root .topbar input,
+#kobo-root .topbar select,
+#kobo-root .topbar label,
+#kobo-root .topbar a,
+#kobo-root .top-tools,
+#kobo-root .top-right,
+#kobo-root .crumbs {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+#kobo-root .top-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+#kobo-root .top-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 8px;
+  margin-right: 4px;
+  border-right: 1px solid var(--line);
+}
+
+#kobo-root .ib {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--ink-2);
+  position: relative;
+  transition: 0.14s;
+}
+
+#kobo-root .ib:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+
+#kobo-root .ib.on {
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+
+#kobo-root .ib.dot-on::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: var(--signal);
+}
+
+#kobo-root .ib:disabled {
+  opacity: 0.28;
+  cursor: default;
+  background: none;
+}
+
+#kobo-root .crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+#kobo-root .crumbs a {
+  color: var(--muted);
+  cursor: pointer;
+  padding: 3px 2px;
+  max-width: 210px;
+}
+
+#kobo-root .crumbs a:hover {
+  color: var(--signal);
+}
+
+#kobo-root .crumbs .cur {
+  color: var(--ink);
+  font-weight: 600;
+  cursor: default;
+}
+
+#kobo-root .crumbs .cur:hover {
+  color: var(--ink);
+}
+
+#kobo-root .crumbs .sl {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+#kobo-root .top-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+
+#kobo-root .k-search {
+  width: 224px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  color: var(--muted);
+  transition: 0.15s;
+}
+
+#kobo-root .k-search:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px rgba(24, 24, 23, 0.06);
+}
+
+#kobo-root .k-search svg.i {
+  width: 14px;
+  height: 14px;
+}
+
+#kobo-root .k-search input {
+  border: 0;
+  outline: 0;
+  background: none;
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+#kobo-root .k-search kbd {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--muted);
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+}
+
+#kobo-root .dac-pill {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+#kobo-root .dac-pill:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+#kobo-root .dac-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px rgba(45, 138, 91, 0.16);
+}
+
+#kobo-root .classic-pill {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: 0.14s;
+}
+
+#kobo-root .classic-pill:hover {
+  border-color: var(--signal);
+  color: var(--signal);
+}
+
+#kobo-root .source-select {
+  appearance: none;
+  height: 30px;
+  padding: 0 24px 0 11px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+  outline: none;
+}
+
+#kobo-root .source-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+#kobo-root .source-wrap svg.i {
+  position: absolute;
+  right: 8px;
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+#kobo-root .vsep {
+  width: 1px;
+  height: 15px;
+  background: var(--line);
+  margin: 0 3px;
+}
+
+#kobo-root .win {
+  width: 32px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--muted);
+}
+
+#kobo-root .win svg.i {
+  width: 13.5px;
+  height: 13.5px;
+}
+
+#kobo-root .win:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+
+#kobo-root .win.close:hover {
+  background: #d93829;
+  color: #fff;
+}
+
+/* 主滚动区 */
+#kobo-root .scroll {
+  overflow-y: auto;
+  padding: 18px 30px 26px;
+  scrollbar-gutter: stable;
+}
+
+#kobo-root .scroll::-webkit-scrollbar {
+  width: 10px;
+}
+
+#kobo-root .scroll::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 10px;
+  border: 3px solid var(--canvas);
+}
+
+#kobo-root .k-page {
+  max-width: 1440px;
+  margin: 0 auto;
+  animation: koboPg 0.24s var(--ease) both;
+}
+
+@keyframes koboPg {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* 页面通用头部与按钮 */
+#kobo-root .ph {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+
+#kobo-root .k-eyebrow {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  color: var(--signal);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+#kobo-root .ph h1 {
+  font-family: var(--serif);
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+  margin: 4px 0 4px;
+}
+
+#kobo-root .meta {
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#kobo-root .meta .dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+#kobo-root .actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+#kobo-root .btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  white-space: nowrap;
+  box-shadow: 0 1px 0 rgba(24, 24, 23, 0.04);
+  transition: 0.14s;
+}
+
+#kobo-root .btn:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+  background: var(--btn-hover-bg);
+}
+
+#kobo-root .btn svg.i {
+  width: 14px;
+  height: 14px;
+}
+
+#kobo-root .btn.primary {
+  background: var(--signal);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 6px 16px -6px rgba(229, 72, 31, 0.65);
+}
+
+#kobo-root .btn.primary:hover {
+  background: var(--signal-hi);
+}
+
+#kobo-root .btn.icon {
+  width: 34px;
+  padding: 0;
+  justify-content: center;
+}
+
+#kobo-root .btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+#kobo-root .btn.ghost:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+
+#kobo-root .sort-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+#kobo-root .sort-wrap select {
+  appearance: none;
+  height: 34px;
+  padding: 0 28px 0 44px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+#kobo-root .sort-wrap .slbl {
+  position: absolute;
+  left: 12px;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+#kobo-root .sort-wrap .schev {
+  position: absolute;
+  right: 9px;
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+#kobo-root .seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  gap: 2px;
+}
+
+#kobo-root .seg button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transition: 0.14s;
+}
+
+#kobo-root .seg button:hover {
+  color: var(--ink);
+}
+
+#kobo-root .seg button.on {
+  background: var(--surface-2);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(24, 24, 23, 0.12);
+}
+
+#kobo-root .filter-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+#kobo-root .fchip {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  transition: 0.14s;
+}
+
+#kobo-root .fchip:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+#kobo-root .fchip.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface-2);
+  font-weight: 600;
+}
+
+#kobo-root .sec-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 11px;
+  gap: 12px;
+}
+
+#kobo-root .sec-h h2 {
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 700;
+  display: inline;
+}
+
+#kobo-root .sec-h .sub {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+  margin-left: 9px;
+}
+
+#kobo-root .sec-h .more {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#kobo-root .sec-h .more:hover {
+  color: var(--signal);
+}
+
+#kobo-root .sec-h .more svg.i {
+  width: 13px;
+  height: 13px;
+}
+
+/* ==================== 0. 主页 ==================== */
+#kobo-root .home-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+#kobo-root .deck {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 18px 24px;
+  display: grid;
+  grid-template-columns: 238px minmax(0, 1fr) 244px;
+  gap: 24px;
+  align-items: center;
+  box-shadow: 0 18px 38px -26px var(--shadow), 0 1px 0 var(--deck-top-glow) inset;
+  position: relative;
+  overflow: hidden;
+}
+
+#kobo-root .deck-serial {
+  position: absolute;
+  top: 12px;
+  right: 20px;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  color: var(--muted);
+}
+
+#kobo-root .platter-bay {
+  position: relative;
+  width: 232px;
+  height: 198px;
+  border-radius: 15px;
+  background: var(--bay-bg);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.12), inset 0 -1px 0 var(--bay-rim);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+#kobo-root .screw {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--screw-bg);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+
+#kobo-root .screw.tl { top: 9px; left: 9px; }
+#kobo-root .screw.tr { top: 9px; right: 9px; }
+#kobo-root .screw.bl { bottom: 9px; left: 9px; }
+#kobo-root .screw.br { bottom: 9px; right: 9px; }
+
+#kobo-root .vinyl-ring {
+  position: relative;
+  width: 168px;
+  height: 168px;
+  border-radius: 50%;
+  background: var(--ring-bg);
+  padding: 4px;
+  margin-right: 16px;
+  box-shadow: 0 12px 24px -8px rgba(0, 0, 0, 0.42), inset 0 1px 2px var(--bay-rim);
+}
+
+#kobo-root .k-vinyl {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  position: relative;
+  background:
+    radial-gradient(circle at 50% 50%, #191918 0 4%, var(--label-c1, #2d6b7c) 4.5% 29%, rgba(255, 255, 255, 0.22) 29% 30%, #10100f 30.5% 33%, transparent 33.5%),
+    conic-gradient(from 28deg, transparent 0 12%, rgba(255, 255, 255, 0.12) 19%, transparent 28% 62%, rgba(255, 255, 255, 0.09) 69%, transparent 78% 100%),
+    repeating-radial-gradient(circle at 50% 50%, #222220 0 1.6px, #111110 1.6px 3.6px);
+  animation: koboSpin 16s linear infinite;
+}
+
+#kobo-root .k-vinyl.paused {
+  animation-play-state: paused;
+}
+
+@keyframes koboSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+#kobo-root .spindle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #b5afa4);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+#kobo-root .label-code {
+  position: absolute;
+  left: 50%;
+  top: 36%;
+  transform: translate(-50%, -50%);
+  font-family: var(--mono);
+  font-size: 6px;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.88);
+  font-weight: 700;
+}
+
+#kobo-root .tonearm-wrap {
+  position: absolute;
+  right: 14px;
+  top: 18px;
+  width: 36px;
+  height: 152px;
+  transform-origin: 18px 18px;
+  transform: rotate(17deg);
+  transition: transform 0.5s var(--ease);
+  pointer-events: none;
+  z-index: 4;
+}
+
+#kobo-root .tonearm-wrap.lifted {
+  transform: rotate(-4deg);
+}
+
+#kobo-root .arm-base {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  margin: 3px auto 0;
+  background: radial-gradient(circle at 35% 30%, #faf8f4, #bfb9ae);
+  border: 1px solid rgba(24, 24, 23, 0.18);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.22);
+  display: grid;
+  place-items: center;
+}
+
+#kobo-root .arm-base::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #2b2a28;
+}
+
+#kobo-root .arm-rod {
+  width: 3px;
+  height: 100px;
+  margin: -3px auto 0;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #e9e5de, #9c968b, #f7f5f0);
+  box-shadow: 2px 4px 8px rgba(0, 0, 0, 0.2);
+}
+
+#kobo-root .arm-head {
+  width: 12px;
+  height: 22px;
+  margin: -2px auto 0;
+  border-radius: 3px 3px 5px 5px;
+  background: #1c1c1b;
+  transform: rotate(18deg) translateX(-3.5px);
+  position: relative;
+}
+
+#kobo-root .arm-head::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: 3.5px;
+  width: 5px;
+  height: 2px;
+  background: var(--signal);
+}
+
+#kobo-root .rpm-tag {
+  position: absolute;
+  left: 12px;
+  bottom: 9px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  color: var(--ink-2);
+}
+
+#kobo-root .rpm-tag i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 6px rgba(229, 72, 31, 0.65);
+}
+
+#kobo-root .rpm-tag.off i {
+  background: #b4afa6;
+  box-shadow: none;
+}
+
+#kobo-root .deck-info {
+  min-width: 0;
+}
+
+#kobo-root .deck-info h1 {
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  margin: 4px 0 5px;
+}
+
+#kobo-root .deck-meta {
+  font-size: 13px;
+  color: var(--ink-2);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+#kobo-root .deck-meta strong {
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#kobo-root .deck-meta strong:hover {
+  color: var(--signal);
+}
+
+#kobo-root .deck-meta .dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+#kobo-root .tag-row {
+  display: flex;
+  gap: 5px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+#kobo-root .pill {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  letter-spacing: 0.03em;
+}
+
+#kobo-root .pill.hi {
+  background: var(--signal-soft);
+  border-color: rgba(229, 72, 31, 0.28);
+  color: var(--signal);
+  font-weight: 600;
+}
+
+#kobo-root .pill.dsd {
+  background: var(--blue-soft);
+  border-color: rgba(44, 100, 168, 0.28);
+  color: var(--blue);
+  font-weight: 600;
+}
+
+#kobo-root .pill.dac {
+  background: var(--green-soft);
+  border-color: rgba(45, 138, 91, 0.28);
+  color: var(--green);
+  font-weight: 600;
+}
+
+/* 104 根纤细声学波形 */
+#kobo-root .wave-wrap {
+  margin-top: 12px;
+}
+
+#kobo-root .wave {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  cursor: pointer;
+}
+
+#kobo-root .wave span {
+  width: 1.5px;
+  min-width: 1.5px;
+  border-radius: 1px;
+  background: var(--wave-idle);
+  transition: background 0.12s;
+}
+
+#kobo-root .wave span.done {
+  background: var(--ink);
+}
+
+#kobo-root .wave span.head {
+  background: var(--signal);
+}
+
+#kobo-root .wave:hover span.done {
+  background: var(--signal);
+}
+
+#kobo-root .time-row {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+#kobo-root .deck-cta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+#kobo-root .upnext {
+  border-left: 1px solid var(--line);
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#kobo-root .upnext-h {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.15em;
+  color: var(--muted);
+}
+
+#kobo-root .upnext-h button:hover {
+  color: var(--signal);
+}
+
+#kobo-root .qitem {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 7px;
+  border-radius: 9px;
+  cursor: pointer;
+  text-align: left;
+  transition: 0.14s;
+}
+
+#kobo-root .qitem:hover {
+  background: var(--surface);
+}
+
+#kobo-root .qitem.active {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+#kobo-root .qitem .mini-cv {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex: none;
+}
+
+#kobo-root .qitem .mini-cv svg,
+#kobo-root .qitem .mini-cv img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+#kobo-root .qitem strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#kobo-root .qitem.active strong {
+  color: var(--signal);
+}
+
+#kobo-root .qitem small {
+  display: block;
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-top: 1px;
+}
+
+#kobo-root .qitem .qd {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+#kobo-root .pulse-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+#kobo-root .pulse-card {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 11px 16px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  text-align: left;
+  transition: 0.16s;
+}
+
+#kobo-root .pulse-card:hover {
+  border-color: var(--ink);
+  transform: translateY(-1px);
+}
+
+#kobo-root .pulse-card strong {
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+#kobo-root .pulse-card span {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+}
+
+#kobo-root .shelf {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+}
+
+#kobo-root .rec {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 10px 10px 12px;
+  cursor: pointer;
+  transition: transform 0.2s var(--ease), border-color 0.18s, box-shadow 0.2s;
+}
+
+#kobo-root .rec:hover {
+  transform: translateY(-3px);
+  border-color: var(--line-strong);
+  box-shadow: 0 14px 26px -20px rgba(24, 24, 23, 0.3);
+}
+
+#kobo-root .rec.active {
+  border-color: rgba(229, 72, 31, 0.45);
+}
+
+#kobo-root .rec-art {
+  position: relative;
+  border-radius: 9px;
+  overflow: hidden;
+  aspect-ratio: 1;
+}
+
+#kobo-root .rec-art svg,
+#kobo-root .rec-art img,
+#kobo-root .cv svg,
+#kobo-root .cv img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+#kobo-root .foil {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 5.5px;
+  border-radius: 4px;
+  background: rgba(252, 251, 248, 0.92);
+  color: var(--signal);
+  border: 1px solid rgba(24, 24, 23, 0.08);
+}
+
+#kobo-root .foil.dsd {
+  color: var(--blue);
+}
+
+#kobo-root .fab {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--signal);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transform: translateY(5px);
+  transition: 0.18s var(--ease);
+  box-shadow: 0 8px 16px -4px rgba(24, 24, 23, 0.45);
+}
+
+#kobo-root .fab svg.i {
+  width: 13.5px;
+  height: 13.5px;
+}
+
+#kobo-root .rec:hover .fab,
+#kobo-root .rec.active .fab,
+#kobo-root .pcard:hover .fab {
+  opacity: 1;
+  transform: none;
+}
+
+#kobo-root .rec-top {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 9px;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+}
+
+#kobo-root .rec h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 3px;
+}
+
+#kobo-root .rec p {
+  font-size: 11px;
+  color: var(--ink-2);
+  margin-top: 2px;
+}
+
+#kobo-root .bento {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+#kobo-root .panel {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px 18px;
+}
+
+#kobo-root .rank-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#kobo-root .rank-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 6px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: 0.14s;
+}
+
+#kobo-root .rank-item:hover {
+  background: var(--surface);
+}
+
+#kobo-root .rank-item .rn {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  width: 18px;
+}
+
+#kobo-root .rank-item .mini-cv {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex: none;
+}
+
+#kobo-root .rank-item .mini-cv svg,
+#kobo-root .rank-item .mini-cv img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+#kobo-root .rank-item strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+#kobo-root .rank-item small {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+#kobo-root .rhythm-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-bottom: 10px;
+}
+
+#kobo-root .rhythm-num {
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+#kobo-root .rhythm-num span {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  margin-left: 5px;
+}
+
+#kobo-root .rhythm-tag {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--signal);
+  background: var(--signal-soft);
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+#kobo-root .bars {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  align-items: end;
+  height: 66px;
+}
+
+#kobo-root .bcol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+#kobo-root .bstick {
+  width: 100%;
+  border-radius: 4px;
+  background: var(--well);
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+#kobo-root .bstick i {
+  display: block;
+  width: 100%;
+  border-radius: 4px;
+  background: var(--ink);
+  height: var(--h);
+}
+
+#kobo-root .bcol.today .bstick i {
+  background: var(--signal);
+}
+
+#kobo-root .bcol span {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+}
+
+#kobo-root .bcol.today span {
+  color: var(--signal);
+  font-weight: 700;
+}
+
+/* ==================== 曲目表 ==================== */
+#kobo-root .cv {
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  aspect-ratio: 1;
+  flex: none;
+  background: var(--well);
+}
+
+#kobo-root .table-card {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 6px 10px 10px;
+}
+
+#kobo-root .thead,
+#kobo-root .trow {
+  display: grid;
+  grid-template-columns: 38px 40px minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 1.35fr) 138px 34px 52px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px;
+}
+
+#kobo-root .thead {
+  height: 30px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--muted);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+
+#kobo-root .thead .r,
+#kobo-root .trow .r {
+  text-align: right;
+}
+
+#kobo-root .trow {
+  height: 52px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.12s;
+  border: 1px solid transparent;
+}
+
+#kobo-root .trow:hover {
+  background: var(--surface);
+}
+
+#kobo-root .trow.sel {
+  background: var(--well);
+  border-color: var(--line);
+}
+
+#kobo-root .trow.playing {
+  background: var(--signal-soft);
+  border-color: rgba(229, 72, 31, 0.24);
+}
+
+#kobo-root .trow.played {
+  opacity: 0.46;
+}
+
+#kobo-root .trow.played:hover {
+  opacity: 0.85;
+}
+
+#kobo-root .trow .n {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  display: grid;
+  place-items: center;
+}
+
+#kobo-root .trow .n svg.i {
+  display: none;
+  width: 13.5px;
+  height: 13.5px;
+  color: var(--signal);
+}
+
+#kobo-root .trow:hover .n .num {
+  display: none;
+}
+
+#kobo-root .trow:hover .n svg.i {
+  display: block;
+}
+
+#kobo-root .trow .cv {
+  width: 40px;
+  border-radius: 6px;
+}
+
+#kobo-root .tt {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+#kobo-root .trow.playing .tt {
+  color: var(--signal);
+}
+
+#kobo-root .ts {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+#kobo-root .ts.link:hover {
+  color: var(--signal);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#kobo-root .tsub {
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+#kobo-root .q {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+#kobo-root .dur {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+#kobo-root .fav-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+  opacity: 0;
+  transition: 0.14s;
+}
+
+#kobo-root .trow:hover .fav-btn,
+#kobo-root .fav-btn.on {
+  opacity: 1;
+}
+
+#kobo-root .fav-btn:hover {
+  color: var(--signal);
+  background: var(--signal-soft);
+}
+
+#kobo-root .fav-btn.on {
+  color: var(--signal);
+}
+
+#kobo-root .fav-btn.on svg {
+  fill: currentColor;
+}
+
+#kobo-root .eq {
+  display: inline-flex;
+  gap: 2px;
+  height: 12px;
+  align-items: flex-end;
+}
+
+#kobo-root .eq b {
+  width: 2.5px;
+  height: 100%;
+  background: var(--signal);
+  border-radius: 1.5px;
+  animation: koboEq 0.95s ease-in-out infinite;
+  transform-origin: bottom;
+}
+
+#kobo-root .eq b:nth-child(2) { animation-delay: -0.38s; }
+#kobo-root .eq b:nth-child(3) { animation-delay: -0.72s; }
+
+@keyframes koboEq {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+
+.shot #kobo-root .eq b:nth-child(1) { transform: scaleY(0.5); }
+.shot #kobo-root .eq b:nth-child(2) { transform: scaleY(1); }
+.shot #kobo-root .eq b:nth-child(3) { transform: scaleY(0.4); }
+
+/* ==================== 专辑 / 艺术家网格 ==================== */
+#kobo-root .agrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(186px, 1fr));
+  gap: 18px;
+}
+
+#kobo-root .argrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+  gap: 18px;
+}
+
+#kobo-root .arcard {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px 12px 14px;
+  text-align: center;
+  cursor: pointer;
+  transition: 0.2s var(--ease);
+}
+
+#kobo-root .arcard:hover {
+  transform: translateY(-3px);
+  border-color: var(--line-strong);
+  box-shadow: 0 14px 26px -20px rgba(24, 24, 23, 0.28);
+}
+
+#kobo-root .av-well {
+  width: 110px;
+  height: 110px;
+  margin: 0 auto;
+  border-radius: 50%;
+  padding: 5px;
+  background: var(--well);
+  border: 1px solid var(--line);
+}
+
+#kobo-root .av {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(85% 85% at 30% 22%, hsl(var(--h1) 46% 48%), hsl(var(--h2) 38% 24%));
+  color: #fcfbf8;
+  font-family: var(--serif);
+  font-size: 40px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+#kobo-root .arcard h3 {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-top: 12px;
+}
+
+#kobo-root .arcard p {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+/* ==================== 文件夹浏览 ==================== */
+#kobo-root .fwrap {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+#kobo-root .tree {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px 10px;
+  position: sticky;
+  top: 0;
+}
+
+#kobo-root .tree-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 8px 10px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+}
+
+#kobo-root .tree-head h4 {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: var(--muted);
+}
+
+#kobo-root .tree-add {
+  width: 100%;
+  margin-bottom: 8px;
+  justify-content: center;
+}
+
+#kobo-root .tn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  border-radius: 8px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#kobo-root .tn:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+#kobo-root .tn.on {
+  background: var(--signal-soft);
+  color: var(--signal);
+  font-weight: 600;
+}
+
+#kobo-root .tn .chev {
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
+}
+
+#kobo-root .tn .chev.open {
+  transform: rotate(90deg);
+}
+
+#kobo-root .tn .sp {
+  width: 12px;
+  flex: none;
+}
+
+#kobo-root .tn svg.fi {
+  width: 14px;
+  height: 14px;
+}
+
+#kobo-root .tn .cnt {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+#kobo-root .pathbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+
+#kobo-root .pathbar svg.i {
+  width: 13.5px;
+  height: 13.5px;
+  color: var(--signal);
+}
+
+#kobo-root .pathbar b {
+  color: var(--ink);
+}
+
+#kobo-root .fgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+#kobo-root .fcard {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  text-align: left;
+  transition: 0.15s;
+}
+
+#kobo-root .fcard:hover {
+  border-color: var(--ink);
+  transform: translateY(-2px);
+}
+
+#kobo-root .ficon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--signal-soft);
+  color: var(--signal);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+#kobo-root .fcard strong {
+  display: block;
+  font-size: 12.5px;
+}
+
+#kobo-root .fcard small {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  display: block;
+  margin-top: 2px;
+}
+
+#kobo-root .frows .thead,
+#kobo-root .frows .trow {
+  grid-template-columns: 38px 40px minmax(0, 2.2fr) minmax(0, 1.2fr) 138px 34px 52px;
+}
+
+/* ==================== 详情页 &（专辑）艺术家详情页 ==================== */
+#kobo-root .hero {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 22px 28px;
+  display: grid;
+  grid-template-columns: 228px minmax(0, 1fr);
+  gap: 30px;
+  align-items: end;
+  margin-bottom: 18px;
+  box-shadow: 0 16px 34px -24px rgba(24, 24, 23, 0.22);
+  position: relative;
+  overflow: hidden;
+}
+
+#kobo-root .hero-vinyl {
+  position: relative;
+  width: 218px;
+}
+
+#kobo-root .hero-vinyl .disc-out {
+  position: absolute;
+  top: 6%;
+  bottom: 6%;
+  right: -32px;
+  width: 184px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%, #191918 0 5%, hsl(var(--h1) 52% 46%) 5.5% 24%, #111 24.5% 27%, transparent 27.5%),
+    repeating-radial-gradient(circle, #242422 0 1.8px, #121211 1.8px 4px);
+  box-shadow: 0 12px 24px -8px rgba(24, 24, 23, 0.45);
+}
+
+#kobo-root .hero-vinyl .cv {
+  position: relative;
+  z-index: 1;
+  width: 202px;
+  border-radius: 12px;
+  box-shadow: 0 14px 26px -14px rgba(24, 24, 23, 0.42);
+}
+
+#kobo-root .hero > .mosaic {
+  width: 202px;
+  border-radius: 12px;
+}
+
+#kobo-root .hero h1 {
+  font-family: var(--serif);
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+  margin: 6px 0 8px;
+}
+
+#kobo-root .hero .by {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--signal);
+  cursor: pointer;
+}
+
+#kobo-root .hero .by:hover {
+  text-decoration: underline;
+}
+
+#kobo-root .facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  margin: 10px 0 16px;
+}
+
+#kobo-root .facts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+#kobo-root .facts svg.i {
+  width: 13px;
+  height: 13px;
+  color: var(--signal);
+}
+
+#kobo-root .hero.artist {
+  grid-template-columns: 156px minmax(0, 1fr);
+  gap: 24px;
+  padding: 20px 26px;
+}
+
+#kobo-root .hero.artist .av-well {
+  width: 152px;
+  height: 152px;
+  padding: 6px;
+}
+
+#kobo-root .hero.artist .av {
+  font-size: 56px;
+}
+
+#kobo-root .stats {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 2px;
+}
+
+#kobo-root .stats div {
+  padding-left: 12px;
+  border-right: 1px solid var(--line);
+}
+
+#kobo-root .stats div:first-child { padding-left: 0; }
+#kobo-root .stats div:last-child { border-right: 0; }
+
+#kobo-root .stats small {
+  display: block;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+#kobo-root .stats strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 700;
+  margin-top: 3px;
+}
+
+#kobo-root .block-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 0 2px;
+}
+
+#kobo-root .block-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+#kobo-root .block-title h2 {
+  font-family: var(--serif);
+  font-size: 19px;
+  font-weight: 700;
+}
+
+#kobo-root .block-title span {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--signal);
+  font-weight: 700;
+}
+
+#kobo-root .block-title small {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+#kobo-root .disc-row {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: var(--signal);
+  padding: 10px 10px 6px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+#kobo-root .disc-row svg.i {
+  width: 13px;
+  height: 13px;
+}
+
+#kobo-root .disc-row::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  margin-left: 8px;
+}
+
+#kobo-root .arows .thead,
+#kobo-root .arows .trow {
+  grid-template-columns: 38px minmax(0, 1fr) 138px 34px 52px;
+}
+
+#kobo-root .arows .trow {
+  height: 48px;
+}
+
+#kobo-root .drows .thead,
+#kobo-root .drows .trow {
+  grid-template-columns: 38px 40px minmax(0, 2.2fr) minmax(0, 1.5fr) 138px 34px 52px;
+}
+
+/* ==================== 播放队列 ==================== */
+#kobo-root .q-topdeck {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) 230px;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+#kobo-root .q-neigh {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  text-align: left;
+  transition: 0.15s;
+}
+
+#kobo-root .q-neigh:hover {
+  border-color: var(--ink);
+}
+
+#kobo-root .q-neigh-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+#kobo-root .q-neigh-row .cv {
+  width: 44px;
+  border-radius: 7px;
+}
+
+#kobo-root .q-neigh strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#kobo-root .q-neigh small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+#kobo-root .q-center {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px 18px;
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+
+#kobo-root .q-center .cv {
+  width: 76px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+#kobo-root .q-center-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+#kobo-root .q-center h2 {
+  font-family: var(--serif);
+  font-size: 21px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+#kobo-root .q-center p {
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-top: 2px;
+}
+
+#kobo-root .qrows .thead,
+#kobo-root .qrows .trow {
+  grid-template-columns: 28px 40px minmax(0, 1.8fr) minmax(0, 1.2fr) 110px 52px 32px;
+  height: 52px;
+}
+
+#kobo-root .qrows .thead {
+  height: 30px;
+}
+
+#kobo-root .qrows .cv {
+  width: 38px;
+  border-radius: 6px;
+}
+
+#kobo-root .grip {
+  color: var(--faint);
+  display: grid;
+  place-items: center;
+  cursor: grab;
+}
+
+#kobo-root .grip svg.i {
+  width: 14px;
+  height: 14px;
+}
+
+#kobo-root .trow .x {
+  opacity: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+#kobo-root .trow .x svg.i {
+  width: 13px;
+  height: 13px;
+}
+
+#kobo-root .trow:hover .x {
+  opacity: 1;
+}
+
+#kobo-root .trow .x:hover {
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+
+#kobo-root .nowtag {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--signal);
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-left: 7px;
+  vertical-align: 1px;
+}
+
+/* ==================== 聚合分类页 & 播放列表 ==================== */
+#kobo-root .create {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+
+#kobo-root .create input {
+  height: 34px;
+  width: 210px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  padding: 0 12px;
+  outline: none;
+  font-size: 12px;
+}
+
+#kobo-root .create input:focus {
+  border-color: var(--ink);
+}
+
+#kobo-root .pgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 18px;
+}
+
+#kobo-root .pcard {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 10px 10px 13px;
+  cursor: pointer;
+  transition: 0.2s var(--ease);
+}
+
+#kobo-root .pcard:hover {
+  transform: translateY(-3px);
+  border-color: var(--line-strong);
+}
+
+#kobo-root .mosaic {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  background: var(--surface-2);
+  border-radius: 9px;
+  overflow: hidden;
+  aspect-ratio: 1;
+}
+
+#kobo-root .mosaic .cv {
+  border-radius: 0;
+  width: 100%;
+}
+
+#kobo-root .pcard h3 {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-top: 10px;
+}
+
+#kobo-root .pcard p {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+#kobo-root .stars {
+  display: inline-flex;
+  gap: 1.5px;
+}
+
+#kobo-root .stars button {
+  color: var(--faint);
+  padding: 1px;
+  display: grid;
+  place-items: center;
+}
+
+#kobo-root .stars button svg.i {
+  width: 12.5px;
+  height: 12.5px;
+}
+
+#kobo-root .stars button.on {
+  color: var(--signal);
+}
+
+#kobo-root .stars button.on svg {
+  fill: currentColor;
+}
+
+#kobo-root .prows .thead,
+#kobo-root .prows .trow {
+  grid-template-columns: 38px 40px minmax(0, 2fr) minmax(0, 1.3fr) 94px 86px 34px 52px;
+}
+
+/* ==================== 底部播放状态栏 100% 纯图标化 ==================== */
+#kobo-root .transport {
+  background: var(--surface);
+  border-top: 1px solid var(--line-strong);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(380px, 1.35fr) minmax(0, 1fr);
+  align-items: center;
+  padding: 0 20px;
+  gap: 18px;
+  z-index: 30;
+  position: relative;
+}
+
+#kobo-root .tp-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+#kobo-root .tp-art {
+  position: relative;
+  cursor: pointer;
+  flex: none;
+}
+
+#kobo-root .tp-art .cv {
+  width: 50px;
+  border-radius: 8px;
+  box-shadow: 0 6px 14px -6px rgba(24, 24, 23, 0.35);
+}
+
+#kobo-root .tp-art .up-hint {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: rgba(24, 24, 23, 0.55);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: 0.15s;
+}
+
+#kobo-root .tp-art:hover .up-hint {
+  opacity: 1;
+}
+
+#kobo-root .tp-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+#kobo-root .tp-sub {
+  font-size: 11.5px;
+  color: var(--ink-2);
+  margin-top: 1px;
+}
+
+#kobo-root .tp-spec {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--signal);
+  margin-top: 2px;
+  letter-spacing: 0.03em;
+}
+
+#kobo-root .tp-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+#kobo-root .tp-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#kobo-root .tp-cluster {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+#kobo-root .tp-play {
+  width: 38px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--signal);
+  color: #fff;
+  margin: 0 6px;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 5px 14px -4px rgba(229, 72, 31, 0.65);
+  transition: 0.14s;
+}
+
+#kobo-root .tp-play:hover {
+  background: var(--signal-hi);
+  transform: scale(1.04);
+}
+
+#kobo-root .tp-play svg.i {
+  width: 16px;
+  height: 16px;
+}
+
+#kobo-root .prog {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 34px 1fr 34px;
+  gap: 9px;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+#kobo-root .prog span:last-child {
+  text-align: right;
+}
+
+#kobo-root .bar {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--well-deep);
+  position: relative;
+  cursor: pointer;
+}
+
+#kobo-root .bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--p);
+  background: var(--ink);
+  border-radius: 2px;
+}
+
+#kobo-root .bar i::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+#kobo-root .bar:hover i {
+  background: var(--signal);
+}
+
+#kobo-root .tp-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+#kobo-root .vol-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 4px;
+  padding: 0 8px;
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+}
+
+#kobo-root .vol-bar {
+  width: 74px;
+}
+
+/* ==================== 弹出面板 ==================== */
+#kobo-root .pop-menu {
+  position: fixed;
+  bottom: 90px;
+  z-index: 80;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  padding: 6px;
+  min-width: 176px;
+  box-shadow: 0 18px 38px -12px rgba(24, 24, 23, 0.32);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+
+#kobo-root .pop-menu.show {
+  display: flex;
+  animation: koboPg 0.18s var(--ease);
+}
+
+#kobo-root .pop-menu button {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--ink-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+#kobo-root .pop-menu button:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+
+#kobo-root .pop-menu button.on {
+  background: var(--signal-soft);
+  color: var(--signal);
+  font-weight: 600;
+}
+
+#kobo-root .audio-dlg {
+  position: fixed;
+  right: 20px;
+  bottom: 92px;
+  width: 368px;
+  z-index: 85;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  padding: 16px 18px;
+  box-shadow: 0 24px 48px -16px rgba(24, 24, 23, 0.36);
+  display: none;
+}
+
+#kobo-root .audio-dlg.show {
+  display: block;
+  animation: koboPg 0.2s var(--ease);
+}
+
+#kobo-root .audio-dlg-h {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+#kobo-root .audio-dlg-h h3 {
+  font-family: var(--serif);
+  font-size: 17px;
+}
+
+#kobo-root .mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin: 10px 0;
+}
+
+#kobo-root .mode-btn {
+  padding: 9px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  text-align: left;
+  transition: 0.14s;
+}
+
+#kobo-root .mode-btn strong {
+  display: block;
+  font-size: 12px;
+}
+
+#kobo-root .mode-btn small {
+  display: block;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+#kobo-root .mode-btn.on {
+  border-color: var(--signal);
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+
+#kobo-root .chain-drawer {
+  position: fixed;
+  top: 56px;
+  right: 0;
+  bottom: 82px;
+  width: 340px;
+  z-index: 75;
+  background: var(--surface-2);
+  border-left: 1px solid var(--line-strong);
+  padding: 18px 20px;
+  overflow-y: auto;
+  box-shadow: -16px 0 36px -18px rgba(24, 24, 23, 0.25);
+  display: none;
+}
+
+#kobo-root .chain-drawer.show {
+  display: block;
+  animation: koboPg 0.22s var(--ease);
+}
+
+#kobo-root .chain-node {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  margin-top: 7px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+
+#kobo-root .chain-node small {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--green);
+}
+
+/* ==================== 默认播放歌曲详情页 ==================== */
+#kobo-root .np {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: none;
+  overflow: hidden;
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+#kobo-root .np.show {
+  display: block;
+  animation: koboNpIn 0.34s var(--ease);
+}
+
+@keyframes koboNpIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+
+#kobo-root .np .tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(48% 58% at 24% 46%, hsl(var(--h1) 60% 72% / 0.22), transparent 72%),
+    radial-gradient(46% 52% at 80% 78%, hsl(var(--h2) 48% 66% / 0.14), transparent 72%);
+}
+
+#kobo-root .np-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 58px;
+  padding: 0 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 3;
+  border-bottom: 1px solid var(--line);
+  background: rgba(245, 242, 236, 0.72);
+  backdrop-filter: blur(10px);
+}
+
+#kobo-root .np-body {
+  position: absolute;
+  inset: 58px 0 0 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  align-items: center;
+  padding: 0 7vw 3vh;
+  gap: 5vw;
+}
+
+#kobo-root .np-left {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+#kobo-root .np-art {
+  position: relative;
+  width: min(350px, 30vw, 43vh);
+  aspect-ratio: 1;
+}
+
+#kobo-root .np-art .halo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 146%;
+  height: 146%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+#kobo-root .np-art .halo circle {
+  fill: none;
+  stroke: rgba(24, 24, 23, 0.08);
+  stroke-width: 1;
+}
+
+#kobo-root .np-art .halo circle.d {
+  stroke-dasharray: 2 7;
+  stroke: rgba(229, 72, 31, 0.26);
+}
+
+#kobo-root .np-art .cv {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  border-radius: 16px;
+  box-shadow: 0 32px 60px -24px rgba(24, 24, 23, 0.42);
+  border: 1px solid var(--line);
+}
+
+#kobo-root .np h1 {
+  font-family: var(--serif);
+  font-size: 30px;
+  margin-top: 22px;
+  font-weight: 700;
+}
+
+#kobo-root .np .artist {
+  font-size: 14px;
+  color: var(--signal);
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+#kobo-root .np .album {
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-top: 2px;
+}
+
+#kobo-root .np .tag-row {
+  justify-content: center;
+  margin-top: 10px;
+}
+
+#kobo-root .np .prog {
+  width: min(380px, 32vw);
+  margin-top: 18px;
+}
+
+#kobo-root .np-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+#kobo-root .np-play {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+  background: var(--signal);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 10px 24px -6px rgba(229, 72, 31, 0.65);
+}
+
+#kobo-root .np-play svg.i {
+  width: 19px;
+  height: 19px;
+}
+
+#kobo-root .lyrics {
+  height: 68vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 26vh 6px 32vh;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(transparent, #000 16%, #000 84%, transparent);
+  mask-image: linear-gradient(transparent, #000 16%, #000 84%, transparent);
+}
+
+#kobo-root .lyrics::-webkit-scrollbar {
+  display: none;
+}
+
+#kobo-root .lyrics p {
+  font-size: 17.5px;
+  font-weight: 500;
+  color: var(--lyr-idle);
+  line-height: 1.5;
+  cursor: pointer;
+  transition: color 0.18s, transform 0.18s, font-size 0.18s;
+}
+
+#kobo-root .lyrics p.tr {
+  font-size: 13.5px;
+  margin-top: -8px;
+  opacity: 0.72;
+}
+
+#kobo-root .lyrics p:hover {
+  color: var(--lyr-hover);
+}
+
+#kobo-root .lyrics p.near {
+  color: var(--lyr-near);
+}
+
+#kobo-root .lyrics p.cur {
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+#kobo-root .lyrics p.cur.tr {
+  font-family: var(--sans);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+#kobo-root .k-lyr-pin {
+  position: absolute;
+  right: 7vw;
+  bottom: 46px;
+  z-index: 4;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  box-shadow: 0 8px 20px -8px var(--shadow);
+}
+
+#kobo-root .k-lyr-pin[hidden] {
+  display: none;
+}
+
+#kobo-root .lyr-meta {
+  position: absolute;
+  right: 7vw;
+  bottom: 18px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  z-index: 2;
+}
+
+#kobo-root .k-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%) translateY(8px);
+  z-index: 120;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--surface-2);
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+  transition: 0.2s;
+}
+
+#kobo-root .k-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+
+/* ==========================================================================
+   Stage 2 & 3 Extensions: Hosted Specialist Workspaces, Dark Polish,
+   12-Week Heatmap, Pagination, Multi-Select, Drag-Drop & Empty States
+   ========================================================================== */
+
+#kobo-root .np-art .halo circle {
+  stroke: var(--halo-stroke) !important;
+}
+
+#kobo-root .scroll.is-hosted {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+#kobo-hosted-slot {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 18px 28px 28px;
+  background: var(--canvas);
+  color: var(--ink);
+  user-select: text;
+}
+
+#kobo-hosted-slot[hidden] {
+  display: none !important;
+}
+
+/* Give full-height hosted specialist apps (Tags / Settings) exact viewport fit */
+#kobo-hosted-slot > #tags-page,
+#kobo-hosted-slot > #settings-page {
+  padding: 0 !important;
+  max-width: 1520px;
+  margin: 0 auto;
+}
+
+#kobo-hosted-slot > #dsp-page {
+  padding: 0 0 24px !important;
+  max-width: 1520px;
+  margin: 0 auto;
+}
+
+/* Ensure hosted pages inherit KŌBŌ's crisp border/panel tokens cleanly */
+:root[data-ui="kobo"] #kobo-hosted-slot .page {
+  background: transparent;
+  color: var(--ink);
+}
+
+:root[data-ui="kobo"] #chain-drawer,
+:root[data-ui="kobo"] #transport-dialog,
+:root[data-ui="kobo"] #transport-more-menu {
+  background: var(--menu-bg);
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+/* Active highlight for topbar specialist tools & theme toggle */
+#kobo-root .top-tools .ib.on {
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+
+#kobo-root .vol-wrap.disabled {
+  opacity: 0.4;
+}
+
+#kobo-root .vol-wrap.disabled .vol-bar {
+  cursor: not-allowed;
+}
+
+/* Multi-select highlights (wired to shared track-menu.js) */
+#kobo-root .trow.context-selected {
+  background: var(--signal-soft) !important;
+  box-shadow: inset 2.5px 0 0 var(--signal);
+}
+
+#kobo-root .rec.context-selected {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+  border-radius: 14px;
+}
+
+/* Queue drag-and-drop states */
+#kobo-root .trow.is-dragging {
+  opacity: 0.42;
+}
+
+#kobo-root .trow.drop-before {
+  box-shadow: inset 0 2px 0 var(--signal);
+}
+
+#kobo-root .trow.drop-after {
+  box-shadow: inset 0 -2px 0 var(--signal);
+}
+
+#kobo-root .trow .grip {
+  cursor: grab;
+}
+
+#kobo-root .trow .grip:active {
+  cursor: grabbing;
+}
+
+/* Inline search (e.g. Queue search) */
+#kobo-root .k-inline-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+}
+
+#kobo-root .k-inline-search:focus-within {
+  border-color: var(--signal);
+}
+
+#kobo-root .k-inline-search input {
+  width: 170px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+/* 12-Week Listening Heatmap + Clickable Daily History */
+#kobo-root .k-heat-wrap {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+#kobo-root .k-heat-days {
+  display: grid;
+  grid-template-rows: repeat(7, 1fr);
+  gap: 3px;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+  text-align: right;
+}
+
+#kobo-root .k-heat-grid {
+  display: grid;
+  grid-template-rows: repeat(7, 12px);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(10px, 1fr);
+  gap: 3px;
+}
+
+#kobo-root .k-heat-cell {
+  width: 100%;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--well);
+  border: 1px solid transparent;
+  transition: transform 0.12s, border-color 0.12s;
+}
+
+#kobo-root .k-heat-cell:hover:not(:disabled) {
+  transform: scale(1.18);
+  border-color: var(--ink);
+}
+
+#kobo-root .k-heat-cell[aria-pressed="true"] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+#kobo-root .k-heat-cell:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+#kobo-root .k-heat-cell[data-level="1"] { background: color-mix(in srgb, var(--signal) 26%, var(--well)); }
+#kobo-root .k-heat-cell[data-level="2"] { background: color-mix(in srgb, var(--signal) 50%, var(--well)); }
+#kobo-root .k-heat-cell[data-level="3"] { background: color-mix(in srgb, var(--signal) 76%, var(--well)); }
+#kobo-root .k-heat-cell[data-level="4"] { background: var(--signal); }
+
+#kobo-root .k-heat-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+#kobo-root .k-heat-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#kobo-root .k-heat-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2.5px;
+  display: inline-block;
+  background: var(--well);
+}
+#kobo-root .k-heat-legend i[data-level="1"] { background: color-mix(in srgb, var(--signal) 26%, var(--well)); }
+#kobo-root .k-heat-legend i[data-level="2"] { background: color-mix(in srgb, var(--signal) 50%, var(--well)); }
+#kobo-root .k-heat-legend i[data-level="3"] { background: color-mix(in srgb, var(--signal) 76%, var(--well)); }
+#kobo-root .k-heat-legend i[data-level="4"] { background: var(--signal); }
+
+#kobo-root .k-day-history {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#kobo-root .k-day-history[hidden] {
+  display: none;
+}
+
+#kobo-root .k-day-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+#kobo-root .k-day-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  text-align: left;
+  font-size: 12px;
+}
+
+#kobo-root .k-day-row:hover:not(:disabled) {
+  background: var(--well);
+}
+
+#kobo-root .k-day-row small {
+  color: var(--muted);
+  display: block;
+  font-size: 11px;
+}
+
+#kobo-root .k-day-row time {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  flex: none;
+}
+
+/* Pagination & Clean Empty / Status States */
+#kobo-root .k-load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0 6px;
+}
+
+#kobo-root .k-empty {
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+#kobo-root .k-status-note {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+
+#kobo-root .k-badge-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--well);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#kobo-root .k-badge-chip.hi {
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+
+#kobo-root .k-badge-chip.dsd {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+#kobo-root .q {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+/* Artist real avatar photo inside .avatar */
+#kobo-root .avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
+}
+
+/* Playlist custom cover image */
+#kobo-root .mosaic.has-cover {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+
+#kobo-root .mosaic.has-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Ensure KŌBŌ dropdowns inside #kobo-root aren't clobbered */
+#kobo-root .sort-wrap select {
+  cursor: pointer;
+}
+
+/* Dark theme adjustments for shared overlays */
+:root[data-ui="kobo"][data-theme="dark"] #kobo-root .logo {
+  background: var(--ink);
+  color: var(--canvas);
+}
+
+:root[data-ui="kobo"][data-theme="dark"] #kobo-root .platter-bay .rpm-tag {
+  background: rgba(19, 19, 18, 0.78);
+}
+
+:root[data-ui="kobo"][data-theme="dark"] #kobo-root .k-np-head,
+:root[data-ui="kobo"][data-theme="dark"] #kobo-root .np {
+  background: var(--canvas);
+}
