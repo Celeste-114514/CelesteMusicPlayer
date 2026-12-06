@@ -310,6 +310,7 @@
   $('songs-clear').addEventListener('click', () => { songQuery=''; $('search').value=''; renderSongs(); $('search').focus(); });
   $('songs-play-all').addEventListener('click', () => { const tracks=visibleSongs(); if(tracks.length) { if(live)send('playAll',{trackIds:tracks.map(item=>item.track.id)});else{previewQueue=tracks.map(item=>item.index);chooseTrack(previewQueue[0]);} } });
   function render() {
+    if (document.documentElement.dataset.ui === 'kobo') return;
     $('track-title').textContent = state.title; $('track-artist').textContent = state.artist;
     if (!live) {
       const cover = document.querySelector('.mini-cover');
@@ -539,6 +540,11 @@
     nudgeVolume(steps > 0 ? -HOTKEY_VOLUME_STEP : HOTKEY_VOLUME_STEP);  // 往下滚 = 音量减
   }, { passive: false });
 
-  window.CelesteShell=Object.freeze({send,notify,navigate,setPath,goBack,goForward,getPage:()=>currentPage,getNavStacks:()=>({back:[...backStack],forward:[...fwdStack],trail:pathActions.map(i=>i.label)}),getState:()=>({...state}),getLibrary:()=>live?libraryTracks.filter(inSource):samples,getAlbums:()=>libraryAlbums.filter(album=>album.trackIds.some(id=>libraryTracks.some(t=>t.id===id&&inSource(t)))),playTrack:id=>chooseTrack(libraryTracks.findIndex(track=>track.id===id)),playDemo:chooseTrack,playTracks:ids=>send('playAll',{trackIds:ids})});
+  function filteredAlbums() {
+    if (sourceFilter === 'all') return libraryAlbums;
+    const allowed = new Set(libraryTracks.filter(inSource).map(t => t.id));
+    return libraryAlbums.filter(album => album.trackIds.some(id => allowed.has(id)));
+  }
+  window.CelesteShell=Object.freeze({send,notify,navigate,setPath,goBack,goForward,render,getPage:()=>currentPage,getNavStacks:()=>({back:[...backStack],forward:[...fwdStack],trail:pathActions.map(i=>i.label)}),getState:()=>({...state}),getLibrary:()=>live?libraryTracks.filter(inSource):samples,getAlbums:filteredAlbums,playTrack:id=>chooseTrack(libraryTracks.findIndex(track=>track.id===id)),playDemo:chooseTrack,playTracks:ids=>send('playAll',{trackIds:ids})});
   navigate('overview',false); setOrbit(true); render();
 })();

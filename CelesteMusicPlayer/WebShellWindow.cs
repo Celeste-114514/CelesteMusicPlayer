@@ -37,9 +37,11 @@ namespace CelesteMusicPlayer
         private readonly SemaphoreSlim _coverGate = new(6);
         private readonly SemaphoreSlim _metaGate = new(2);
         private static readonly ConcurrentDictionary<string, string?> _coverPathCache = new(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<string, string?> _sessionCoverCache = new(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, string?> _avatarPathCache = new(StringComparer.OrdinalIgnoreCase);
         private static readonly string CoverPathMapRoot = Path.Combine(CoverCacheLayout.GetRoot(), "web-path-map");
         private readonly Dictionary<string, PlaylistItem> _tracks = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _trackPaths = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, PlaylistItem> _tagExtraTracks = new(StringComparer.Ordinal);
         private readonly HashSet<string> _metadataSent = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _queueCoverPaths = new(StringComparer.Ordinal);
@@ -328,7 +330,12 @@ namespace CelesteMusicPlayer
             {
                 var snapshot = _owner.WebAllTracks();
                 _tracks.Clear();
-                foreach (var item in snapshot) _tracks[WebTrackIdentity.Of(item)] = item;
+                _trackPaths.Clear();
+                foreach (var item in snapshot)
+                {
+                    _tracks[WebTrackIdentity.Of(item)] = item;
+                    if (!string.IsNullOrEmpty(item.FilePath)) _trackPaths.Add(item.FilePath);
+                }
                 var copies = _tracks.Select(pair => (Id: pair.Key, Item: pair.Value.Clone())).ToArray();
                 Post(new { kind = "celeste.library", version = 1, phase = "begin", revision, total = copies.Length });
                 var (allRows, albums) = await Task.Run(() =>
@@ -497,11 +504,14 @@ namespace CelesteMusicPlayer
                             }
                         }
                         if (tagOperation is "write" or "rename" or "lyricSave" || tagOperation.StartsWith("cover", StringComparison.Ordinal))
-                        { _dirty = true; _metadataSent.Clear(); }
+                        { _dirty = true; _metadataSent.Clear(); if (tagOperation.StartsWith("cover", StringComparison.Ordinal)) { _sessionCoverCache.Clear(); _coverPathCache.Clear(); } }
                         Post(new { kind = "celeste.reply", version = 1, requestId, ok = true, data = tags }); break;
                     case "queue":
-                        _queueCoverPaths.Clear();
-                        foreach (var track in _owner.UserPlaylist) _queueCoverPaths[WebTrackIdentity.Of(track)] = track.FilePath;
+                        foreach (var track in _owner.UserPlaylist)
+                        {
+                            if (!string.IsNullOrEmpty(track.FilePath) && !_trackPaths.Contains(track.FilePath))
+                                _queueCoverPaths[WebTrackIdentity.Of(track)] = track.FilePath;
+                        }
                         var queue = _owner.WebQueue(msg);
                         Post(new { kind = "celeste.reply", version = 1, requestId, ok = true, data = queue }); break;
                     case "more":
@@ -522,7 +532,12 @@ namespace CelesteMusicPlayer
                         Post(new { kind = "celeste.reply", version = 1, requestId, ok = true, data = await _owner.WebRecoveryAsync(msg) }); break;
                     default: Error("此功能尚未接入当前界面。"); break;
                 }
-                SendState();
+                if (command is "ready" or "playTrack" or "playAll" or "togglePlay" or "play" or "next" or "previous"
+                    or "seek" or "setVolume" or "miniPlayer" or "favorite" or "transport" or "setPlaybackOrder"
+                    or "audioSettings" or "trackAction" or "queue")
+                {
+                    SendState();
+                }
             }
             catch (Exception ex)
             {
@@ -878,84 +893,161 @@ namespace CelesteMusicPlayer
             bool entered = false;
             try
             {
+                var core = (CoreWebView2)sender!;
                 var uri = new Uri(args.Request.Uri);
-                // /avatar/<艺术家名> —— 网页的唱片室要显示艺术家照片，复用同一个虚拟域，
-                // 不另开跨源规则。缓存里没有就 404，由网页自己退回首张专辑封面。
+                const string CorsHeader = "Access-Control-Allow-Origin: *";
+                const string ImageHeaders = "Content-Type: image/jpeg\r\nCache-Control: private, max-age=86400\r\nAccess-Control-Allow-Origin: *";
+
+                // 1) /avatar/<艺术家名> — 全程后台读盘，绝不阻塞 Win32 UI 线程
                 if (uri.AbsolutePath.StartsWith("/avatar/", StringComparison.Ordinal))
                 {
                     string rawName = Uri.UnescapeDataString(uri.AbsolutePath.Substring("/avatar/".Length)).Trim();
-                    string? avatarFile = _avatarPathCache.GetOrAdd(rawName, name =>
+                    byte[]? avatarBytes = await Task.Run(() =>
                     {
-                        string nameHash = Convert.ToHexString(System.Security.Cryptography.SHA256
-                            .HashData(System.Text.Encoding.UTF8.GetBytes(name.ToLowerInvariant())).AsSpan(0, 8));
-                        string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                            "CelesteMusicPlayer", "ArtistAvatars", "Web", nameHash + ".jpg");
-                        return File.Exists(file) ? file : null;
+                        string? avatarFile = _avatarPathCache.GetOrAdd(rawName, name =>
+                        {
+                            string nameHash = Convert.ToHexString(System.Security.Cryptography.SHA256
+                                .HashData(System.Text.Encoding.UTF8.GetBytes(name.ToLowerInvariant())).AsSpan(0, 8));
+                            string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                "CelesteMusicPlayer", "ArtistAvatars", "Web", nameHash + ".jpg");
+                            return File.Exists(file) ? file : null;
+                        });
+                        if (string.IsNullOrEmpty(avatarFile)) return null;
+                        try { return File.ReadAllBytes(avatarFile); }
+                        catch { _avatarPathCache.TryRemove(rawName, out _); return null; }
                     });
-                    if (string.IsNullOrEmpty(avatarFile) || !File.Exists(avatarFile))
-                    {
-                        if (avatarFile != null) _avatarPathCache.TryRemove(rawName, out _);
-                        args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(null, 404, "Not Found", "Access-Control-Allow-Origin: *");
-                        return;
-                    }
-                    args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(File.OpenRead(avatarFile), 200, "OK",
-                        "Content-Type: image/jpeg\r\nCache-Control: private, max-age=86400\r\nAccess-Control-Allow-Origin: *");
+                    if (_closed) return;
+                    args.Response = core.Environment.CreateWebResourceResponse(
+                        avatarBytes == null ? null : new MemoryStream(avatarBytes, writable: false),
+                        avatarBytes == null ? 404 : 200,
+                        avatarBytes == null ? "Not Found" : "OK",
+                        avatarBytes == null ? CorsHeader : ImageHeaders);
                     return;
                 }
-                // 网页给的是 CSS 像素，这里换算成**物理像素**再取档 —— 150% 缩放下
-                // 160 CSS px 的封面要 240 物理像素，不换算就等于让浏览器把 160 的小图放大。
-                int coverSize = (int)Math.Round(ParseCoverSize(uri.Query) * CoverDpiScale());
+
+                // 2) UI 线程仅做纯内存查表（零磁盘 I/O）
+                double dpiScale = CoverDpiScale();
+                int coverSize = (int)Math.Round(ParseCoverSize(uri.Query) * dpiScale);
                 CoverVariant variant = CoverCacheService.ForWebSize(coverSize);
                 bool playlistCover = uri.AbsolutePath.StartsWith("/playlist/", StringComparison.Ordinal);
                 string id = uri.AbsolutePath.Substring(playlistCover ? "/playlist/".Length : "/cover/".Length);
                 var current = _owner.GetCurrentPlayingItem();
-                string? customCover = null;
-                string? path;
-                if (playlistCover)
+                string? uiPath = null;
+                if (!playlistCover)
                 {
-                    string name = Uri.UnescapeDataString(id);
-                    if (!NamedPlaylistStore.List().Contains(name)) { args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(null, 404, "Not Found", "Access-Control-Allow-Origin: *"); return; }
-                    customCover = PlaylistLibraryService.CustomCoverPath(name);
-                    path = customCover ?? PlaylistLibraryService.FirstExistingTrack(name);
-                    coverSize = (int)Math.Round(480 * CoverDpiScale());
-                    variant = CoverCacheService.ForWebSize(coverSize);
+                    uiPath = _tracks.TryGetValue(id, out var item) ? item.FilePath
+                        : current != null && WebTrackIdentity.Of(current) == id ? current.FilePath
+                        : _queueCoverPaths.TryGetValue(id, out var queuePath) ? queuePath
+                        : _owner.WebFolderCoverPath(id);
                 }
-                else path = _tracks.TryGetValue(id, out var item) ? item.FilePath
-                    : current != null && WebTrackIdentity.Of(current) == id ? current.FilePath
-                    : _queueCoverPaths.TryGetValue(id, out var queuePath) ? queuePath : _owner.WebFolderCoverPath(id);
-                if (!playlistCover && NetworkLibraryStore.Track(id) is NetworkTrack remoteTrack && remoteTrack.SourceId.Length > 0 && (path == null || !File.Exists(path)))
+
+                // 3) 全部磁盘 / 同步盘 / 缓存查询移到线程池执行，彻底避免「未响应」
+                var resolved = await Task.Run(() =>
                 {
-                    await _coverGate.WaitAsync(); entered = true;
-                    var source = NetworkLibraryStore.Source(remoteTrack.SourceId);
-                    string coverFile = Path.Combine(NetworkLibraryService.CacheRoot, source.Id, NetworkIdentity.Hash(remoteTrack.Entry.Key) + ".cover");
-                    byte[]? coverBytes = File.Exists(coverFile) ? await File.ReadAllBytesAsync(coverFile) : null;
+                    string? customCover = null;
+                    string? path = uiPath;
+                    CoverVariant targetVariant = variant;
+                    if (playlistCover)
+                    {
+                        string name = Uri.UnescapeDataString(id);
+                        if (!NamedPlaylistStore.List().Contains(name)) return (Found: false, NotFound: true, Path: (string?)null, CustomCover: (string?)null, Variant: targetVariant, Bytes: (byte[]?)null, MtimeTicks: 0L, Remote: (NetworkTrack?)null);
+                        customCover = PlaylistLibraryService.CustomCoverPath(name);
+                        path = customCover ?? PlaylistLibraryService.FirstExistingTrack(name);
+                        targetVariant = CoverCacheService.ForWebSize((int)Math.Round(480 * dpiScale));
+                    }
+
+                    if (!playlistCover && NetworkLibraryStore.Track(id) is NetworkTrack remoteTrack && remoteTrack.SourceId.Length > 0 && (path == null || !File.Exists(path)))
+                    {
+                        return (Found: false, NotFound: false, Path: path, CustomCover: (string?)null, Variant: targetVariant, Bytes: (byte[]?)null, MtimeTicks: 0L, Remote: remoteTrack);
+                    }
+                    if (string.IsNullOrEmpty(path))
+                    {
+                        return (Found: false, NotFound: true, Path: (string?)null, CustomCover: customCover, Variant: targetVariant, Bytes: (byte[]?)null, MtimeTicks: 0L, Remote: (NetworkTrack?)null);
+                    }
+
+                    // 会话级纯内存路径缓存：直接读本机 SSD 缩略图，不再反复触碰云同步盘 stat/mtime
+                    string sessionKey = path + "|" + (int)targetVariant;
+                    if (_sessionCoverCache.TryGetValue(sessionKey, out string? sessionHit))
+                    {
+                        if (string.IsNullOrEmpty(sessionHit))
+                            return (Found: true, NotFound: true, Path: path, CustomCover: customCover, Variant: targetVariant, Bytes: (byte[]?)null, MtimeTicks: 0L, Remote: (NetworkTrack?)null);
+                        try
+                        {
+                            byte[] bytes = File.ReadAllBytes(sessionHit);
+                            return (Found: true, NotFound: false, Path: path, CustomCover: customCover, Variant: targetVariant, Bytes: bytes, MtimeTicks: 0L, Remote: (NetworkTrack?)null);
+                        }
+                        catch { _sessionCoverCache.TryRemove(sessionKey, out _); }
+                    }
+
+                    if (TryGetMappedCover(path, targetVariant, out long mtimeTicks, out string? fastHit))
+                    {
+                        _sessionCoverCache[sessionKey] = fastHit ?? "";
+                        if (fastHit == null)
+                            return (Found: true, NotFound: true, Path: path, CustomCover: customCover, Variant: targetVariant, Bytes: (byte[]?)null, MtimeTicks: mtimeTicks, Remote: (NetworkTrack?)null);
+                        try
+                        {
+                            byte[] bytes = File.ReadAllBytes(fastHit);
+                            return (Found: true, NotFound: false, Path: path, CustomCover: customCover, Variant: targetVariant, Bytes: bytes, MtimeTicks: mtimeTicks, Remote: (NetworkTrack?)null);
+                        }
+                        catch { _sessionCoverCache.TryRemove(sessionKey, out _); }
+                    }
+
+                    return (Found: false, NotFound: false, Path: path, CustomCover: customCover, Variant: targetVariant, Bytes: (byte[]?)null, MtimeTicks: mtimeTicks, Remote: (NetworkTrack?)null);
+                });
+
+                if (_closed) return;
+                if (resolved.Found || resolved.NotFound)
+                {
+                    args.Response = core.Environment.CreateWebResourceResponse(
+                        resolved.Bytes == null ? null : new MemoryStream(resolved.Bytes, writable: false),
+                        resolved.Bytes == null ? 404 : 200,
+                        resolved.Bytes == null ? "Not Found" : "OK",
+                        resolved.Bytes == null ? CorsHeader : ImageHeaders);
+                    return;
+                }
+
+                // 4) 远端或首次未缓存封面：受 _coverGate 并发保护在后台提取并落盘缓存
+                await _coverGate.WaitAsync(); entered = true;
+                if (_closed) return;
+
+                if (resolved.Remote is NetworkTrack remote)
+                {
+                    var source = NetworkLibraryStore.Source(remote.SourceId);
+                    string coverFile = Path.Combine(NetworkLibraryService.CacheRoot, source.Id, NetworkIdentity.Hash(remote.Entry.Key) + ".cover");
+                    byte[]? coverBytes = await Task.Run(() => File.Exists(coverFile) ? File.ReadAllBytes(coverFile) : null);
                     if (coverBytes == null && source.Enabled)
                     {
                         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                        coverBytes = await NetworkSourceProvider.For(source).CoverAsync(source, remoteTrack.Entry, timeout.Token);
+                        coverBytes = await NetworkSourceProvider.For(source).CoverAsync(source, remote.Entry, timeout.Token);
                         if (coverBytes != null) { Directory.CreateDirectory(Path.GetDirectoryName(coverFile)!); await File.WriteAllBytesAsync(coverFile, coverBytes); }
                     }
-                    string? cachedRemote = await CoverCacheService.GetAsync(coverBytes, variant);
+                    string? cachedRemote = await CoverCacheService.GetAsync(coverBytes, resolved.Variant);
+                    byte[]? remoteOut = cachedRemote == null ? null : await Task.Run(() => File.Exists(cachedRemote) ? File.ReadAllBytes(cachedRemote) : null);
                     if (_closed) return;
-                    args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(cachedRemote == null ? null : File.OpenRead(cachedRemote), cachedRemote == null ? 404 : 200, cachedRemote == null ? "Not Found" : "OK", "Content-Type: image/jpeg\r\nCache-Control: private, max-age=3600\r\nAccess-Control-Allow-Origin: *");
+                    args.Response = core.Environment.CreateWebResourceResponse(
+                        remoteOut == null ? null : new MemoryStream(remoteOut, writable: false),
+                        remoteOut == null ? 404 : 200,
+                        remoteOut == null ? "Not Found" : "OK",
+                        remoteOut == null ? CorsHeader : "Content-Type: image/jpeg\r\nCache-Control: private, max-age=3600\r\nAccess-Control-Allow-Origin: *");
                     return;
                 }
-                if (path == null) { args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(null, 404, "Not Found", "Access-Control-Allow-Origin: *"); return; }
 
-                // 极速路径缓存命中：完全不重读大音频文件、不排队等 _coverGate，亚毫秒直接返回本地缩略图！
-                if (TryGetMappedCover(path, variant, out long mtimeTicks, out string? fastHit))
+                string extractPath = resolved.Path!;
+                byte[]? sourceBytes = await Task.Run(() => resolved.CustomCover == null ? _owner.ExtractCoverBytes(extractPath) : File.ReadAllBytes(extractPath));
+                string? cacheFile = await CoverCacheService.GetAsync(sourceBytes, resolved.Variant);
+                byte[]? finalBytes = await Task.Run(() =>
                 {
-                    args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(fastHit == null ? null : File.OpenRead(fastHit), fastHit == null ? 404 : 200, fastHit == null ? "Not Found" : "OK", "Content-Type: image/jpeg\r\nCache-Control: private, max-age=86400\r\nAccess-Control-Allow-Origin: *");
-                    return;
-                }
-
-                await _coverGate.WaitAsync(); entered = true;
+                    string sessionKey = extractPath + "|" + (int)resolved.Variant;
+                    _sessionCoverCache[sessionKey] = cacheFile ?? "";
+                    if (resolved.MtimeTicks > 0) SaveMappedCover(extractPath, resolved.Variant, resolved.MtimeTicks, cacheFile);
+                    return cacheFile != null && File.Exists(cacheFile) ? File.ReadAllBytes(cacheFile) : null;
+                });
                 if (_closed) return;
-                byte[]? sourceBytes = await Task.Run(() => customCover == null ? _owner.ExtractCoverBytes(path) : File.ReadAllBytes(path));
-                string? cacheFile = await CoverCacheService.GetAsync(sourceBytes, variant);
-                if (mtimeTicks > 0) SaveMappedCover(path, variant, mtimeTicks, cacheFile);
-                if (_closed) return;
-                args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(cacheFile == null ? null : File.OpenRead(cacheFile), cacheFile == null ? 404 : 200, cacheFile == null ? "Not Found" : "OK", "Content-Type: image/jpeg\r\nCache-Control: private, max-age=86400\r\nAccess-Control-Allow-Origin: *");
+                args.Response = core.Environment.CreateWebResourceResponse(
+                    finalBytes == null ? null : new MemoryStream(finalBytes, writable: false),
+                    finalBytes == null ? 404 : 200,
+                    finalBytes == null ? "Not Found" : "OK",
+                    finalBytes == null ? CorsHeader : ImageHeaders);
             }
             catch (Exception ex) { StartupLog.WriteException("WebShell.Cover", ex); if (!_closed) args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(null, 404, "Not Found", "Access-Control-Allow-Origin: *"); }
             finally { if (entered) _coverGate.Release(); deferral.Complete(); }

@@ -96,11 +96,12 @@
   function shuffle(){const ids=shell.getLibrary().map(track=>track.id);for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]];}if(!ids.length)return;if(live)shell.playTracks(ids.slice(0,30));else shell.playDemo(Math.floor(Math.random()*ids.length));}
   $('home-shuffle').addEventListener('click',shuffle);$('home-refresh-albums').addEventListener('click',pickRecommendations);
   document.addEventListener('celeste:navigate',event=>{if(event.detail==='overview'){requestAnimationFrame(()=>{document.querySelector('.main').scrollTop=scrollTop;});refresh();}else{generation++;loading=false;scrollTop=document.querySelector('.main').scrollTop;$('home-day-history').hidden=true;}});
-  document.addEventListener('celeste:library',()=>{if(shell.getPage()==='overview'){recommendations=[];refresh(true);}});
+  document.addEventListener('celeste:library',()=>{if(document.documentElement.dataset.ui!=='kobo'&&shell.getPage()==='overview'){recommendations=[];refresh(true);}});
   document.addEventListener('celeste:message',event=>{
+    if(document.documentElement.dataset.ui==='kobo')return;
     const kind=event.detail.kind;
     if(kind==='celeste.state'&&shell.getPage()==='overview')requestAnimationFrame(renderNow);
     if(kind==='celeste.homeChanged'&&shell.getPage()==='overview')refresh(true);
   });
-  renderPulse();renderNow();if(live)refresh();else{snapshot={favoriteCount:0,recentAlbumIds:[],dailyCounts:{},topArtists:[],topAlbums:[]};renderAll();pickRecommendations();}
+  if(document.documentElement.dataset.ui!=='kobo'){renderPulse();renderNow();if(live)refresh();else{snapshot={favoriteCount:0,recentAlbumIds:[],dailyCounts:{},topArtists:[],topAlbums:[]};renderAll();pickRecommendations();}}
 })();

@@ -109,7 +109,7 @@
 
   function playlistCoverHtml(pl) {
     if (pl.coverUrl) {
-      return `<div class="mosaic has-cover"><img src="${esc(pl.coverUrl)}" loading="lazy" decoding="async" alt="" onerror="this.remove()"></div>`;
+      return `<div class="mosaic has-cover"><img src="${esc(pl.coverUrl)}" loading="lazy" decoding="async" alt=""></div>`;
     }
     const tMap = getTrackMap();
     const urls = [];
@@ -119,7 +119,7 @@
       if (urls.length >= 4) break;
     }
     if (urls.length === 1) {
-      return `<div class="mosaic has-cover"><img src="${esc(urls[0])}" loading="lazy" decoding="async" alt="" onerror="this.remove()"></div>`;
+      return `<div class="mosaic has-cover"><img src="${esc(urls[0])}" loading="lazy" decoding="async" alt=""></div>`;
     }
     const cells = [0, 1, 2, 3].map(i => getCoverHtml(urls[i] || '', (pl.name || 'pl') + '-' + i, 'cv')).join('');
     return `<div class="mosaic">${cells}</div>`;
@@ -533,7 +533,9 @@
     }
   }
 
-  // In-place turntable + waveform sync for Home (zero DOM thrashing)
+  // In-place turntable + waveform sync for Home (dirty-checked, zero wasted DOM writes)
+  let lastWaveHeadIdx = -1;
+  let lastWaveTrackId = '';
   core.onStateSync((st, meta) => {
     if (state.route !== 'home') return;
     const vinyl = $('kobo-home-vinyl');
@@ -544,33 +546,45 @@
     if (rpm) rpm.classList.toggle('off', !st.playing);
 
     const spec = $('kobo-home-spec');
-    if (spec) spec.textContent = formatOutputSpec(st);
+    if (spec) { const nextSpec = formatOutputSpec(st); if (spec.textContent !== nextSpec) spec.textContent = nextSpec; }
     const playBtn = $('kobo-home-play');
     if (playBtn) {
       const span = playBtn.querySelector('span');
       const use = playBtn.querySelector('use');
-      if (use) use.setAttribute('href', st.playing ? '#ki-pause' : '#ki-play');
-      if (span && (st.playing || st.trackId)) span.textContent = st.playing ? '暂停播放' : '继续播放';
+      const nextHref = st.playing ? '#ki-pause' : '#ki-play';
+      if (use && use.getAttribute('href') !== nextHref) use.setAttribute('href', nextHref);
+      if (span && (st.playing || st.trackId)) {
+        const nextTxt = st.playing ? '暂停播放' : '继续播放';
+        if (span.textContent !== nextTxt) span.textContent = nextTxt;
+      }
     }
     const dur = Number(st.duration) || 0;
     const pos = Math.max(0, Math.min(dur || Infinity, Number(st.position) || 0));
     const posEl = $('kobo-home-pos');
     const durEl = $('kobo-home-dur');
-    if (posEl) posEl.textContent = mmss(pos);
-    if (durEl) durEl.textContent = mmss(dur);
+    const posTxt = mmss(pos);
+    const durTxt = mmss(dur);
+    if (posEl && posEl.textContent !== posTxt) posEl.textContent = posTxt;
+    if (durEl && durEl.textContent !== durTxt) durEl.textContent = durTxt;
 
     const waveEl = $('kobo-home-wave');
     if (waveEl) {
       const bars = waveEl.querySelectorAll('span');
-      if (meta?.waveformUpdated) {
-        const peaks = getWaveformBars(st.trackId, bars.length || 96);
-        bars.forEach((b, i) => { b.style.height = (peaks[i] || 20) + '%'; });
-      }
       const ratio = dur > 0 ? pos / dur : 0;
       const headIdx = Math.min(bars.length - 1, Math.floor(ratio * bars.length));
-      bars.forEach((b, i) => {
-        b.className = i < headIdx ? 'done' : i === headIdx ? 'head' : '';
-      });
+      if (meta?.waveformUpdated || (st.trackId || '') !== lastWaveTrackId) {
+        lastWaveTrackId = st.trackId || '';
+        const peaks = getWaveformBars(st.trackId, bars.length || 96);
+        bars.forEach((b, i) => { b.style.height = (peaks[i] || 20) + '%'; });
+        lastWaveHeadIdx = -1;
+      }
+      if (headIdx !== lastWaveHeadIdx) {
+        lastWaveHeadIdx = headIdx;
+        bars.forEach((b, i) => {
+          const cls = i < headIdx ? 'done' : i === headIdx ? 'head' : '';
+          if (b.className !== cls) b.className = cls;
+        });
+      }
     }
   });
 
@@ -640,10 +654,10 @@
     </section>`;
 
     $('kobo-songs-play-all')?.addEventListener('click', () => api.playback.playAll(list.map(t => t.id)));
-    $('kobo-songs-more')?.addEventListener('click', () => { state.songLimit += 200; renderSongs(view); observeTrackMetadata(view); });
+    $('kobo-songs-more')?.addEventListener('click', () => { state.songLimit += 120; renderSongs(view); observeTrackMetadata(view); });
     view.querySelectorAll('[data-fmt]').forEach(b => b.addEventListener('click', () => {
       state.songFmt = b.dataset.fmt;
-      state.songLimit = 200;
+      state.songLimit = 80;
       renderSongs(view);
       observeTrackMetadata(view);
     }));
@@ -2119,12 +2133,12 @@
       const sel = e.target.closest('select[data-sort]');
       if (!sel) return;
       const k = sel.dataset.sort;
-      if (k === 'song') { state.songSort = sel.value; state.songLimit = 200; }
-      else if (k === 'album') { state.albumSort = sel.value; state.albumLimit = 80; }
-      else if (k === 'artist') { state.artistSort = sel.value; state.artistLimit = 80; }
+      if (k === 'song') { state.songSort = sel.value; state.songLimit = 80; }
+      else if (k === 'album') { state.albumSort = sel.value; state.albumLimit = 60; }
+      else if (k === 'artist') { state.artistSort = sel.value; state.artistLimit = 60; }
       else if (k === 'artistDetailSong') state.artistDetailSongSort = sel.value;
       else if (k === 'artistDetailAlbum') state.artistDetailAlbumSort = sel.value;
-      else if (k === 'browse') { state.browseSort = sel.value; state.browseLimit = 200; }
+      else if (k === 'browse') { state.browseSort = sel.value; state.browseLimit = 80; }
       renderCurrentRoute(false);
     });
   }

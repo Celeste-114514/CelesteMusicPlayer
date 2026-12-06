@@ -79,24 +79,24 @@
     songSort: 'title',
     songAsc: true,
     songFmt: 'all',
-    songLimit: 200,
+    songLimit: 80,
     albumSort: 'title',
     albumAsc: true,
-    albumLimit: 80,
+    albumLimit: 60,
     artistSort: 'name',
     artistAsc: true,
-    artistLimit: 80,
+    artistLimit: 60,
     artistDetailSongSort: 'title',
     artistDetailSongAsc: true,
     artistDetailAlbumSort: 'year',
     artistDetailAlbumAsc: false,
     browseSort: 'default',
     browseAsc: true,
-    browseLimit: 200,
+    browseLimit: 80,
     ratingFilter: -1,
-    queueLimit: 200,
+    queueLimit: 120,
     queueQuery: '',
-    folderLimit: 200,
+    folderLimit: 80,
     nowOpen: false,
     seeking: false,
     volDragging: false,
@@ -408,6 +408,7 @@
       undockHostedPages();
       root.dataset.ui = 'classic';
       ensureClassicReturnButton();
+      shell()?.render?.();
       if (activeHosted) shell()?.navigate(activeHosted, false);
     } else {
       root.dataset.ui = 'kobo';
@@ -511,20 +512,34 @@
     return snap;
   }
 
-  // ---- Track Metadata Lazy Hydration (Real trackInfo chips, zero fake labels) ----
+  // ---- Track Metadata Lazy Hydration (Debounced viewport batching, max 24/burst) ----
+  const pendingMetaIds = new Set();
+  let metaFlushTimer = 0;
+  function flushPendingMeta() {
+    metaFlushTimer = 0;
+    if (!pendingMetaIds.size) return;
+    const batch = [...pendingMetaIds].slice(0, 24);
+    batch.forEach(id => pendingMetaIds.delete(id));
+    api.requestTrackInfo(batch);
+    if (pendingMetaIds.size) metaFlushTimer = setTimeout(flushPendingMeta, 120);
+  }
+
   const metaObserver = new IntersectionObserver(entries => {
-    const ids = [];
+    let added = false;
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
       const id = entry.target.dataset.trackId;
-      if (id && !api.getMetadata(id)) ids.push(id);
+      if (id && !api.getMetadata(id)) { pendingMetaIds.add(id); added = true; }
       metaObserver.unobserve(entry.target);
     }
-    if (ids.length) api.requestTrackInfo(ids);
-  }, { root: $('kobo-scroll'), rootMargin: '140px' });
+    if (added && !metaFlushTimer) metaFlushTimer = setTimeout(flushPendingMeta, 80);
+  }, { root: $('kobo-scroll'), rootMargin: '80px' });
 
   function observeTrackMetadata(containerEl) {
     metaObserver.disconnect();
+    pendingMetaIds.clear();
+    clearTimeout(metaFlushTimer);
+    metaFlushTimer = 0;
     if (!api.isLive() || !containerEl) return;
     containerEl.querySelectorAll('[data-track-id]').forEach(row => {
       const id = row.dataset.trackId;
@@ -559,23 +574,23 @@
   function getCoverHtml(url, seed, cls = 'cv') {
     const [c1, c2] = paletteFor(seed);
     const img = url
-      ? `<img src="${esc(url)}" loading="lazy" decoding="async" alt="" onerror="this.remove()">`
+      ? `<img src="${esc(url)}" loading="lazy" decoding="async" alt="">`
       : '';
     return `<div class="${cls}" style="background:linear-gradient(135deg,${c1},${c2})"><svg class="i cv-glyph" aria-hidden="true"><use href="#ki-disc"/></svg>${img}</div>`;
   }
 
   function getArtistAvatarHtml(artist) {
-    const [c1, c2] = paletteFor(artist?.name);
-    const initials = (artist?.name || '?').trim().slice(0, 2).toUpperCase();
+    const r = hash(artist?.name || 'artist');
+    const h1 = Math.floor(r() * 360);
+    const h2 = (h1 + 52) % 360;
+    const initials = (artist?.name || '?').trim().slice(0, 1).toUpperCase();
     const fallback = artist?.coverUrl || artist?.albums?.[0]?.coverUrl || '';
     const primary = artist?.avatarUrl || fallback;
-    const onErr = fallback && primary !== fallback
-      ? `if(!this.dataset.fb){this.dataset.fb='1';this.src='${esc(fallback)}';}else{this.remove();}`
-      : 'this.remove()';
+    const fbAttr = fallback && primary !== fallback ? ` data-fallback="${esc(fallback)}"` : '';
     const img = primary
-      ? `<img src="${esc(primary)}" loading="lazy" decoding="async" alt="" onerror="${onErr}">`
+      ? `<img src="${esc(primary)}"${fbAttr} loading="lazy" decoding="async" alt="">`
       : '';
-    return `<div class="avatar" style="background:linear-gradient(135deg,${c1},${c2})"><span>${esc(initials)}</span>${img}</div>`;
+    return `<div class="av-well"><div class="av" style="--h1:${h1};--h2:${h2}"><span class="av-init">${esc(initials)}</span>${img}</div></div>`;
   }
 
   // ---- Waveform Helper (Real peaks from host, gentle fallback only while loading) ----
@@ -647,11 +662,18 @@
     }
   }
 
-  // ---- In-Place Bottom Transport Sync (Zero innerHTML Rebuilds) ----
+  // ---- In-Place Bottom Transport Sync (Dirty-Checked, Zero Wasted DOM Churn) ----
   let lastTpCover = '';
   let lastTpTrackId = '';
+  let lastTpPlaying = null;
+  let lastTpOrder = '';
+  let lastTpFav = null;
+  let lastTpSpec = '';
+  let lastTpTitle = '';
+  let lastTpSub = '';
+  let lastRowSyncKey = '';
 
-  function syncTransport() {
+  function syncTransport(forceRows = false) {
     const st = api.getState();
     const dur = Math.max(0, Number(st.duration) || 0);
     const pos = Math.max(0, Math.min(dur || Infinity, Number(st.position) || 0));
@@ -660,19 +682,25 @@
     const vol = Math.max(0, Math.min(100, Math.round(Number(st.volume ?? 65))));
     const order = ORDER_NAMES[st.playbackOrder] ? st.playbackOrder : 'ListLoop';
     const specText = formatOutputSpec(st);
+    const titleText = st.title || '未在播放';
+    const subText = [st.artist, st.album].filter(Boolean).join(' · ') || 'Celeste Music Player';
 
-    const topSpec = $('kobo-top-spec');
-    if (topSpec) topSpec.textContent = specText;
-
-    const titleEl = $('kobo-tp-title');
-    if (titleEl) titleEl.textContent = st.title || '未在播放';
-    const subEl = $('kobo-tp-sub');
-    if (subEl) subEl.textContent = [st.artist, st.album].filter(Boolean).join(' · ') || 'Celeste Music Player';
-    const specEl = $('kobo-tp-spec');
-    if (specEl) specEl.textContent = specText;
+    if (specText !== lastTpSpec) {
+      lastTpSpec = specText;
+      const topSpec = $('kobo-top-spec'); if (topSpec) topSpec.textContent = specText;
+      const specEl = $('kobo-tp-spec'); if (specEl) specEl.textContent = specText;
+    }
+    if (titleText !== lastTpTitle) {
+      lastTpTitle = titleText;
+      const titleEl = $('kobo-tp-title'); if (titleEl) titleEl.textContent = titleText;
+    }
+    if (subText !== lastTpSub) {
+      lastTpSub = subText;
+      const subEl = $('kobo-tp-sub'); if (subEl) subEl.textContent = subText;
+    }
 
     const coverUrl = st.coverUrl || '';
-    if (coverUrl !== lastTpCover || st.trackId !== lastTpTrackId) {
+    if (coverUrl !== lastTpCover || (st.trackId || '') !== lastTpTrackId) {
       lastTpCover = coverUrl;
       lastTpTrackId = st.trackId || '';
       const coverBox = $('kobo-tp-cover');
@@ -692,26 +720,36 @@
       if (st.trackId && api.isLive()) api.requestWaveform(st.trackId);
     }
 
-    const playBtn = $('kobo-btn-play');
-    if (playBtn) {
-      playBtn.setAttribute('aria-pressed', String(playing));
-      playBtn.innerHTML = I(playing ? 'pause' : 'play');
+    if (playing !== lastTpPlaying) {
+      lastTpPlaying = playing;
+      const playBtn = $('kobo-btn-play');
+      if (playBtn) {
+        playBtn.setAttribute('aria-pressed', String(playing));
+        playBtn.innerHTML = I(playing ? 'pause' : 'play');
+      }
     }
 
-    const favBtn = $('kobo-btn-fav');
-    if (favBtn) {
-      favBtn.classList.toggle('on', !!st.favorite);
-      favBtn.setAttribute('aria-pressed', String(!!st.favorite));
+    const favNow = !!st.favorite;
+    if (favNow !== lastTpFav) {
+      lastTpFav = favNow;
+      const favBtn = $('kobo-btn-fav');
+      if (favBtn) {
+        favBtn.classList.toggle('on', favNow);
+        favBtn.setAttribute('aria-pressed', String(favNow));
+      }
     }
 
-    const orderBtn = $('kobo-btn-order');
-    if (orderBtn) {
-      orderBtn.title = `${ORDER_NAMES[order]} · 左键切换，右键选择`;
-      orderBtn.innerHTML = I('order-' + order);
+    if (order !== lastTpOrder) {
+      lastTpOrder = order;
+      const orderBtn = $('kobo-btn-order');
+      if (orderBtn) {
+        orderBtn.title = `${ORDER_NAMES[order]} · 左键切换，右键选择`;
+        orderBtn.innerHTML = I('order-' + order);
+      }
+      document.querySelectorAll('#kobo-order-menu [data-order]').forEach(btn => {
+        btn.classList.toggle('on', btn.dataset.order === order);
+      });
     }
-    document.querySelectorAll('#kobo-order-menu [data-order]').forEach(btn => {
-      btn.classList.toggle('on', btn.dataset.order === order);
-    });
 
     if (!state.seeking) {
       const posEl = $('kobo-tp-pos');
@@ -724,26 +762,35 @@
 
     const miniBtn = $('kobo-btn-mini');
     if (miniBtn) {
-      miniBtn.classList.toggle('on', !!st.miniPlayer);
-      miniBtn.classList.toggle('dot-on', !!st.miniPlayer);
-      miniBtn.title = `迷你播放器（${st.miniPlayer ? '已开启' : '已关闭'}）`;
+      const on = !!st.miniPlayer;
+      if (miniBtn.classList.contains('on') !== on) {
+        miniBtn.classList.toggle('on', on);
+        miniBtn.classList.toggle('dot-on', on);
+        miniBtn.title = `迷你播放器（${on ? '已开启' : '已关闭'}）`;
+      }
     }
     const tbBtn = $('kobo-btn-taskbar');
     if (tbBtn) {
-      tbBtn.classList.toggle('on', !!st.taskbarPlayer);
-      tbBtn.classList.toggle('dot-on', !!st.taskbarPlayer);
-      tbBtn.title = `任务栏播放条（${st.taskbarPlayer ? '已开启' : '已关闭'}）`;
+      const on = !!st.taskbarPlayer;
+      if (tbBtn.classList.contains('on') !== on) {
+        tbBtn.classList.toggle('on', on);
+        tbBtn.classList.toggle('dot-on', on);
+        tbBtn.title = `任务栏播放条（${on ? '已开启' : '已关闭'}）`;
+      }
     }
     const lyrBtn = $('kobo-btn-lyrics');
     if (lyrBtn) {
-      lyrBtn.classList.toggle('on', !!st.desktopLyrics);
-      lyrBtn.classList.toggle('dot-on', !!st.desktopLyrics);
-      lyrBtn.title = `桌面歌词 · 左键开关，右键解锁（${st.desktopLyrics ? '已开启' : '已关闭'}）`;
+      const on = !!st.desktopLyrics;
+      if (lyrBtn.classList.contains('on') !== on) {
+        lyrBtn.classList.toggle('on', on);
+        lyrBtn.classList.toggle('dot-on', on);
+        lyrBtn.title = `桌面歌词 · 左键开关，右键解锁（${on ? '已开启' : '已关闭'}）`;
+      }
     }
 
     const volWrap = $('kobo-vol-wrap');
     const volDisabled = st.volumeEnabled === false;
-    if (volWrap) {
+    if (volWrap && volWrap.classList.contains('disabled') !== volDisabled) {
       volWrap.classList.toggle('disabled', volDisabled);
       volWrap.title = volDisabled ? '独占 / ASIO 当前使用硬件音量' : `音量 ${vol}%`;
     }
@@ -752,13 +799,16 @@
       if (volBar) volBar.style.setProperty('--p', vol + '%');
     }
 
-    // Update playing class on any visible track rows in place
-    document.querySelectorAll('#kobo-page-view .trow[data-track-id]').forEach(row => {
-      const active = !!st.trackId && row.dataset.trackId === st.trackId;
-      row.classList.toggle('playing', active);
-    });
+    // Only scan visible track rows when active track or playing state changed
+    const rowSyncKey = `${state.route}|${st.trackId || ''}|${playing}`;
+    if (forceRows || rowSyncKey !== lastRowSyncKey) {
+      lastRowSyncKey = rowSyncKey;
+      document.querySelectorAll('#kobo-page-view .trow[data-track-id]').forEach(row => {
+        const active = !!st.trackId && row.dataset.trackId === st.trackId;
+        row.classList.toggle('playing', active);
+      });
+    }
 
-    // Notify page-specific in-place state sync hooks (Home turntable, Queue topdeck, Now Playing)
     stateSyncHooks.forEach(fn => {
       try { fn(st); } catch (err) { console.error('[KoboSync]', err); }
     });
@@ -897,7 +947,7 @@
     if (renderer) {
       renderer(view, parts, parsed);
       observeTrackMetadata(view);
-      syncTransport();
+      syncTransport(true);
       if (scrollReset && scroller) scroller.scrollTop = 0;
     } else {
       setCrumbs([{ label: '主页' }]);
@@ -1090,6 +1140,25 @@
   );
 
   // Close popups on outside click / Esc + Global Alt+K & `/` shortcuts
+  // CSP-safe delegated image error fallback & loaded state (index.html uses script-src 'self')
+  root.addEventListener('error', e => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    const fb = img.dataset.fallback;
+    if (fb && !img.dataset.fbTried) {
+      img.dataset.fbTried = '1';
+      img.src = fb;
+    } else {
+      img.remove();
+    }
+  }, true);
+
+  root.addEventListener('load', e => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    img.closest('.av, .cv')?.classList.add('has-img');
+  }, true);
+
   document.addEventListener('pointerdown', e => {
     if (!e.target.closest('#kobo-order-menu, #kobo-btn-order')) {
       $('kobo-order-menu')?.classList.remove('open');

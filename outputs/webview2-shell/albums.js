@@ -71,8 +71,8 @@
   $('albums-direction').addEventListener('click',()=>{ascending=!ascending;$('albums-direction').textContent=ascending?'升序 ↑':'降序 ↓';renderGrid();});$('albums-more').addEventListener('click',()=>{limit+=80;renderGrid();});
   $('search').addEventListener('input',()=>{if(shell.getPage()==='albums'){opened=null;limit=80;show();}});
   document.addEventListener('celeste:navigate',event=>{if(event.detail==='albums'){rebuild();show();}});
-  document.addEventListener('celeste:library',()=>{rebuild();if(shell.getPage()==='albums')show();});
-  document.addEventListener('celeste:message',event=>{if(event.detail.kind==='celeste.state')requestAnimationFrame(updatePlaying);});
+  document.addEventListener('celeste:library',()=>{rebuild();if(document.documentElement.dataset.ui!=='kobo'&&shell.getPage()==='albums')show();});
+  document.addEventListener('celeste:message',event=>{if(document.documentElement.dataset.ui!=='kobo'&&event.detail.kind==='celeste.state')requestAnimationFrame(updatePlaying);});
   window.CelesteAlbums=Object.freeze({getAlbums:()=>albums,artwork,openById:(id,trail=[])=>{parentTrail=trail;rebuild();const album=albums.find(item=>item.id===id);if(!album)return false;opened=album;shell.navigate('albums');return true;},openForTrack:id=>{parentTrail=[];rebuild();const album=albums.find(item=>item.trackIds.includes(id));if(!album)return false;opened=album;shell.navigate('albums');return true;}});
   rebuild();
 })();
