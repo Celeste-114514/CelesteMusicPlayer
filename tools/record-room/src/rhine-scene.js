@@ -51,12 +51,13 @@ export function createScene(stage, initialArtists, options = {}) {
   scene.background = new T.Color(pal0.bg);
   scene.fog = new T.Fog(pal0.fog, 12, 32);
 
-  // 工作室棚拍软箱环境反射（暗夜/日间按需生成并缓存）
-  const envTargets = {
-    dark: createStudioEnvironment(renderer, 'dark'),
-    light: createStudioEnvironment(renderer, 'light'),
-  };
-  scene.environment = envTargets[theme].texture;
+  // 工作室棚拍软箱环境反射（仅懒生成当前主题 1 套，另一套等切换时按需生成，冷启动快 1 倍）
+  const envTargets = { dark: null, light: null };
+  function getEnvTexture(mode) {
+    if (!envTargets[mode]) envTargets[mode] = createStudioEnvironment(renderer, mode);
+    return envTargets[mode].texture;
+  }
+  scene.environment = getEnvTexture(theme);
   scene.environmentIntensity = pal0.envInt;
 
   const camera = new T.PerspectiveCamera(26, 1, 0.2, 80);
@@ -218,7 +219,7 @@ export function createScene(stage, initialArtists, options = {}) {
           requestFrame();
         });
       }
-    } else if (!entry.loaded && entry.fallbackTheme !== theme) {
+    } else if (!entry.loaded && entry.fallback && entry.fallbackTheme !== theme) {
       drawFallbackCover(entry.fallback.image.getContext('2d'), album, artistName, 512, 512, theme);
       entry.fallback.needsUpdate = true;
       entry.fallbackTheme = theme;
@@ -423,6 +424,33 @@ export function createScene(stage, initialArtists, options = {}) {
     }
   }
 
+  // ---- 静默预加载当前聚焦艺术家的前 3 张专辑封面（进入第二层瞬间秒开！） ----
+  let prefetchTimer = 0;
+  function scheduleAlbumPrefetch(artist) {
+    clearTimeout(prefetchTimer);
+    if (!artist || disposed) return;
+    prefetchTimer = setTimeout(() => {
+      if (disposed) return;
+      for (const al of artist.albums.slice(0, 3)) {
+        if (!al.cover || coverCache.has(al.albumId)) continue;
+        // 触发预热但不强制建占位画布，直接预取图片进 coverCache
+        loadImageCrossOrigin(al.cover).then(img => {
+          if (!img || disposed || coverCache.has(al.albumId)) return;
+          const tex = new T.Texture(img);
+          tex.colorSpace = T.SRGBColorSpace;
+          tex.anisotropy = maxAniso;
+          tex.generateMipmaps = true;
+          tex.minFilter = T.LinearMipmapLinearFilter;
+          tex.magFilter = T.LinearFilter;
+          tex.needsUpdate = true;
+          coverCache.set(al.albumId, { fallback: null, cover: tex, loaded: true, fallbackTheme: theme });
+          applyTextureToBoundSurfaces(al.albumId, tex);
+          requestFrame();
+        });
+      }
+    }, 220);
+  }
+
   function setTheme(nextMode) {
     const m = nextMode === 'light' ? 'light' : 'dark';
     if (m === theme) return;
@@ -431,7 +459,7 @@ export function createScene(stage, initialArtists, options = {}) {
 
     scene.background.setHex(p.bg);
     scene.fog.color.setHex(p.fog);
-    scene.environment = envTargets[theme].texture;
+    scene.environment = getEnvTexture(theme);
     scene.environmentIntensity = p.envInt;
     floorMat.color.setHex(p.floor);
 
@@ -477,7 +505,9 @@ export function createScene(stage, initialArtists, options = {}) {
 
     refreshDrawers(false);
 
-    if (layer === 2) {
+    if (layer === 1 && artists[artistIndex]) {
+      scheduleAlbumPrefetch(artists[artistIndex]);
+    } else if (layer === 2) {
       const spawn = prevLayer === 1 || prevArtist !== artistIndex;
       syncAlbumPool(spawn);
     } else if (layer === 3) {
@@ -620,11 +650,13 @@ export function createScene(stage, initialArtists, options = {}) {
     shelfObj.shelf.position.y = T.MathUtils.lerp(-0.35, 0.28, shelfPresence);
 
     if (shelfObj.shelf.visible) {
+      let focusedCaseX = 0;
       for (const c of shelfObj.cases) {
         if (!c.visible) continue;
         const d = c.userData.targetOffset ?? 0;
         const absD = Math.abs(d);
         const isSel = d === 0;
+        if (isSel) focusedCaseX = c.position.x;
 
         const tx = d * 0.82 + (d === 0 ? 0 : Math.sign(d) * 0.24);
         const ty = 0.78 + (isSel ? 0.16 : absD === 1 ? 0.045 : 0);
@@ -656,6 +688,9 @@ export function createScene(stage, initialArtists, options = {}) {
         ) {
           moving = true;
         }
+      }
+      if (shelfObj.focusGlowStrip) {
+        shelfObj.focusGlowStrip.position.x = T.MathUtils.damp(shelfObj.focusGlowStrip.position.x, focusedCaseX, 12, dt);
       }
     }
 
@@ -869,9 +904,10 @@ export function createScene(stage, initialArtists, options = {}) {
         }
       });
       for (const res of disposables) res.dispose?.();
+      clearTimeout(prefetchTimer);
       mats.disposeTextures();
-      envTargets.dark.dispose();
-      envTargets.light.dispose();
+      envTargets.dark?.dispose();
+      envTargets.light?.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     },
