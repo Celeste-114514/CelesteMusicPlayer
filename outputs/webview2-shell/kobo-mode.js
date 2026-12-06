@@ -255,7 +255,7 @@
 
     <footer class="transport" id="kobo-transport">
       <div class="tp-left">
-        <div class="tp-art" id="kobo-tp-art" title="打开正在播放详情"><div class="cover" id="kobo-tp-cover"></div><span class="up-hint"><svg class="i"><use href="#ki-up"/></svg></span></div>
+        <div class="tp-art" id="kobo-tp-art" title="打开正在播放详情"><div class="cv" id="kobo-tp-cover"></div><span class="up-hint"><svg class="i"><use href="#ki-up"/></svg></span></div>
         <div class="ell">
           <div class="tp-title ell" id="kobo-tp-title">未在播放</div>
           <div class="tp-sub ell" id="kobo-tp-sub">Celeste Music Player</div>
@@ -543,7 +543,7 @@
   function getQualityChipsHtml(track) {
     const chips = getTrackChips(track);
     if (!chips.length) return '<span class="k-badge-chip">—</span>';
-    return chips.slice(0, 3).map(raw => {
+    return chips.slice(0, 2).map(raw => {
       const text = String(raw || '').trim();
       const upper = text.toUpperCase();
       const cls = upper.includes('DSD') || upper.includes('DSF') || upper.includes('DFF')
@@ -551,17 +551,17 @@
         : (upper.includes('24BIT') || upper.includes('32BIT') || upper.includes('96KHZ') || upper.includes('192KHZ'))
           ? 'k-badge-chip hi'
           : 'k-badge-chip';
-      return `<span class="${cls}">${esc(text)}</span>`;
+      return `<span class="${cls}" title="${esc(chips.join(' · '))}">${esc(text)}</span>`;
     }).join('');
   }
 
   // ---- Cover & Avatar HTML Helpers ----
-  function getCoverHtml(url, seed, cls = 'cover') {
+  function getCoverHtml(url, seed, cls = 'cv') {
     const [c1, c2] = paletteFor(seed);
     const img = url
       ? `<img src="${esc(url)}" loading="lazy" decoding="async" alt="" onerror="this.remove()">`
       : '';
-    return `<div class="${cls}" style="background:linear-gradient(135deg,${c1},${c2})">${img}</div>`;
+    return `<div class="${cls}" style="background:linear-gradient(135deg,${c1},${c2})"><svg class="i cv-glyph" aria-hidden="true"><use href="#ki-disc"/></svg>${img}</div>`;
   }
 
   function getArtistAvatarHtml(artist) {
@@ -679,7 +679,7 @@
       if (coverBox) {
         const [c1, c2] = paletteFor(st.album || st.title);
         coverBox.style.background = `linear-gradient(135deg,${c1},${c2})`;
-        coverBox.replaceChildren();
+        coverBox.innerHTML = '<svg class="i cv-glyph" aria-hidden="true"><use href="#ki-disc"/></svg>';
         if (coverUrl) {
           const img = document.createElement('img');
           img.src = coverUrl;
@@ -812,7 +812,7 @@
   function openNowSheet() {
     state.nowOpen = true;
     const np = $('kobo-np');
-    if (np) np.classList.add('open');
+    if (np) np.classList.add('show', 'open');
     nowPlayingModule?.open?.();
   }
 
@@ -820,7 +820,7 @@
     if (!state.nowOpen) return;
     state.nowOpen = false;
     const np = $('kobo-np');
-    if (np) np.classList.remove('open');
+    if (np) np.classList.remove('show', 'open');
     nowPlayingModule?.close?.();
   }
 
@@ -1235,7 +1235,7 @@
 
   const initialHash = location.hash.slice(1);
   if (initialHash && initialHash !== 'now') state.route = initialHash;
-  if (uiMode === 'kobo') {
-    requestAnimationFrame(() => renderCurrentRoute(false));
+  if (uiMode === 'kobo' && pageRenderers.home) {
+    renderCurrentRoute(false);
   }
 })();

@@ -151,6 +151,7 @@
   box-shadow: none !important;
 }
 
+:root[data-ui="kobo"] > body > .shell > #bg-layer,
 :root[data-ui="kobo"] > body > .shell > .titlebar,
 :root[data-ui="kobo"] > body > .shell > .workspace,
 :root[data-ui="kobo"] > body > .shell > .player,
@@ -243,15 +244,15 @@
   user-select: none;
 }
 
-#kobo-root *,
-#kobo-root *::before,
-#kobo-root *::after {
+#kobo-root :where(.k-rail, .topbar, .transport, #kobo-page-view, .np, .pop-menu) *,
+#kobo-root :where(.k-rail, .topbar, .transport, #kobo-page-view, .np, .pop-menu) *::before,
+#kobo-root :where(.k-rail, .topbar, .transport, #kobo-page-view, .np, .pop-menu) *::after {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
 }
 
-#kobo-root button {
+#kobo-root :where(.k-rail, .topbar, .transport, #kobo-page-view, .np, .pop-menu) button {
   font: inherit;
   color: inherit;
   background: none;
@@ -259,8 +260,8 @@
   cursor: pointer;
 }
 
-#kobo-root input,
-#kobo-root select {
+#kobo-root :where(.k-rail, .topbar, .transport, #kobo-page-view, .np, .pop-menu) input,
+#kobo-root :where(.k-rail, .topbar, .transport, #kobo-page-view, .np, .pop-menu) select {
   font: inherit;
   color: inherit;
 }
@@ -431,7 +432,7 @@
   gap: 14px;
   padding: 0 12px 0 22px;
   border-bottom: 1px solid var(--line);
-  background: rgba(245, 242, 236, 0.86);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
   backdrop-filter: blur(10px);
   z-index: 20;
   -webkit-app-region: drag;
@@ -1482,7 +1483,7 @@
   letter-spacing: 0.08em;
   padding: 2px 5.5px;
   border-radius: 4px;
-  background: rgba(252, 251, 248, 0.92);
+  background: color-mix(in srgb, var(--surface-2) 92%, transparent);
   color: var(--signal);
   border: 1px solid rgba(24, 24, 23, 0.08);
 }
@@ -2607,6 +2608,8 @@
 
 #kobo-root .tp-art {
   position: relative;
+  width: 50px;
+  height: 50px;
   cursor: pointer;
   flex: none;
 }
@@ -2924,7 +2927,8 @@
   color: var(--ink);
 }
 
-#kobo-root .np.show {
+#kobo-root .np.show,
+#kobo-root .np.open {
   display: block;
   animation: koboNpIn 0.34s var(--ease);
 }
@@ -2957,7 +2961,7 @@
   justify-content: space-between;
   z-index: 3;
   border-bottom: 1px solid var(--line);
-  background: rgba(245, 242, 236, 0.72);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
   backdrop-filter: blur(10px);
 }
 
@@ -3532,7 +3536,61 @@
   background: rgba(19, 19, 18, 0.78);
 }
 
-:root[data-ui="kobo"][data-theme="dark"] #kobo-root .k-np-head,
 :root[data-ui="kobo"][data-theme="dark"] #kobo-root .np {
   background: var(--canvas);
+}
+
+/* Guarantee .cv fills every artwork container (cards, rows, mini-cv, hero, bottom bar, now-playing) */
+#kobo-root .cv {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+}
+
+#kobo-root .cv img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+#kobo-root .cv .cv-glyph {
+  width: 34%;
+  height: 34%;
+  opacity: 0.36;
+  color: #ffffff;
+}
+
+#kobo-root .rec-art .cv,
+#kobo-root .mini-cv .cv,
+#kobo-root .tp-art .cv,
+#kobo-root .mosaic .cv {
+  width: 100%;
+  height: 100%;
+}
+
+#kobo-root .trow .cv {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+}
+
+#kobo-root .q-center .cv {
+  width: 72px;
+  height: 72px;
+  border-radius: 10px;
+}
+
+#kobo-root .hero-vinyl .cv {
+  width: 168px;
+  height: 168px;
+  border-radius: 12px;
+}
+
+#kobo-root .np-art .cv {
+  aspect-ratio: 1;
 }

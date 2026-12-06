@@ -100,7 +100,7 @@
     const isPlayingAlbum = !!st.trackId && al.trackIds.includes(st.trackId);
     const idsAttr = al.trackIds.join(',');
     return `<div class="rec ${isPlayingAlbum ? 'active' : ''}" data-album-id="${esc(al.id)}" data-album-track-ids="${esc(idsAttr)}" data-go="album/${encodeURIComponent(al.id)}">
-      <div class="rec-art">${getCoverHtml(al.coverUrl, al.title, 'cover')}<button class="fab" type="button" data-play-album="${esc(al.id)}" title="播放这张专辑">${I(isPlayingAlbum && st.playing ? 'pause' : 'play')}</button></div>
+      <div class="rec-art">${getCoverHtml(al.coverUrl, al.title, 'cv')}<button class="fab" type="button" data-play-album="${esc(al.id)}" title="播放这张专辑">${I(isPlayingAlbum && st.playing ? 'pause' : 'play')}</button></div>
       <div class="rec-top"><span>${al.year ? esc(al.year) : 'ALBUM'}</span><span>${al.trackIds.length} 首</span></div>
       <h3 class="ell" title="${esc(al.title)}">${esc(al.title)}</h3>
       <p class="ell" title="${esc(al.artist)}">${esc(al.artist)}</p>
@@ -121,8 +121,15 @@
     if (urls.length === 1) {
       return `<div class="mosaic has-cover"><img src="${esc(urls[0])}" loading="lazy" decoding="async" alt="" onerror="this.remove()"></div>`;
     }
-    const cells = [0, 1, 2, 3].map(i => getCoverHtml(urls[i] || '', (pl.name || 'pl') + '-' + i, 'cover')).join('');
+    const cells = [0, 1, 2, 3].map(i => getCoverHtml(urls[i] || '', (pl.name || 'pl') + '-' + i, 'cv')).join('');
     return `<div class="mosaic">${cells}</div>`;
+  }
+
+  function huePair(seed) {
+    const r = core.hash(seed || 'kobo');
+    const h1 = Math.floor(r() * 360);
+    const h2 = (h1 + 55 + Math.floor(r() * 140)) % 360;
+    return [h1, h2];
   }
 
   function localIsoDate(d) {
@@ -382,7 +389,7 @@
           ${homeUpNext.length
             ? homeUpNext.map((t, idx) => `
               <button type="button" class="qitem ${idx === 0 && t.id === st.trackId ? 'active' : ''}" data-qplay-idx="${t.index}" data-qplay-id="${esc(t.id)}">
-                <div class="mini-cv">${getCoverHtml(t.coverUrl || getTrackMap().get(String(t.id))?.coverUrl || '', t.title, 'cover')}</div>
+                <div class="mini-cv">${getCoverHtml(t.coverUrl || getTrackMap().get(String(t.id))?.coverUrl || '', t.title, 'cv')}</div>
                 <div class="ell"><strong class="ell">${esc(t.title)}</strong><small class="ell">${esc(t.artist || '未知艺术家')}</small></div>
                 <span class="qd">${mmss(t.duration)}</span>
               </button>`).join('')
@@ -425,7 +432,7 @@
           ${topArtists.length ? `<ol class="rank-list">${topArtists.map((ar, i) => `
             <li class="rank-item" data-go="artist/${encodeURIComponent(ar.name)}">
               <span class="rn">${String(i + 1).padStart(2, '0')}</span>
-              <div class="mini-cv">${getCoverHtml(ar.coverUrl || '', ar.name, 'cover')}</div>
+              <div class="mini-cv">${getCoverHtml(ar.coverUrl || '', ar.name, 'cv')}</div>
               <strong class="ell">${esc(ar.name)}</strong>
               <small>${ar.count} 次</small>
             </li>`).join('')}</ol>` : '<p class="k-status-note">播放歌曲后，这里会出现你的常听艺术家。</p>'}
@@ -436,7 +443,7 @@
           ${topAlbums.length ? `<ol class="rank-list">${topAlbums.map((al, i) => `
             <li class="rank-item" data-go="album/${encodeURIComponent(al.id)}">
               <span class="rn">${String(i + 1).padStart(2, '0')}</span>
-              <div class="mini-cv">${getCoverHtml(al.coverUrl || albumsMap.get(String(al.id))?.coverUrl || '', al.title, 'cover')}</div>
+              <div class="mini-cv">${getCoverHtml(al.coverUrl || albumsMap.get(String(al.id))?.coverUrl || '', al.title, 'cv')}</div>
               <strong class="ell">${esc(al.title)}</strong>
               <small>${al.count} 次</small>
             </li>`).join('')}</ol>` : '<p class="k-status-note">播放歌曲后，这里会出现你的常听专辑。</p>'}
@@ -732,7 +739,7 @@
       if (!discs.has(d)) discs.set(d, []);
       discs.get(d).push(t);
     });
-    const [h1] = paletteFor(al.title);
+    const [h1] = huePair(al.title);
     const genres = [...new Set(tracks.map(t => t.genre).filter(Boolean))].join(' / ') || '—';
     const localCount = tracks.filter(t => !t.remote).length;
     const remoteCount = tracks.length - localCount;
@@ -1893,7 +1900,7 @@
     const st = api.getState();
     const curTrack = st.trackId ? getTrackMap().get(String(st.trackId)) : null;
     const curAlbum = curTrack?._koboAlbumId ? getAlbumMap().get(curTrack._koboAlbumId) : null;
-    const [h1, h2] = paletteFor(st.album || st.title);
+    const [h1, h2] = huePair(st.album || st.title);
     const dur = Number(st.duration) || 0;
     const pos = Math.max(0, Math.min(dur || Infinity, Number(st.position) || 0));
 
