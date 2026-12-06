@@ -230,8 +230,9 @@ namespace CelesteMusicPlayer
                 };
                 core.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
                 core.WebMessageReceived += OnMessage;
-                core.AddWebResourceRequestedFilter(CoverOrigin + "/cover/*", CoreWebView2WebResourceContext.Image);
-                core.AddWebResourceRequestedFilter(CoverOrigin + "/playlist/*", CoreWebView2WebResourceContext.Image);
+                core.AddWebResourceRequestedFilter(CoverOrigin + "/cover/*", CoreWebView2WebResourceContext.All);
+                core.AddWebResourceRequestedFilter(CoverOrigin + "/playlist/*", CoreWebView2WebResourceContext.All);
+                core.AddWebResourceRequestedFilter(CoverOrigin + "/avatar/*", CoreWebView2WebResourceContext.All);
                 core.WebResourceRequested += OnCoverRequest;
                 core.ProcessFailed += OnWebProcessFailed;
                 core.NavigationCompleted += (_, args) =>
@@ -805,6 +806,24 @@ namespace CelesteMusicPlayer
             try
             {
                 var uri = new Uri(args.Request.Uri);
+                // /avatar/<艺术家名> —— 网页的唱片室要显示艺术家照片，复用同一个虚拟域，
+                // 不另开跨源规则。缓存里没有就 404，由网页自己退回首张专辑封面。
+                if (uri.AbsolutePath.StartsWith("/avatar/", StringComparison.Ordinal))
+                {
+                    string rawName = Uri.UnescapeDataString(uri.AbsolutePath.Substring("/avatar/".Length));
+                    string nameHash = Convert.ToHexString(System.Security.Cryptography.SHA256
+                        .HashData(System.Text.Encoding.UTF8.GetBytes(rawName.Trim().ToLowerInvariant())).AsSpan(0, 8));
+                    string avatarFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "CelesteMusicPlayer", "ArtistAvatars", "Web", nameHash + ".jpg");
+                    if (!File.Exists(avatarFile))
+                    {
+                        args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(null, 404, "Not Found", "Access-Control-Allow-Origin: *");
+                        return;
+                    }
+                    args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(File.OpenRead(avatarFile), 200, "OK",
+                        "Content-Type: image/jpeg\r\nCache-Control: private, max-age=3600\r\nAccess-Control-Allow-Origin: *");
+                    return;
+                }
                 // 网页给的是 CSS 像素，这里换算成**物理像素**再取档 —— 150% 缩放下
                 // 160 CSS px 的封面要 240 物理像素，不换算就等于让浏览器把 160 的小图放大。
                 int coverSize = (int)Math.Round(ParseCoverSize(uri.Query) * CoverDpiScale());
@@ -816,7 +835,7 @@ namespace CelesteMusicPlayer
                 if (playlistCover)
                 {
                     string name = Uri.UnescapeDataString(id);
-                    if (!NamedPlaylistStore.List().Contains(name)) { args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(null, 404, "Not Found", ""); return; }
+                    if (!NamedPlaylistStore.List().Contains(name)) { args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(null, 404, "Not Found", "Access-Control-Allow-Origin: *"); return; }
                     customCover = PlaylistLibraryService.CustomCoverPath(name);
                     path = customCover ?? PlaylistLibraryService.FirstExistingTrack(name);
                     coverSize = (int)Math.Round(480 * CoverDpiScale());
@@ -838,18 +857,18 @@ namespace CelesteMusicPlayer
                     }
                     string? cachedRemote = await CoverCacheService.GetAsync(coverBytes, CoverCacheService.ForWebSize(coverSize));
                     if (_closed) return;
-                    args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(cachedRemote == null ? null : File.OpenRead(cachedRemote), cachedRemote == null ? 404 : 200, cachedRemote == null ? "Not Found" : "OK", "Content-Type: image/jpeg\r\nCache-Control: private, max-age=60");
+                    args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(cachedRemote == null ? null : File.OpenRead(cachedRemote), cachedRemote == null ? 404 : 200, cachedRemote == null ? "Not Found" : "OK", "Content-Type: image/jpeg\r\nCache-Control: private, max-age=60\r\nAccess-Control-Allow-Origin: *");
                     return;
                 }
-                if (path == null) { args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(null, 404, "Not Found", ""); return; }
+                if (path == null) { args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(null, 404, "Not Found", "Access-Control-Allow-Origin: *"); return; }
                 await _coverGate.WaitAsync(); entered = true;
                 if (_closed) return;
                 byte[]? sourceBytes = await Task.Run(() => customCover == null ? _owner.ExtractCoverBytes(path) : File.ReadAllBytes(path));
                 string? cacheFile = await CoverCacheService.GetAsync(sourceBytes, CoverCacheService.ForWebSize(coverSize));
                 if (_closed) return;
-                args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(cacheFile == null ? null : File.OpenRead(cacheFile), cacheFile == null ? 404 : 200, cacheFile == null ? "Not Found" : "OK", "Content-Type: image/jpeg\r\nCache-Control: private, max-age=3600");
+                args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(cacheFile == null ? null : File.OpenRead(cacheFile), cacheFile == null ? 404 : 200, cacheFile == null ? "Not Found" : "OK", "Content-Type: image/jpeg\r\nCache-Control: private, max-age=3600\r\nAccess-Control-Allow-Origin: *");
             }
-            catch (Exception ex) { StartupLog.WriteException("WebShell.Cover", ex); if (!_closed) args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(null, 404, "Not Found", ""); }
+            catch (Exception ex) { StartupLog.WriteException("WebShell.Cover", ex); if (!_closed) args.Response = ((CoreWebView2)sender!).Environment.CreateWebResourceResponse(null, 404, "Not Found", "Access-Control-Allow-Origin: *"); }
             finally { if (entered) _coverGate.Release(); deferral.Complete(); }
         }
     }

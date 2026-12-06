@@ -22,12 +22,26 @@ function hashOf(str) {
   return Math.abs(h);
 }
 
-// 侧脊低饱和建筑纸/金属色（用于第一层侧脊与第二层左侧窄脊）
+// 侧脊低饱和建筑纸/金属色（克制的莫兰迪暖灰/石板/陶土色系，避免廉价粉绿）
+const SPINE_PALETTE = [
+  '#7d7568', '#636d73', '#8c7862', '#5b636b', '#7a6864',
+  '#6c7369', '#8a8072', '#5f6b6e', '#7c6e5c', '#6a656e',
+  '#847668', '#5e6661',
+];
+
 function spineTint(key) {
-  const h = hashOf(key) % 360;
-  const s = 20 + (h % 6) * 3;
-  const l = 42 + (h % 5) * 3;
-  return `hsl(${h}, ${s}%, ${l}%)`;
+  return SPINE_PALETTE[hashOf(key) % SPINE_PALETTE.length];
+}
+
+function upgradeCoverUrl(rawUrl, fallbackTrack) {
+  let url = String(rawUrl || '').trim();
+  if (!url && fallbackTrack?.coverUrl) url = String(fallbackTrack.coverUrl).trim();
+  if (!url) return null;
+  if (url.includes('celeste-cover.internal/cover/')) {
+    if (url.includes('size=')) return url.replace(/size=\d+/i, 'size=480');
+    return url + (url.includes('?') ? '&' : '?') + 'size=480';
+  }
+  return url;
 }
 
 export function avatarUrl(name) {
@@ -154,12 +168,13 @@ export function buildRoomData(shell) {
       ? Math.round(Number(al.duration))
       : list.reduce((acc, item) => acc + item.s, 0);
 
+    const fallbackTrack = tracks.find(t => t.coverUrl) || tracks[0] || null;
     artistEntry.albums.push({
       albumId,
       artistId,
       title: String(al.title || '未知专辑').trim() || '未知专辑',
       year,
-      cover: al.coverUrl || null,
+      cover: upgradeCoverUrl(al.coverUrl, fallbackTrack),
       tracks: list.length || Number(al.trackCount) || effectiveIds.length,
       dur: totalDur,
       list,
