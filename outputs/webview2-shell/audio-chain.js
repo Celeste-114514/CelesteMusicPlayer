@@ -182,7 +182,8 @@
   scrim.addEventListener('click', hide);
   $('chain-open-settings').addEventListener('click', () => {
     hide();
-    window.CelesteTransport?.open('audio', $('audio-settings'));
+    const koboBtn = document.documentElement.dataset.ui === 'kobo' ? $('kobo-audio-btn') : null;
+    window.CelesteTransport?.open('audio', koboBtn || $('audio-settings'));
   });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && open) { event.preventDefault(); hide(); } });
   window.CelesteAudioChain = Object.freeze({ open: show, close: hide, isOpen: () => open });

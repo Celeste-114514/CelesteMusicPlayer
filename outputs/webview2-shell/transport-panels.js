@@ -234,11 +234,15 @@
     }
     if(button.dataset.more==='locateAlbum'){
       if(shell.getState().trackId!==moreTrackId)return shell.notify('当前歌曲已变化，请重新打开菜单。');
-      if(!window.CelesteAlbums?.openForTrack(moreTrackId))shell.notify('当前歌曲不在本机专辑库中。');
+      const ok = document.documentElement.dataset.ui === 'kobo' && window.CelesteKobo?.locateAlbumForTrack
+        ? window.CelesteKobo.locateAlbumForTrack(moreTrackId)
+        : window.CelesteAlbums?.openForTrack(moreTrackId);
+      if(!ok)shell.notify('当前歌曲不在本机专辑库中。');
       return;
     }
     if(button.dataset.more!=='addToPlaylist')return moreAction(button.dataset.more);
-    show('playlists',$('transport-more'));const generation=epoch;$('web-playlist-list').replaceChildren();
+    const moreAnchor = document.documentElement.dataset.ui === 'kobo' ? (document.getElementById('kobo-more-btn') || $('transport-more')) : $('transport-more');
+    show('playlists', moreAnchor);const generation=epoch;$('web-playlist-list').replaceChildren();
     try{const data=await rpc('more',{operation:'get'});if(epoch!==generation)return;if(!data.playlists.length)status.textContent='还没有播放列表；创建播放列表的页面待接入。';
       data.playlists.forEach(name=>{const item=document.createElement('button');item.textContent=name;item.addEventListener('click',()=>moreAction('addToPlaylist',{name}));$('web-playlist-list').append(item);});
     }catch(error){if(epoch===generation)status.textContent=error.message;}
@@ -259,7 +263,7 @@
     if(dialog.open&&view===next)return close();
     show(next,button);button?.setAttribute('aria-expanded','true');if(next==='audio')audio('get');else if(next==='queue')loadQueue();
   }
-  document.addEventListener('pointerdown',event=>{if(!event.target.closest('#transport-more-menu,#transport-more'))$('transport-more-menu').hidden=true;if(dialog.open&&!event.target.closest('#transport-dialog,#audio-settings,#queue,#transport-more,#transport-more-menu'))close(false);});
+  document.addEventListener('pointerdown',event=>{if(!event.target.closest('#transport-more-menu,#transport-more,#kobo-more-btn'))$('transport-more-menu').hidden=true;if(dialog.open&&!event.target.closest('#transport-dialog,#audio-settings,#queue,#transport-more,#transport-more-menu,#kobo-audio-btn,#kobo-queue-pop-btn,#kobo-more-btn'))close(false);});
   document.addEventListener('keydown',event=>{if(event.key==='Escape'){$('transport-more-menu').hidden=true;if(dialog.open){event.preventDefault();close();}}});
   window.addEventListener('resize',()=>{$('transport-more-menu').hidden=true;if(dialog.open)requestAnimationFrame(placePanel);});
   setInterval(async()=>{if(!dialog.open||!live||busy||polling||document.hidden)return;polling=true;try{if(view==='audio')await audio('get',{},true);else if(view==='queue')await loadQueue();}finally{polling=false;}},1500);

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://celeste-cover.internal https://celeste-asset.internal; media-src https://celeste-asset.internal; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://celeste-cover.internal https://celeste-asset.internal; media-src https://celeste-asset.internal; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'">
   <title>Celeste · 新界面</title>
   <link rel="stylesheet" href="shell.css">
   <link rel="stylesheet" href="theme.css">
@@ -35,6 +35,7 @@
   <script src="player-window.js" defer></script>
   <script src="appearance.js" defer></script>
   <script src="transport-panels.js" defer></script>
+  <script src="celeste-api.js" defer></script>
   <!-- 顶部链路读数依赖 transport-panels.js 里的请求通道，必须排在它后面 -->
 
   <script src="albums.js" defer></script>
@@ -81,7 +82,9 @@
   <link rel="stylesheet" href="music-room.css">
   <script src="music-room.js" defer></script>
 <script src="mini-styles-settings.js" defer></script>
-<script src="mini-player-entry.js" defer></script></head>
+<script src="mini-player-entry.js" defer></script>
+<link rel="stylesheet" href="kobo-mode.css">
+<script src="kobo-mode.js" defer></script></head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></symbol>

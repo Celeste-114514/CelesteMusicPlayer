@@ -2,7 +2,7 @@
   'use strict';
   const shell = window.CelesteShell, live = typeof window.chrome?.webview?.postMessage === 'function';
   const popup = window.CelestePopup, motion = window.CelesteMotion;
-  const selector = '.song-row,.album-track[data-track-id],.web-queue-row,.queue-row,#albums-grid [data-album-id],#artist-albums [data-album-id]';
+  const selector = '.song-row,.album-track[data-track-id],.web-queue-row,.queue-row,#albums-grid [data-album-id],#artist-albums [data-album-id],[data-scope-kind="tracks"] [data-track-id],[data-scope-kind="queue"] [data-track-id],[data-scope-kind="albums"] [data-album-id]';
   const MENU_ID = 'track-context-menu';
 
   // 多选栏：外壳负责居中，内层负责动画。
@@ -26,11 +26,11 @@
 
   let selected = new Set(), scope = null, anchor = null, multi = false, epoch = 0, returnFocus = null, busy = false, barVisible = false;
   const key = row => row.dataset.albumId !== undefined ? 'album:' + row.dataset.albumId : row.dataset.queueIndex === undefined ? row.dataset.trackId || 'demo-' + row.dataset.index : 'q:' + row.dataset.queueRevision + ':' + row.dataset.queueIndex;
-  const container = row => row.parentElement.closest('#songs-list,#album-tracks,#artist-songs,#browse-tracks,#web-queue-list,#queue-list,#folder-songs,#albums-grid,#artist-albums') || row.parentElement;
+  const container = row => row.parentElement?.closest('[data-scope-kind],#songs-list,#album-tracks,#artist-songs,#browse-tracks,#web-queue-list,#queue-list,#folder-songs,#albums-grid,#artist-albums') || row.parentElement;
   const rows = () => scope ? [...scope.querySelectorAll(selector)] : [];
   const chosen = () => rows().filter(row => selected.has(key(row)));
 
-  const albumScope = () => ['albums-grid', 'artist-albums'].includes(scope?.id);
+  const albumScope = () => scope?.dataset?.scopeKind === 'albums' || ['albums-grid', 'artist-albums'].includes(scope?.id);
   const focusRow = row => (row?.matches('button') ? row : row?.querySelector('button'))?.focus({ preventScroll: true });
   function paint() {
     rows().forEach(row => { row.classList.toggle('context-selected', selected.has(key(row))); if (row.dataset.albumId !== undefined) { (row.matches('button') ? row : row.querySelector('.album-open'))?.setAttribute('aria-pressed', String(selected.has(key(row)))); } });
@@ -156,8 +156,12 @@
   function payload(items) {
     const queue = items[0].dataset.queueIndex !== undefined;
     if (queue) return { queue: true, revision: Number(items[0].dataset.queueRevision), entries: items.map(row => ({ index: Number(row.dataset.queueIndex), trackId: row.dataset.trackId })) };
-    const albums = window.CelesteAlbums.getAlbums();
-    return { queue: false, trackIds: [...new Set(items.flatMap(row => row.dataset.albumId !== undefined ? (albums.find(album => album.id === row.dataset.albumId)?.trackIds || []) : [row.dataset.trackId]))] };
+    const albums = (window.CelesteAlbums?.getAlbums?.() || []).length ? window.CelesteAlbums.getAlbums() : (window.CelesteShell?.getAlbums?.() || []);
+    return { queue: false, trackIds: [...new Set(items.flatMap(row => {
+      if (row.dataset.albumTrackIds) return row.dataset.albumTrackIds.split(',').filter(Boolean);
+      if (row.dataset.albumId !== undefined) return albums.find(album => String(album.id) === String(row.dataset.albumId))?.trackIds || [];
+      return [row.dataset.trackId];
+    }).filter(Boolean))] };
   }
 
   async function openTracks(row, x, y) {
@@ -211,7 +215,14 @@
     button(element, '标签编辑', () => window.CelesteTags.open(snapshot.trackIds || snapshot.entries.map(entry => entry.trackId)));
     button(element, '复制歌名与艺术家', () => invoke('copy'));
     button(element, '在文件夹中显示', () => invoke('reveal'), (snapshot.trackIds?.length || items.length) !== 1);
-    button(element, '定位到专辑', () => window.CelesteAlbums.openForTrack(snapshot.trackIds?.[0] || snapshot.entries?.[0].trackId), items.length !== 1);
+    button(element, '定位到专辑', () => {
+      const tid = snapshot.trackIds?.[0] || snapshot.entries?.[0]?.trackId;
+      if (document.documentElement.dataset.ui === 'kobo' && window.CelesteKobo?.locateAlbumForTrack) {
+        if (!window.CelesteKobo.locateAlbumForTrack(tid)) shell.notify('当前歌曲不在本机专辑库中。');
+      } else {
+        window.CelesteAlbums.openForTrack(tid);
+      }
+    }, items.length !== 1);
     divider(element);
     button(element, caps.canDelete ? '从磁盘删除（回收站）' : '从磁盘删除（不可用）', () => invoke('delete'), !caps.canDelete);
     element.style.maxHeight=(window.innerHeight-16)+'px';
@@ -269,6 +280,7 @@
   }
   window.CelesteTrackMenu = Object.freeze({
     open: openTracks, reset, refresh: paint,
+    enterMultiSelect: targetEl => { if (!targetEl) return; reset(); scope = targetEl; multi = true; paint(); },
     folder: (event, item, action) => {
       close();
       returnFocus = event.target.closest('[role=treeitem]');
