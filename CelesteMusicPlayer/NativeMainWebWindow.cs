@@ -36,6 +36,9 @@ internal class NativeMainWebWindow : System.Windows.Forms.Form
             }
             if (message.Msg == 0x0085) { message.Result = 0; return; } // WM_NCPAINT
             if (message.Msg == 0x0086) message.LParam = -1; // WM_NCACTIVATE: skip frame painting.
+            // WebView2 子窗口启用非客户区支持时，未消费的右键可能冒泡为子窗口 WM_CONTEXTMENU，
+            // 直接吞掉（保留顶栏自身句柄触发的系统菜单）以防止消息循环卡死。
+            if (message.Msg == 0x007B && message.WParam != Handle) { message.Result = 0; return; }
         }
         // Fit the maximized client to the current monitor work area.
         if (message.Msg == 0x0024)   // WM_GETMINMAXINFO

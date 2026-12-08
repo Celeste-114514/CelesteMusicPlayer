@@ -234,7 +234,12 @@
 
   document.addEventListener('contextmenu', event => {
     const row = rowFrom(event);
-    if (!row) return;
+    if (!row) {
+      // 全局兜底阻止原生上下文菜单冒泡：WebView2 启用 IsNonClientRegionSupportEnabled 时
+      // 未阻止的右键可能导致消息循环或非客户区边界卡顿。
+      if (!event.defaultPrevented) event.preventDefault();
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     openTracks(row, event.clientX, event.clientY);
@@ -299,6 +304,22 @@
         divider(target);
         button(target, '添加到播放队列', () => action('queuePlaylist', name));
         button(target, '导出（m3u8）', () => action('exportPlaylist', name));
+      });
+    },
+    artist: (event, info, action) => {
+      if (!info?.name) return;
+      close();
+      returnFocus = event.target?.closest?.('button, [tabindex], .arcard, .av-well') || null;
+      showMenu(event.clientX, event.clientY, target => {
+        button(target, '编辑艺术家头像…', () => action('editAvatar', info));
+        button(target, '从本地选择头像…', () => action('pickLocalAvatar', info));
+        button(target, '从网络搜索头像…', () => action('searchOnlineAvatar', info));
+        button(target, '恢复默认头像', () => action('resetAvatar', info));
+        if (info.hasTracks !== false) {
+          divider(target);
+          button(target, '播放全部歌曲', () => action('playArtist', info));
+          button(target, '添加至播放队列', () => action('queueArtist', info));
+        }
       });
     }
   });

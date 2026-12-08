@@ -359,6 +359,33 @@
     saveDeviceProfile: () => rpc('audioSettings', { operation: 'saveDeviceProfile' })
   });
 
+  const avatarStamps = new Map();
+  const avatarStampKey = (name, isAlbumArtist) => `${isAlbumArtist ? 'aa|' : ''}${String(name || '').trim().toLowerCase()}`;
+  const artistAvatar = Object.freeze({
+    status: (name, isAlbumArtist = false) => rpc('artistAvatar', { operation: 'status', name, isAlbumArtist: !!isAlbumArtist }),
+    pickLocal: () => rpc('artistAvatar', { operation: 'pickLocal' }),
+    searchOnline: (query, source = 'All') => rpc('artistAvatar', { operation: 'searchOnline', query, source }),
+    fetchOnline: url => rpc('artistAvatar', { operation: 'fetchOnline', url }),
+    save: (name, dataUrl, isAlbumArtist = false) => rpc('artistAvatar', { operation: 'save', name, dataUrl, isAlbumArtist: !!isAlbumArtist }),
+    reset: (name, isAlbumArtist = false) => rpc('artistAvatar', { operation: 'reset', name, isAlbumArtist: !!isAlbumArtist }),
+    bumpStamp(name, isAlbumArtist = false, stamp = String(Date.now())) {
+      const k = avatarStampKey(name, isAlbumArtist);
+      avatarStamps.set(k, stamp);
+      if (!isAlbumArtist) avatarStamps.set(avatarStampKey(name, true), stamp);
+      return stamp;
+    },
+    url(name, isAlbumArtist = false) {
+      if (!isLive() || !name) return '';
+      const clean = String(name).trim();
+      if (!clean) return '';
+      const params = [];
+      if (isAlbumArtist) params.push('kind=albumArtist');
+      const stamp = avatarStamps.get(avatarStampKey(clean, isAlbumArtist)) || avatarStamps.get(avatarStampKey(clean, false));
+      if (stamp) params.push('v=' + encodeURIComponent(stamp));
+      return `https://celeste-cover.internal/avatar/${encodeURIComponent(clean)}${params.length ? '?' + params.join('&') : ''}`;
+    }
+  });
+
   // ---- Shared Specialist Overlays ----
   const overlays = Object.freeze({
     openAudioChain: () => window.CelesteAudioChain?.open(),
@@ -414,6 +441,7 @@
     nowPlaying,
     audioChain,
     audioSettings,
+    artistAvatar,
     overlays,
     openExternal: url => rpc('openExternal', { url })
   });

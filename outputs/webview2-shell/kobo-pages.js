@@ -872,7 +872,7 @@
       </div>
       ${visible.length ? `
         <div class="argrid">${visible.map(ar => `
-          <div class="arcard" data-go="${prefix}/${encodeURIComponent(ar.name)}">
+          <div class="arcard" data-go="${prefix}/${encodeURIComponent(ar.name)}" data-artist-name="${esc(ar.name)}" data-artist-aa="${isAA ? '1' : '0'}">
             ${getArtistAvatarHtml(ar)}
             <h3 class="ell" title="${esc(ar.name)}">${esc(ar.name)}</h3>
             <p>${ar.tracks.length} 首歌曲 · ${ar.albums.length} 张专辑</p>
@@ -2126,6 +2126,39 @@
       if (!row || row.dataset.queueIndex !== undefined || e.target !== row) return;
       e.preventDefault();
       api.playback.playTrack(row.dataset.trackId);
+    });
+
+    // Right-click menu on artist cards & artist detail avatars (edit avatar / play / queue)
+    pageView.addEventListener('contextmenu', e => {
+      const target = e.target.closest('.arcard[data-artist-name], .hero.artist .av-well[data-artist-avatar]');
+      if (!target) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const name = target.dataset.artistName || target.dataset.artistAvatar || '';
+      if (!name) return;
+      const isAA = target.dataset.artistAa === '1';
+      const pool = isAA ? getAlbumArtists() : getArtists();
+      const ar = pool.find(item => item.name === name);
+      const trackIds = (ar?.tracks || []).map(t => t.id).filter(Boolean);
+      const currentImg = target.querySelector('.av img')?.getAttribute('src') || '';
+      window.CelesteTrackMenu?.artist?.(e, { name, isAlbumArtist: isAA, hasTracks: trackIds.length > 0 }, async op => {
+        if (op === 'editAvatar') {
+          window.CelesteArtistAvatar?.open({ name, isAlbumArtist: isAA, currentUrl: currentImg });
+        } else if (op === 'pickLocalAvatar') {
+          window.CelesteArtistAvatar?.openLocal({ name, isAlbumArtist: isAA, currentUrl: currentImg });
+        } else if (op === 'searchOnlineAvatar') {
+          window.CelesteArtistAvatar?.openSearch({ name, isAlbumArtist: isAA, currentUrl: currentImg });
+        } else if (op === 'resetAvatar') {
+          await window.CelesteArtistAvatar?.reset(name, isAA);
+        } else if (op === 'playArtist' && trackIds.length) {
+          api.playback.playAll(trackIds);
+        } else if (op === 'queueArtist' && trackIds.length) {
+          try {
+            await api.trackAction.invoke('addQueue', { queue: false, trackIds });
+            toast(`已将 ${name} 的 ${trackIds.length} 首歌曲加入播放队列`);
+          } catch (err) { toast(err?.message || '添加失败'); }
+        }
+      });
     });
 
     // Sort select changes

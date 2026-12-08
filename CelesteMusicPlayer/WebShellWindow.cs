@@ -28,6 +28,7 @@ namespace CelesteMusicPlayer
         private const string CoverOrigin = "https://celeste-cover.internal";
         private readonly IWebPlayerServices _owner;
         private readonly WebAppearanceService _appearance = new();
+        private readonly WebArtistAvatarService _artistAvatars = new();
         private readonly NativeWebViewPanel _web = new() { Dock = System.Windows.Forms.DockStyle.Fill };
         private readonly System.Windows.Forms.Label _status = new() { Text = "正在加载网页界面…", AutoSize = false, Dock = System.Windows.Forms.DockStyle.Top, Height = 100, TextAlign = System.Drawing.ContentAlignment.MiddleCenter };
         private readonly System.Windows.Forms.Button _reload = new() { Text = "重新载入界面", Visible = false, Dock = System.Windows.Forms.DockStyle.Top };
@@ -226,6 +227,9 @@ namespace CelesteMusicPlayer
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.AreDevToolsEnabled = false;
                 core.Settings.IsNonClientRegionSupportEnabled = true;
+                // 显式拦截并吞掉原生上下文菜单请求，避免启用 IsNonClientRegionSupportEnabled 时
+                // 未被 JS preventDefault() 的右键（例如艺术家头像）在非客户区/默认菜单边界卡住界面。
+                core.ContextMenuRequested += (_, args) => args.Handled = true;
                 core.NavigationStarting += (_, args) => { if (!IsTrusted(args.Uri)) args.Cancel = true; };
                 // 网页里的外链一律由宿主代开：只放行 https 官方站点（ExternalLink 里判），
                 // 剩下的一律吞掉，避免导航把整个外壳页面顶掉。
@@ -446,6 +450,10 @@ namespace CelesteMusicPlayer
                         Post(new { kind = "celeste.reply", version = 1, requestId, ok = true, data = theme });
                         // 外观改完立刻回推一份快照，不等 250ms 的轮询；网页拿到的永远是刚算好的那套。
                         SendTheme(); break;
+                    case "artistAvatar":
+                        var avatarResult = await _artistAvatars.ExecuteAsync(msg, Handle, InvalidateAvatarCache).ConfigureAwait(true);
+                        Post(new { kind = "celeste.reply", version = 1, requestId, ok = true, data = avatarResult });
+                        break;
                     case "collectionOverview":
                         var overview = await ReadOverviewAsync(msg.GetProperty("category").GetString() ?? "", msg.GetProperty("name").GetString() ?? "");
                         Post(new { kind = "celeste.reply", version = 1, requestId, ok = true, data = overview }); break;
@@ -887,6 +895,14 @@ namespace CelesteMusicPlayer
             catch { /* 写映射失败不影响正常返回 */ }
         }
 
+        internal static void InvalidateAvatarCache(string artistName)
+        {
+            string clean = (artistName ?? string.Empty).Trim();
+            if (clean.Length == 0) return;
+            _avatarPathCache.TryRemove(clean, out _);
+            _avatarPathCache.TryRemove("aa|" + clean, out _);
+        }
+
         private async void OnCoverRequest(object? sender, CoreWebView2WebResourceRequestedEventArgs args)
         {
             var deferral = args.GetDeferral();
@@ -898,30 +914,39 @@ namespace CelesteMusicPlayer
                 const string CorsHeader = "Access-Control-Allow-Origin: *";
                 const string ImageHeaders = "Content-Type: image/jpeg\r\nCache-Control: private, max-age=86400\r\nAccess-Control-Allow-Origin: *";
 
-                // 1) /avatar/<艺术家名> — 全程后台读盘，绝不阻塞 Win32 UI 线程
+                // 1) /avatar/<艺术家名> — 自定义 PNG 优先，其次网络缓存 JPG；全程后台读盘，绝不阻塞 Win32 UI 线程
                 if (uri.AbsolutePath.StartsWith("/avatar/", StringComparison.Ordinal))
                 {
                     string rawName = Uri.UnescapeDataString(uri.AbsolutePath.Substring("/avatar/".Length)).Trim();
-                    byte[]? avatarBytes = await Task.Run(() =>
+                    bool isAlbumArtist = uri.Query.Contains("kind=albumArtist", StringComparison.OrdinalIgnoreCase);
+                    bool hasVersion = uri.Query.Contains("v=", StringComparison.OrdinalIgnoreCase);
+                    string cacheKey = isAlbumArtist ? "aa|" + rawName : rawName;
+                    var avatarRes = await Task.Run(() =>
                     {
-                        string? avatarFile = _avatarPathCache.GetOrAdd(rawName, name =>
+                        string? avatarFile = _avatarPathCache.GetOrAdd(cacheKey, _ =>
+                            ArtistAvatarStore.ResolveAvatarFilePath(rawName, isAlbumArtist));
+                        if (string.IsNullOrEmpty(avatarFile)) return (Bytes: (byte[]?)null, IsPng: false);
+                        try
                         {
-                            string nameHash = Convert.ToHexString(System.Security.Cryptography.SHA256
-                                .HashData(System.Text.Encoding.UTF8.GetBytes(name.ToLowerInvariant())).AsSpan(0, 8));
-                            string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                                "CelesteMusicPlayer", "ArtistAvatars", "Web", nameHash + ".jpg");
-                            return File.Exists(file) ? file : null;
-                        });
-                        if (string.IsNullOrEmpty(avatarFile)) return null;
-                        try { return File.ReadAllBytes(avatarFile); }
-                        catch { _avatarPathCache.TryRemove(rawName, out _); return null; }
+                            byte[] bytes = File.ReadAllBytes(avatarFile);
+                            bool isPng = avatarFile.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+                            return (Bytes: (byte[]?)bytes, IsPng: isPng);
+                        }
+                        catch
+                        {
+                            _avatarPathCache.TryRemove(cacheKey, out _);
+                            return (Bytes: (byte[]?)null, IsPng: false);
+                        }
                     });
                     if (_closed) return;
+                    string avatarHeaders = avatarRes.Bytes == null
+                        ? CorsHeader
+                        : $"Content-Type: {(avatarRes.IsPng ? "image/png" : "image/jpeg")}\r\nCache-Control: {(hasVersion ? "private, max-age=86400" : "private, no-cache")}\r\nAccess-Control-Allow-Origin: *";
                     args.Response = core.Environment.CreateWebResourceResponse(
-                        avatarBytes == null ? null : new MemoryStream(avatarBytes, writable: false),
-                        avatarBytes == null ? 404 : 200,
-                        avatarBytes == null ? "Not Found" : "OK",
-                        avatarBytes == null ? CorsHeader : ImageHeaders);
+                        avatarRes.Bytes == null ? null : new MemoryStream(avatarRes.Bytes, writable: false),
+                        avatarRes.Bytes == null ? 404 : 200,
+                        avatarRes.Bytes == null ? "Not Found" : "OK",
+                        avatarHeaders);
                     return;
                 }
 

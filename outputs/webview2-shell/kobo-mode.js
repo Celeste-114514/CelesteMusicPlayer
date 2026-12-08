@@ -483,15 +483,16 @@
       addArtist(albumArtistMap, t.albumArtist || t.artist, t, aid);
     });
 
-    const finalizeArtists = map => [...map.values()].map(a => ({
+    const finalizeArtists = (map, isAlbumArtist) => [...map.values()].map(a => ({
       ...a,
+      isAlbumArtist: !!isAlbumArtist,
       albums: [...a.albumIds].map(id => currentAlbumMap.get(id)).filter(Boolean),
       avatarUrl: api.isLive()
-        ? `https://celeste-cover.internal/avatar/${encodeURIComponent(a.name)}`
+        ? api.artistAvatar.url(a.name, isAlbumArtist)
         : ''
     }));
-    currentArtistList = finalizeArtists(artistMap);
-    currentAlbumArtistList = finalizeArtists(albumArtistMap);
+    currentArtistList = finalizeArtists(artistMap, false);
+    currentAlbumArtistList = finalizeArtists(albumArtistMap, true);
   }
 
   function applyBrowseSnapshot(snapshot) {
@@ -585,12 +586,13 @@
     const h2 = (h1 + 52) % 360;
     const initials = (artist?.name || '?').trim().slice(0, 1).toUpperCase();
     const fallback = artist?.coverUrl || artist?.albums?.[0]?.coverUrl || '';
-    const primary = artist?.avatarUrl || fallback;
+    const liveUrl = api.isLive() && artist?.name ? api.artistAvatar.url(artist.name, !!artist.isAlbumArtist) : '';
+    const primary = liveUrl || artist?.avatarUrl || fallback;
     const fbAttr = fallback && primary !== fallback ? ` data-fallback="${esc(fallback)}"` : '';
     const img = primary
       ? `<img src="${esc(primary)}"${fbAttr} loading="lazy" decoding="async" alt="">`
       : '';
-    return `<div class="av-well"><div class="av" style="--h1:${h1};--h2:${h2}"><span class="av-init">${esc(initials)}</span>${img}</div></div>`;
+    return `<div class="av-well" data-artist-avatar="${esc(artist?.name || '')}" data-artist-aa="${artist?.isAlbumArtist ? '1' : '0'}" title="右键编辑艺术家头像"><div class="av" style="--h1:${h1};--h2:${h2}"><span class="av-init">${esc(initials)}</span>${img}</div></div>`;
   }
 
   // ---- Waveform Helper (Real peaks from host, gentle fallback only while loading) ----
@@ -1205,6 +1207,41 @@
     rebuildLibraryIndex();
     syncSourceSelect();
     if (uiMode === 'kobo' && !state.hostedPage) renderCurrentRoute(false);
+  });
+
+  document.addEventListener('celeste:artistAvatarChanged', e => {
+    const detail = e.detail || {};
+    const targetName = String(detail.name || '').trim().toLowerCase();
+    if (!targetName) return;
+    const refreshList = (list, isAA) => {
+      list.forEach(ar => {
+        if (String(ar.name || '').trim().toLowerCase() === targetName) {
+          ar.avatarUrl = api.artistAvatar.url(ar.name, isAA);
+        }
+      });
+    };
+    refreshList(currentArtistList, false);
+    refreshList(currentAlbumArtistList, true);
+    if (uiMode !== 'kobo') return;
+    document.querySelectorAll('#kobo-page-view .av-well[data-artist-avatar]').forEach(well => {
+      if (String(well.dataset.artistAvatar || '').trim().toLowerCase() !== targetName) return;
+      const isAA = well.dataset.artistAa === '1';
+      const pool = isAA ? currentAlbumArtistList : currentArtistList;
+      const ar = pool.find(item => String(item.name || '').trim().toLowerCase() === targetName);
+      if (!ar) return;
+      const av = well.querySelector('.av');
+      if (!av) return;
+      av.classList.remove('has-img');
+      av.querySelector('img')?.remove();
+      const nextUrl = api.artistAvatar.url(ar.name, isAA);
+      const fallback = ar.coverUrl || ar.albums?.[0]?.coverUrl || '';
+      const img = document.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      if (fallback && nextUrl !== fallback) img.dataset.fallback = fallback;
+      img.src = nextUrl || fallback;
+      av.append(img);
+    });
   });
 
   api.on('metadata', ({ trackId, chips }) => {

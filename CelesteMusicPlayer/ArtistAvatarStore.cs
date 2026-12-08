@@ -34,11 +34,80 @@ namespace CelesteMusicPlayer
             return folder;
         }
 
+        public static string StoreKey(string artistName, bool isAlbumArtist)
+        {
+            string clean = (artistName ?? string.Empty).Trim();
+            return isAlbumArtist ? "aa|" + clean : clean;
+        }
+
         public static string GetAvatarFilePath(string artistName)
         {
-            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(artistName.Trim().ToLowerInvariant()));
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes((artistName ?? string.Empty).Trim().ToLowerInvariant()));
             string name = Convert.ToHexString(hash.AsSpan(0, 8));
             return Path.Combine(GetFolderPath(), name + ".png");
+        }
+
+        /// <summary>
+        /// 按优先级解析本地已存在的艺术家头像文件路径：
+        /// 1) 当前分类的自定义头像（专辑艺人带 aa| 前缀）
+        /// 2) 专辑艺人模式下若无专属自定义头像，回退到同名艺术家的自定义头像
+        /// 3) 网络头像磁盘缓存（Web/*.jpg）
+        /// </summary>
+        public static string? ResolveAvatarFilePath(string artistName, bool isAlbumArtist = false)
+        {
+            string clean = (artistName ?? string.Empty).Trim();
+            if (clean.Length == 0) return null;
+
+            string primaryCustom = GetAvatarFilePath(StoreKey(clean, isAlbumArtist));
+            if (File.Exists(primaryCustom)) return primaryCustom;
+
+            if (isAlbumArtist)
+            {
+                string plainCustom = GetAvatarFilePath(clean);
+                if (File.Exists(plainCustom)) return plainCustom;
+            }
+
+            string webPath = GetWebAvatarFilePath(clean);
+            if (File.Exists(webPath)) return webPath;
+
+            return null;
+        }
+
+        public static bool HasCustomAvatar(string artistName, bool isAlbumArtist)
+        {
+            string clean = (artistName ?? string.Empty).Trim();
+            if (clean.Length == 0) return false;
+            if (File.Exists(GetAvatarFilePath(StoreKey(clean, isAlbumArtist)))) return true;
+            return isAlbumArtist && File.Exists(GetAvatarFilePath(clean));
+        }
+
+        public static string GetAvatarStamp(string artistName, bool isAlbumArtist = false)
+        {
+            string? path = ResolveAvatarFilePath(artistName, isAlbumArtist);
+            if (path == null) return "0";
+            try { return File.GetLastWriteTimeUtc(path).Ticks.ToString(); }
+            catch { return "0"; }
+        }
+
+        public static async Task SaveCustomPngBytesAsync(string storeKey, byte[] pngBytes)
+        {
+            if (pngBytes == null || pngBytes.Length == 0)
+            {
+                throw new ArgumentException("头像图片数据为空。");
+            }
+
+            string path = GetAvatarFilePath(storeKey);
+            string tempPath = path + ".tmp-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                await File.WriteAllBytesAsync(tempPath, pngBytes).ConfigureAwait(false);
+                File.Move(tempPath, path, overwrite: true);
+            }
+            catch
+            {
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                throw;
+            }
         }
 
         public static async Task<BitmapImage?> TryLoadAsync(string artistName)

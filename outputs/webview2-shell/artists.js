@@ -21,10 +21,20 @@
   }
   function portrait(group){
     const art=node('span',group.name.slice(0,1),'artist-image');
+    const isAA=kind==='albumArtists';
     const track=[...group.tracks].sort((a,b)=>(b.year||0)-(a.year||0)).find(track=>track.coverUrl||track.art);
-    if(track?.coverUrl){const image=node('img');image.alt='';image.loading='lazy';image.src=track.coverUrl;image.addEventListener('error',()=>image.remove(),{once:true});art.append(image);}
-    else if(track?.art)art.append(window.CelesteAlbums.artwork(track));
-    art.title='使用曲库中的专辑封面';return art;
+    const avatarUrl=live&&window.CelesteApi?.artistAvatar?.url?window.CelesteApi.artistAvatar.url(group.name,isAA):'';
+    const fallbackUrl=track?.coverUrl||'';
+    const primaryUrl=avatarUrl||fallbackUrl;
+    if(primaryUrl){
+      const image=node('img');image.alt='';image.loading='lazy';image.src=primaryUrl;
+      image.addEventListener('error',()=>{
+        if(fallbackUrl&&image.src!==fallbackUrl&&!image.dataset.fbTried){image.dataset.fbTried='1';image.src=fallbackUrl;}
+        else image.remove();
+      });
+      art.append(image);
+    }else if(track?.art)art.append(window.CelesteAlbums.artwork(track));
+    art.title='右键编辑艺术家头像';return art;
   }
   function browse(){
     window.CelesteTrackMenu?.reset();
@@ -83,6 +93,40 @@
   }
   function show(){if(opened)open(opened);else{shell.setPath([{label:kind==='artists'?'艺术家':'专辑艺人',action:()=>{opened=null;show();}}]);$('artists-browser').hidden=false;$('artist-detail').hidden=true;browse();}}
   function updatePlaying(){const state=shell.getState();document.querySelectorAll('#artist-songs .album-track').forEach(row=>row.setAttribute('aria-current',String(live?state.trackId===row.dataset.trackId:state.index===Number(row.dataset.trackId))));}
+  function openArtistContextMenu(event,group){
+    if(!group)return;
+    event.preventDefault();
+    event.stopPropagation();
+    const isAA=kind==='albumArtists';
+    const trackIds=group.tracks.map(t=>t.id).filter(Boolean);
+    const currentImg=event.target?.closest?.('.artist-card,#artist-portrait')?.querySelector?.('img')?.getAttribute('src')||'';
+    window.CelesteTrackMenu?.artist?.(event,{name:group.name,isAlbumArtist:isAA,hasTracks:trackIds.length>0},async op=>{
+      if(op==='editAvatar')window.CelesteArtistAvatar?.open({name:group.name,isAlbumArtist:isAA,currentUrl:currentImg});
+      else if(op==='pickLocalAvatar')window.CelesteArtistAvatar?.openLocal({name:group.name,isAlbumArtist:isAA,currentUrl:currentImg});
+      else if(op==='searchOnlineAvatar')window.CelesteArtistAvatar?.openSearch({name:group.name,isAlbumArtist:isAA,currentUrl:currentImg});
+      else if(op==='resetAvatar')await window.CelesteArtistAvatar?.reset(group.name,isAA);
+      else if(op==='playArtist')play(group);
+      else if(op==='queueArtist'&&live&&trackIds.length){
+        try{await window.CelesteTransport.request('trackAction',{operation:'addQueue',queue:false,trackIds});shell.notify(`已将 ${group.name} 的 ${trackIds.length} 首歌曲加入播放队列`);}
+        catch(err){shell.notify(err?.message||'添加失败');}
+      }
+    });
+  }
+  $('artists-grid').addEventListener('contextmenu',event=>{
+    const card=event.target.closest('.artist-card[data-artist]');
+    if(!card)return;
+    const group=groups.find(item=>item.name===card.dataset.artist);
+    openArtistContextMenu(event,group);
+  });
+  $('artist-portrait').addEventListener('contextmenu',event=>{
+    if(!opened)return;
+    openArtistContextMenu(event,opened);
+  });
+  document.addEventListener('celeste:artistAvatarChanged',()=>{
+    if(!['artists','albumArtists'].includes(shell.getPage()))return;
+    if(opened)$('artist-portrait').replaceChildren(portrait(opened));
+    else browse();
+  });
   $('artist-back').addEventListener('click',()=>{generation++;opened=null;show();});$('artist-play').addEventListener('click',()=>opened&&play(opened));
   document.querySelectorAll('[data-artist-tab]').forEach(button=>button.addEventListener('click',()=>detailOptions(button.dataset.artistTab)));
   $('artists-sort').addEventListener('change',browse);$('artists-direction').addEventListener('click',()=>{ascending=!ascending;$('artists-direction').textContent=ascending?'升序 ↑':'降序 ↓';browse();});$('artists-more').addEventListener('click',()=>{limit+=80;browse();});
