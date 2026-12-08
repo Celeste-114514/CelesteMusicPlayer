@@ -111,6 +111,10 @@ namespace CelesteMusicPlayer
         private bool _softVolumeEnabled; // HiFi 软件音量开关（设置页）：独占/ASIO 下滑条走 DSP 采样级衰减；DSD/DoP 直出时无效
         private float _pausedDeviceVol = -1f; // 暂停瞬间记录的真实设备主音量（供恢复回到该值，避免误用 0.02 防爆音残留）
         private string? _activeWavPath;
+        private bool _activeRequireExact;
+        private bool _activeSourceIsDsd;
+        private bool _activeDopPayload;
+        private bool _activeTempoShifted;
         private long _nativePosBaselineFrames; // 原生独占下当前曲目起始帧基准（用于按曲目换算相对进度，避免跨曲累加）
         private OutputMode _activeMode;
         private string? _activeDeviceId;
@@ -500,7 +504,7 @@ namespace CelesteMusicPlayer
                 }
 
                 var next = OpenWaveSource(nextWavPath);
-                _seamless.PrepareNext(next);
+                _seamless.PrepareNext(next, nextWavPath);
                 MemProbe.Log("无缝预载下一首后");
                 return true;
             }
@@ -1421,12 +1425,16 @@ namespace CelesteMusicPlayer
 
             _waveFile = OpenWaveSource(wavPath);
                 _activeWavPath = wavPath;
+                _activeRequireExact = requireExact;
+                _activeSourceIsDsd = sourceIsDsd;
+                _activeDopPayload = dopPayload;
+                _activeTempoShifted = tempoShifted;
                 _activeMode = mode;
                 _activeDeviceId = deviceIdentifier;
                 MemProbe.Log("PlayWavAsync起播分配后");
                 // 无缝源（当前+可预加载下一首）：共享/ASIO 走 NAudio wasapi/asio，独占走原生 WASAPI，
                 // 均用同一份 SeamlessWaveProvider 做同格式字节级续接 → 单输出会话 gapless。
-                _seamless = new SeamlessWaveProvider(_waveFile);
+                _seamless = new SeamlessWaveProvider(_waveFile, wavPath);
                 // 交叉淡化：0 = 关闭，行为与加此功能前一致（同格式字节级无缝续接）
                 _seamless.SetCrossfade(_crossfadeMs);
                 // AB 循环：provider 每会话重建，范围是持久状态，必须重新灌进去
@@ -2122,6 +2130,17 @@ namespace CelesteMusicPlayer
                 return;
             }
 
+            // 若渲染线程刚刚无缝切入下一首、但 UI 定时器还未消费 SwitchedToNext：
+            // 先完成无缝切轨同步，确保 _activeWavPath 与暂停点同属新曲，而不是拿旧曲末尾时间去重建新曲或旧曲。
+            if (_seamless != null && _seamless.SwitchedToNext)
+            {
+                ConsumeSeamlessSwitch();
+            }
+            else if (!string.IsNullOrEmpty(_seamless?.CurrentPath))
+            {
+                _activeWavPath = _seamless.CurrentPath;
+            }
+
             // 暂停点用当前显示的播放位置（Position）：seek 后 HiFiOutputBackend.Seek 已把 Position 设为用户 seek 目标，
             // 正常播放时是 UpdatePosition 维护的实时位置。不要依赖渲染线程异步消费后的 reader 游标，
             // 否则 seek→暂停的瞬间可能记录成错误位置（如读到文件尾）导致恢复后误判已播完而切歌。
@@ -2162,7 +2181,15 @@ namespace CelesteMusicPlayer
             }
             else
             {
-                ok = PlayWavAsync(_activeWavPath, _activeMode, _activeDeviceId, resumeAt);
+                ok = PlayWavAsync(
+                    _activeWavPath,
+                    _activeMode,
+                    _activeDeviceId,
+                    resumeAt,
+                    requireExact: _activeRequireExact,
+                    sourceIsDsd: _activeSourceIsDsd,
+                    dopPayload: _activeDopPayload,
+                    tempoShifted: _activeTempoShifted);
             }
 
             if (!ok)
@@ -2360,6 +2387,62 @@ namespace CelesteMusicPlayer
             Failed?.Invoke(ex);
         }
 
+        /// <summary>
+        /// 消费一次 SeamlessWaveProvider 的无缝切轨：同步当前 reader、_activeWavPath、Duration 与 Position，
+        /// 并通知上层推进队列/界面。UpdatePosition 与 Pause 共用，避免切换后暂停恢复误用首曲 WAV。
+        /// </summary>
+        private void ConsumeSeamlessSwitch()
+        {
+            if (_seamless == null || !_seamless.SwitchedToNext)
+            {
+                return;
+            }
+
+            StartupLog.Write($"[无缝诊断] 已无缝续接到下一首 (initiator={(_useNative?"独占native":"naudio")})");
+            // 2026-10-07 内存排查：旧 PCM 在此刻被顶替。若泄漏已修，这里应当出现
+            // 「已释放被换下的旧 reader」，且非托管内存不出现 +136MB 的跳增。
+            MemProbe.Log("无缝切换到下一首后");
+            _seamless.ResetSwitchFlag(); // 允许下一次无缝切换
+            // 同步到已无缝切入的下一首：源 reader / 活跃 WAV 路径 / 时长 / 位置，保证 Position/Duration 与暂停恢复都正确
+            var nextReader = _seamless.Current;
+            string? nextPath = _seamless.CurrentPath;
+            if (!string.IsNullOrEmpty(nextPath))
+            {
+                _activeWavPath = nextPath;
+            }
+            if (nextReader != null && !ReferenceEquals(nextReader, _waveFile))
+            {
+                _waveFile?.Dispose();
+                _waveFile = nextReader;
+                // 无缝续接到下一首：_sourceDuration 是上一首歌的残留（无缝路径从不重新探测新歌时长），
+                // 继续沿用会把新歌 Duration 错钳成上一首时长 → 进度条卡死、播完不切歌。这里清空，
+                // 让 Duration 取新 reader 的真实 WAV 时长。
+                _sourceDuration = TimeSpan.Zero;
+                Duration = _waveFile.TotalTime;
+            }
+            // 无缝续接到下一首：位置基准重置为当前累计帧，使下一首从 0 起算（不跨曲累加）。
+            if (_native != null)
+            {
+                _nativePosBaselineFrames = _native.FramesWritten;
+            }
+
+            TimeSpan nextPos = TimeSpan.Zero;
+            if (_waveFile != null)
+            {
+                try
+                {
+                    TimeSpan curTime = _waveFile.CurrentTime;
+                    if (curTime > TimeSpan.Zero)
+                    {
+                        nextPos = Duration > TimeSpan.Zero && curTime > Duration ? Duration : curTime;
+                    }
+                }
+                catch { nextPos = TimeSpan.Zero; }
+            }
+            Position = nextPos;
+            SeamlessTrackChanged?.Invoke();
+        }
+
         private void UpdatePosition()
         {
             if (!_isPlaying)
@@ -2374,31 +2457,7 @@ namespace CelesteMusicPlayer
             // 若共享/ASIO 已预加载同格式下一首，则由无缝源自动续接（不 Stop → gapless），并通知上层切换。
             if (_seamless != null && _seamless.SwitchedToNext)
             {
-                StartupLog.Write($"[无缝诊断] 已无缝续接到下一首 (initiator={(_useNative?"独占native":"naudio")})");
-                // 2026-10-07 内存排查：旧 PCM 在此刻被顶替。若泄漏已修，这里应当出现
-                // 「已释放被换下的旧 reader」，且非托管内存不出现 +136MB 的跳增。
-                MemProbe.Log("无缝切换到下一首后");
-                _seamless.ResetSwitchFlag(); // 允许下一次无缝切换
-                // 同步到已无缝切入的下一首：源 reader / 时长 / 位置，保证 Position/Duration 继续正确
-                var nextReader = _seamless.Current;
-                if (nextReader != null && !ReferenceEquals(nextReader, _waveFile))
-                {
-                    _waveFile?.Dispose();
-                    _waveFile = nextReader;
-                    // 无缝续接到下一首：_sourceDuration 是上一首歌的残留（无缝路径从不重新探测新歌时长），
-                    // 继续沿用会把新歌 Duration 错钳成上一首时长 → 进度条卡死、播完不切歌。这里清空，
-                    // 让 Duration 取新 reader 的真实 WAV 时长。
-                    _sourceDuration = TimeSpan.Zero;
-                    Duration = _waveFile.TotalTime;
-                }
-                // 无缝续接到下一首：位置基准重置为当前累计帧，使下一首从 0 起算（不跨曲累加）。
-                if (_native != null)
-                {
-                    _nativePosBaselineFrames = _native.FramesWritten;
-                }
-
-                Position = TimeSpan.Zero;
-                SeamlessTrackChanged?.Invoke();
+                ConsumeSeamlessSwitch();
             }
 
             if (_useNative && _native != null)

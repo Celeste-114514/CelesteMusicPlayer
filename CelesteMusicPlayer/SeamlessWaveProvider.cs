@@ -23,6 +23,8 @@ namespace CelesteMusicPlayer
         private readonly object _snap = new();
         private WaveFileReader? _current;
         private WaveFileReader? _next;
+        private string? _currentPath;
+        private string? _nextPath;
         /// <summary>已被我们显式释放过的 reader 身份码，用来对二次 Dispose 做幂等短路。</summary>
         private HashSet<int>? _releasedKeys;
         private bool _consumed;
@@ -83,27 +85,28 @@ namespace CelesteMusicPlayer
             }
         }
 
-        public SeamlessWaveProvider(WaveFileReader current)
+        public SeamlessWaveProvider(WaveFileReader current, string? currentPath = null)
         {
             lock (_sync)
             {
-                SetCurrentUnsafe(current);
+                SetCurrentUnsafe(current, currentPath);
             }
         }
 
-        public void SetCurrent(WaveFileReader current)
+        public void SetCurrent(WaveFileReader current, string? currentPath = null)
         {
             lock (_sync)
             {
-                SetCurrentUnsafe(current);
+                SetCurrentUnsafe(current, currentPath);
             }
         }
 
-        private void SetCurrentUnsafe(WaveFileReader current)
+        private void SetCurrentUnsafe(WaveFileReader current, string? currentPath)
         {
             lock (_snap)
             {
                 _current = current;
+                _currentPath = currentPath;
                 _consumed = false;
                 SwitchedToNext = false;
                 _waveFormat = current?.WaveFormat;
@@ -139,7 +142,7 @@ namespace CelesteMusicPlayer
         }
 
         /// <summary>预加载下一首。格式与当前一致才算数（同格式才可真无缝）。</summary>
-        public void PrepareNext(WaveFileReader next)
+        public void PrepareNext(WaveFileReader next, string? nextPath = null)
         {
             lock (_sync)
             {
@@ -158,6 +161,7 @@ namespace CelesteMusicPlayer
                 lock (_snap)
                 {
                     _next = next;
+                    _nextPath = nextPath;
                     _consumed = false; // seek 后重新预加载：复位，允许后续无缝续接（且 HasReadyNext 不再因旧 _consumed 恒 false）
                 }
             }
@@ -220,6 +224,18 @@ namespace CelesteMusicPlayer
                 lock (_snap)
                 {
                     return _current;
+                }
+            }
+        }
+
+        /// <summary>当前正在读取的 WAV 文件路径（与 Current 同步原子切换，暂停恢复据此重建当前曲而非第一首）。</summary>
+        public string? CurrentPath
+        {
+            get
+            {
+                lock (_snap)
+                {
+                    return _currentPath;
                 }
             }
         }
@@ -399,7 +415,9 @@ namespace CelesteMusicPlayer
                         {
                             oldCurrent = current;
                             _current = next;
+                            _currentPath = _nextPath;
                             _next = null;
+                            _nextPath = null;
                             SwitchedToNext = true;
                             current = next;
                         }
@@ -539,7 +557,9 @@ namespace CelesteMusicPlayer
                 {
                     expired = _current;      // 记下被顶替的那一份
                     _current = n;
+                    _currentPath = _nextPath;
                     _next = null;
+                    _nextPath = null;
                     SwitchedToNext = true;
                 }
             }
@@ -586,7 +606,7 @@ namespace CelesteMusicPlayer
         private void DisposeNextUnsafe()
         {
             WaveFileReader? n;
-            lock (_snap) { n = _next; _next = null; }
+            lock (_snap) { n = _next; _next = null; _nextPath = null; }
             if (n != null)
             {
                 try { n.Dispose(); } catch (Exception caught) { global::CelesteMusicPlayer.StartupLog.WriteException("SeamlessWaveProvider.cs", caught); }
