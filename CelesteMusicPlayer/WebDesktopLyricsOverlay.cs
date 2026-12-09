@@ -281,6 +281,7 @@ internal sealed class WebDesktopLyricsOverlay : IDisposable
                 case WmMouseLeave:
                     _trackingLeave = false;
                     _controller.SendMouseInput(CoreWebView2MouseEventKind.Leave, CoreWebView2MouseEventVirtualKeys.None, 0, new System.Drawing.Point(0, 0));
+                    Post(new { kind = "hover", active = false });
                     return true;
                 case WmSetCursor:
                     // 合成宿主的 CoreCursor 拿不到 Win32 句柄，光标统一用窗口类默认箭头。
@@ -306,6 +307,7 @@ internal sealed class WebDesktopLyricsOverlay : IDisposable
         _trackingLeave = true;
         var tme = new TrackMouseEventStruct { cbSize = (uint)Marshal.SizeOf<TrackMouseEventStruct>(), dwFlags = 0x2 /*TME_LEAVE*/, hwndTrack = _hwnd };
         TrackMouseEvent(ref tme);
+        Post(new { kind = "hover", active = true });
     }
 
     // —————————————————— WebView2 ——————————————————
@@ -499,7 +501,7 @@ internal sealed class WebDesktopLyricsOverlay : IDisposable
         EndDrag();
         _locked = locked;
         if (!locked) _hintHot = false;
-        Post(new { kind = "lock", locked });
+        Post(new { kind = "lock", locked, clickThrough = _settings.DesktopLyricClickThrough });
         ApplyInput();
     });
 
@@ -577,7 +579,7 @@ internal sealed class WebDesktopLyricsOverlay : IDisposable
             s.DesktopLyricPlayedColor, s.DesktopLyricUnplayedColor, s.DesktopLyricOutlineColor, s.DesktopLyricOutlineWidth,
             s.DesktopLyricShadowStrength, s.DesktopLyricOpacity, s.DesktopLyricVisibleLines, s.DesktopLyricHideTranslation, s.DesktopLyricShowRomanization,
             s.DesktopLyricAlign, s.DesktopLyricLineSpacing, s.DesktopLyricShowBackgroundBar, s.DesktopLyricBackgroundColor,
-            s.LyricOffsetMs, s.LyricKaraokeStyle, locked = _locked, geek, phosphor, palette
+            s.LyricOffsetMs, s.LyricKaraokeStyle, locked = _locked, clickThrough = s.DesktopLyricClickThrough, geek, phosphor, palette
         };
         string json = JsonSerializer.Serialize(config);
         if (json != _lastConfig) { _lastConfig = json; _core.PostWebMessageAsJson(json); }
@@ -619,6 +621,16 @@ internal sealed class WebDesktopLyricsOverlay : IDisposable
         if (!_dragging) return;
         _dragging = false;
         ReleaseCapture();
+        if (_hwnd != IntPtr.Zero && GetCursorPos(out var cursor) && GetWindowRect(_hwnd, out var rect))
+        {
+            bool inside = cursor.X >= rect.Left && cursor.X <= rect.Right && cursor.Y >= rect.Top && cursor.Y <= rect.Bottom;
+            if (!inside)
+            {
+                _trackingLeave = false;
+                _controller?.SendMouseInput(CoreWebView2MouseEventKind.Leave, CoreWebView2MouseEventVirtualKeys.None, 0, new System.Drawing.Point(0, 0));
+                Post(new { kind = "hover", active = false });
+            }
+        }
     }
 
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr hwnd, ref PointStruct point);

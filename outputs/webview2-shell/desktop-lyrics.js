@@ -24,6 +24,7 @@
   let fontPath = '';
   let fontGeneration = 0;
   let hintWanted = true;
+  let clickThroughWanted = false;
   let accentColor = '#ee466c';
   let endColor = '#b57cff';
   let accentRgb = [238, 70, 108, 1];
@@ -32,6 +33,9 @@
   document.querySelectorAll('[data-command]').forEach(b => {
     b.onclick = () => send(b.dataset.command);
   });
+  document.documentElement.addEventListener('mouseenter', () => document.body.classList.add('hovered'));
+  document.documentElement.addEventListener('mouseleave', () => document.body.classList.remove('hovered'));
+  window.addEventListener('blur', () => document.body.classList.remove('hovered'));
   document.body.onpointerdown = e => {
     if (e.button === 0 && !e.target.closest('button,nav,#style-panel') && !document.body.classList.contains('locked')) {
       e.preventDefault();
@@ -130,6 +134,7 @@
       $('stage').style.fontFamily = 'Consolas,"Cascadia Mono",monospace';
     }
     hintWanted = s.DesktopLyricShowUnlockWhenLocked !== false;
+    clickThroughWanted = !!s.clickThrough;
     applyLock(!!s.locked);
     index = -2;
     currentLine = null;
@@ -138,6 +143,8 @@
   // 锁定 + 鼠标穿透时页面收不到任何输入，宿主靠这条消息知道"解锁按钮在屏幕上的哪块区域"。
   function applyLock(locked) {
     document.body.classList.toggle('locked', locked);
+    document.body.classList.toggle('click-through', locked && clickThroughWanted);
+    if (locked && clickThroughWanted) document.body.classList.remove('hovered');
     $('unlock').classList.toggle('hint', locked && hintWanted);
     requestAnimationFrame(reportHint);
   }
@@ -279,7 +286,11 @@
       lastHostTime = NaN;
     }
     if (m.kind === 'settings') settings(m);
-    if (m.kind === 'lock') applyLock(!!m.locked);
+    if (m.kind === 'lock') {
+      if (typeof m.clickThrough === 'boolean') clickThroughWanted = m.clickThrough;
+      applyLock(!!m.locked);
+    }
+    if (m.kind === 'hover') document.body.classList.toggle('hovered', !!m.active);
     if (m.kind === 'resize') requestAnimationFrame(reportHint);
     if (m.kind === 'clock') handleClock(m);
     if (m.kind === 'energy') targetEnergy = Math.max(0, Math.min(1, m.value || 0));
