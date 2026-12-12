@@ -1,111 +1,150 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using CelesteMusicPlayer;
 
-// 方案 A / A2 验收：验证 EchoHostPlayer 的播放控制语义（起播/进度/拖动/暂停恢复/停止/音量）。
-// 用法：dotnet run --project tools/EchoHostPlayerRegression -c Release -- <echo-audio-host.exe> <音频文件>
+// Use an audio file at least 8 seconds long. For unattended checks, use a generated silent sample.
+if (args.Length != 2 || !File.Exists(args[0]) || !File.Exists(args[1]))
+{
+    Console.Error.WriteLine("用法: EchoHostPlayerRegression <echo-audio-host.exe> <音频文件>");
+    return 2;
+}
 
-string exe = args.Length > 0 && File.Exists(args[0])
-    ? Path.GetFullPath(args[0])
-    : throw new ArgumentException("用法: EchoHostPlayerRegression <echo-audio-host.exe> <音频文件>");
-string audio = args.Length > 1 && File.Exists(args[1])
-    ? Path.GetFullPath(args[1])
-    : throw new ArgumentException("需要音频文件路径");
-
-Assembly asm = typeof(HiFiOutputBackend).Assembly;
-Type playerType = asm.GetType("CelesteMusicPlayer.EchoHostPlayer")
-    ?? throw new InvalidOperationException("找不到 EchoHostPlayer。");
-
-object player = Activator.CreateInstance(
-    playerType,
-    BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public,
-    null, [exe], null)!;
-
-var positions = new List<double>();
-bool ended = false;
-string? lastError = null;
+const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+var playerType = typeof(HiFiOutputBackend).Assembly.GetType("CelesteMusicPlayer.EchoHostPlayer", throwOnError: true)!;
+using var player = (IDisposable)Activator.CreateInstance(playerType, Members, null, [Path.GetFullPath(args[0])], null)!;
+string audio = Path.GetFullPath(args[1]);
+var positions = new ConcurrentQueue<(long At, double Seconds)>();
+var errors = new ConcurrentQueue<string>();
+int ended = 0;
 
 void Hook(string name, Delegate handler)
 {
-    EventInfo? ev = playerType.GetEvent(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-    ev?.AddEventHandler(player, handler);
+    var ev = playerType.GetEvent(name, Members) ?? throw new MissingMemberException(playerType.Name, name);
+    ev.AddEventHandler(player, handler);
 }
 
-Hook("PositionChanged", new Action<double>(p => positions.Add(p)));
-Hook("Ended", new Action(() => ended = true));
-Hook("ErrorOccurred", new Action<string>(m => lastError = m));
-Hook("LogLine", new Action<string>(l => Console.WriteLine("  [宿主] " + l)));
+Hook("PositionChanged", new Action<double>(position => positions.Enqueue((Stopwatch.GetTimestamp(), position))));
+Hook("Ended", new Action(() => Interlocked.Increment(ref ended)));
+Hook("ErrorOccurred", new Action<string>(errors.Enqueue));
+Hook("Disconnected", new Action<string>(message => errors.Enqueue("宿主断开：" + message)));
+Hook("LogLine", new Action<string>(line => Console.WriteLine("  [宿主] " + line)));
 
-async Task<object?> Call(string name, params object?[] args)
+async Task<T> CallAsync<T>(string name, params object?[] parameters)
 {
-    MethodInfo m = playerType.GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-        ?? throw new InvalidOperationException("找不到方法 " + name);
-    object? result = m.Invoke(player, args);
-    if (result is Task task)
+    var method = playerType.GetMethod(name, Members) ?? throw new MissingMethodException(playerType.Name, name);
+    return await (Task<T>)method.Invoke(player, parameters)!;
+}
+
+T Read<T>(string name)
+{
+    var prop = playerType.GetProperty(name, Members) ?? throw new MissingMemberException(playerType.Name, name);
+    return (T)prop.GetValue(player)!;
+}
+
+static void Require(bool passed, string message)
+{
+    if (!passed) throw new InvalidOperationException(message);
+}
+
+void CheckHost()
+{
+    Require(errors.IsEmpty, string.Join(" / ", errors));
+    Require(Read<bool>("IsRunning"), "音频宿主已经退出");
+}
+
+async Task CheckCommandAsync(string name, params object?[] parameters)
+{
+    Require(await CallAsync<bool>(name, parameters), name + " 返回失败");
+    CheckHost();
+}
+
+async Task WaitForAsync(Func<bool> condition, TimeSpan timeout, string message)
+{
+    var timer = Stopwatch.StartNew();
+    while (true)
     {
-        await task.ConfigureAwait(false);
-        return task.GetType().GetProperty("Result")?.GetValue(task);
+        CheckHost();
+        if (condition()) return;
+        Require(timer.Elapsed < timeout, message);
+        await Task.Delay(50);
     }
-
-    return result;
 }
 
-T Prop<T>(string name)
+try
 {
-    PropertyInfo p = playerType.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-        ?? throw new InvalidOperationException("找不到属性 " + name);
-    return (T)p.GetValue(player)!;
+    JsonElement devices = await CallAsync<JsonElement>("EnumerateDevicesAsync");
+    Require(devices.TryGetProperty("result", out var list)
+        && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0,
+        "设备枚举未返回可用设备：" + devices.GetRawText());
+    Console.WriteLine($"PASS 设备枚举（{list.GetArrayLength()} 台）");
+    await CheckCommandAsync("ConfigureDeviceAsync", "shared");
+    await CheckCommandAsync("SetVolumeAsync", 0.1f);
+
+    int beforeOpen = Volatile.Read(ref ended);
+    long start = Stopwatch.GetTimestamp();
+    await CheckCommandAsync("OpenFileAsync", audio, 0.0, CancellationToken.None);
+    double duration = Read<double>("DurationSeconds");
+    Require(double.IsFinite(duration) && duration >= 8, $"验收文件需要至少 8 秒，现在为 {duration:F2} 秒");
+    await WaitForAsync(() => positions.Any(p => p.At >= start && p.Seconds >= 0.6), TimeSpan.FromSeconds(5),
+        "起播收到命令响应，但宿主进度没有持续推进");
+    Require(Volatile.Read(ref ended) == beforeOpen, "曲首播放时收到提前结束事件");
+    var positionReady = positions.First(p => p.At >= start && p.Seconds > 0);
+    Console.WriteLine($"PASS 起播与进度（首个正进度通知 {Stopwatch.GetElapsedTime(start, positionReady.At).TotalMilliseconds:F0} ms）");
+
+    const double seekTarget = 4.0;
+    long seek = Stopwatch.GetTimestamp();
+    await CheckCommandAsync("SeekAsync", seekTarget, CancellationToken.None);
+    await WaitForAsync(() => positions.Any(p => p.At >= seek && Math.Abs(p.Seconds - seekTarget) <= 0.65)
+        && positions.Any(p => p.At >= seek && p.Seconds > seekTarget + 0.2), TimeSpan.FromSeconds(3),
+        "拖动已返回成功，但宿主没有从目标位置继续推进");
+    Console.WriteLine("PASS 定位后继续播放");
+
+    await CheckCommandAsync("PauseAsync");
+    await Task.Delay(250);
+    double pausedPosition = Read<double>("PositionSeconds");
+    await Task.Delay(650);
+    Require(Math.Abs(Read<double>("PositionSeconds") - pausedPosition) <= 0.15, "暂停后进度仍在移动");
+    long resume = Stopwatch.GetTimestamp();
+    await CheckCommandAsync("ResumeAsync");
+    await WaitForAsync(() => positions.Any(p => p.At >= resume && p.Seconds > pausedPosition + 0.2),
+        TimeSpan.FromSeconds(2), "恢复已返回成功，但进度没有继续");
+    Require(Volatile.Read(ref ended) == beforeOpen, "控制期间收到提前结束事件");
+    Console.WriteLine("PASS 暂停与恢复");
+
+    await CheckCommandAsync("SetVolumeAsync", 0f);
+    await CheckCommandAsync("SetVolumeAsync", 0.1f);
+    Console.WriteLine("PASS 静音和音量命令");
+
+    long underruns = Read<long>("Underruns");
+    await CheckCommandAsync("StopAsync");
+    await Task.Delay(250);
+    double stoppedPosition = Read<double>("PositionSeconds");
+    await Task.Delay(650);
+    CheckHost();
+    Require(Math.Abs(Read<double>("PositionSeconds") - stoppedPosition) <= 0.15, "停止后进度仍在移动");
+    Console.WriteLine("PASS 停止");
+
+    // Reopen near the tail. Require output progress before counting an end as natural.
+    int beforeTail = Volatile.Read(ref ended);
+    double tail = duration - 1.5;
+    long tailStart = Stopwatch.GetTimestamp();
+    await CheckCommandAsync("OpenFileAsync", audio, tail, CancellationToken.None);
+    await WaitForAsync(() => positions.Any(p => p.At >= tailStart && p.Seconds >= tail + 0.25)
+        && Volatile.Read(ref ended) > beforeTail, TimeSpan.FromSeconds(6),
+        "尾段没有持续输出，或未收到自然结束事件");
+    Require(Volatile.Read(ref ended) == beforeTail + 1, "单次播放收到多个自然结束事件");
+    underruns = Math.Max(underruns, Read<long>("Underruns"));
+    Require(underruns == 0, $"播放报告 {underruns} 次输出缓冲欠载");
+
+    Console.WriteLine("PASS 自然结束和缓冲欠载检查");
+    Console.WriteLine("PASS 全部自动判据通过。实际声音与音量变化由回采或人工确认。");
+    return 0;
 }
-
-Console.WriteLine("== 1. 枚举设备 ==");
-JsonElement devices = (JsonElement)(await Call("EnumerateDevicesAsync"))!;
-Console.WriteLine("  " + devices.GetRawText().Substring(0, Math.Min(300, devices.GetRawText().Length)));
-
-Console.WriteLine("\n== 1b. 配置输出设备（延迟开设备模式需要）==");
-Console.WriteLine("  device.configure(shared)=" + (await Call("ConfigureDeviceAsync", "shared")));
-await Task.Delay(800);
-
-Console.WriteLine($"\n== 2. 起播 {Path.GetFileName(audio)} ==");
-bool opened = (bool)(await Call("OpenFileAsync", audio, 0.0, CancellationToken.None))!;
-Console.WriteLine($"  openFile={opened}  时长={Prop<double>("DurationSeconds"):F2}s");
-if (!opened)
+catch (Exception ex)
 {
-    Console.WriteLine("  !! 起播失败 " + lastError);
-    Environment.Exit(1);
+    Console.Error.WriteLine("FAIL " + ex.GetBaseException().Message);
+    Console.Error.WriteLine($"  进度通知={positions.Count}  当前位置={Read<double>("PositionSeconds"):F2}s  结束事件={Volatile.Read(ref ended)}  欠载={Read<long>("Underruns")}");
+    return 1;
 }
-
-Console.WriteLine("\n== 3. 观察进度推进 3 秒 ==");
-await Task.Delay(3000);
-Console.WriteLine($"  采样点数={positions.Count}  当前位置={Prop<double>("PositionSeconds"):F2}s  欠载={Prop<long>("Underruns")}");
-bool advancing = positions.Count > 1 && positions[^1] > positions[0];
-Console.WriteLine("  进度是否推进: " + (advancing ? "是 OK" : "否 FAIL"));
-
-Console.WriteLine("\n== 4. 拖动到 0.5s ==");
-bool seeked = (bool)(await Call("SeekAsync", 0.5, CancellationToken.None))!;
-Console.WriteLine($"  seek={seeked}  位置={Prop<double>("PositionSeconds"):F2}s");
-
-Console.WriteLine("\n== 5. 暂停 / 恢复 ==");
-Console.WriteLine("  pause =" + (await Call("PauseAsync")));
-await Task.Delay(400);
-Console.WriteLine("  resume=" + (await Call("ResumeAsync")));
-
-Console.WriteLine("\n== 6. 音量 ==");
-Console.WriteLine("  setVolume(0.5)=" + (await Call("SetVolumeAsync", 0.5f)));
-
-Console.WriteLine("\n== 7. 停止 ==");
-Console.WriteLine("  stop=" + (await Call("StopAsync")));
-
-Console.WriteLine("\n== 结果 ==");
-Console.WriteLine($"  宿主在运行: {Prop<bool>("IsRunning")}");
-Console.WriteLine($"  累计欠载: {Prop<long>("Underruns")}（0 = 无卡顿）");
-if (lastError != null)
-{
-    Console.WriteLine("  宿主报错: " + lastError);
-}
-
-((IDisposable)player).Dispose();
-await Task.Delay(300);
-
-Console.WriteLine(advancing
-    ? "\nPASS: 播放控制层可用（起播/进度/拖动/暂停恢复/音量/停止）"
-    : "\nFAIL: 进度没有推进");

@@ -15,8 +15,8 @@ namespace CelesteMusicPlayer
     /// 起播、拖动、暂停/恢复、停止、音量、时长与进度。宿主自己用 libav 解码，
     /// 所以这里**不需要** FFmpeg 转码，也不需要 <c>StreamingWaveReader</c>。
     ///
-    /// 【进度换算】宿主推的 <c>audio.position.pos</c> 是**输出帧数**，
-    /// 要除以输出采样率（<c>audio.openFile</c> 返回的 <c>sampleRate</c>）才是秒。
+    /// <c>audio.position.framesPlayed</c> 从本次起播或定位的起点计数。
+    /// 曲内进度为起点加上帧数除以输出采样率。
     ///
     /// 【健康指标】<c>audio.position.underrunCallbacks</c> 持续 &gt; 0 = 欠载（卡顿）。
     /// </summary>
@@ -26,6 +26,8 @@ namespace CelesteMusicPlayer
         private readonly object _sync = new();
         private EchoHostTransport? _transport;
         private int _sampleRate;
+        private long _operationId;
+        private double _positionBaseSeconds;
         private double _durationSeconds;
         private double _positionSeconds;
         private long _underruns;
@@ -94,54 +96,65 @@ namespace CelesteMusicPlayer
 
         private void OnTransportEvent(string method, JsonElement payload)
         {
-            // ⚠ 宿主的位置推送有**两种形态**（实测）：
-            //   ① 带 method 的 audio.position；
-            //   ② 不带 method 的裸对象，形如 {"pos":N,"bufferedFrames":N,"underrunCallbacks":N,...}
-            //      （传输层把它归为 "__raw__"）。
-            // 只认 ① 会导致「命令全成功但进度永远不动」——所以按"有没有 pos 字段"来判定。
-            bool isPosition = method == "audio.position"
-                || (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("pos", out _));
+            if (payload.ValueKind != JsonValueKind.Object) return;
 
-            if (isPosition)
+            // With RPC on fd 1, the host's stdout telemetry arrives on the same
+            // pipe. Use it for underruns only; it has no operationId.
+            if (method == "__raw__")
             {
-                if (payload.TryGetProperty("pos", out JsonElement posEl) && posEl.TryGetDouble(out double frames))
+                if (payload.TryGetProperty("underrunCallbacks", out var counter)
+                    && counter.TryGetInt64(out long value))
                 {
-                    int rate;
-                    lock (_sync) { rate = _sampleRate; }
-
-                    double seconds = rate > 0 ? frames / rate : 0;
-                    lock (_sync) { _positionSeconds = seconds; }
-
-                    if (payload.TryGetProperty("underrunCallbacks", out JsonElement u) && u.TryGetInt64(out long under))
-                    {
-                        Interlocked.Exchange(ref _underruns, under);
-                    }
-
-                    PositionChanged?.Invoke(seconds);
+                    Interlocked.Exchange(ref _underruns, value);
                 }
-
                 return;
             }
 
+            if (!TryReadOperationId(payload, out long operationId)) return;
             switch (method)
             {
+                case "audio.position":
+                    if (!payload.TryGetProperty("framesPlayed", out var frames) || !frames.TryGetInt64(out long count))
+                        return;
+                    double seconds;
+                    lock (_sync)
+                    {
+                        if (operationId != _operationId || _sampleRate <= 0) return;
+                        seconds = _positionBaseSeconds + count / (double)_sampleRate;
+                        _positionSeconds = seconds;
+                    }
+                    PositionChanged?.Invoke(seconds);
+                    break;
+
                 case "audio.ended":
+                    lock (_sync)
+                    {
+                        if (operationId != _operationId) return;
+                        _operationId = 0;
+                    }
                     Ended?.Invoke();
                     break;
 
                 case "audio.error":
-                {
-                    string message = payload.TryGetProperty("message", out JsonElement m) && m.ValueKind == JsonValueKind.String
-                        ? m.GetString() ?? "未知错误"
+                    lock (_sync)
+                    {
+                        if (operationId != _operationId) return;
+                    }
+                    string message = payload.TryGetProperty("message", out var error) && error.ValueKind == JsonValueKind.String
+                        ? error.GetString() ?? "未知错误"
                         : payload.GetRawText();
                     ErrorOccurred?.Invoke(message);
                     break;
-                }
-
-                default:
-                    // audio.firstPcm / audio.started / audio.levelMeter / audio.transitionCommitted / ready
-                    break;
             }
+        }
+
+        private static bool TryReadOperationId(JsonElement payload, out long operationId)
+        {
+            operationId = 0;
+            return payload.ValueKind == JsonValueKind.Object
+                && payload.TryGetProperty("operationId", out var value)
+                && value.ValueKind == JsonValueKind.Number
+                && value.TryGetInt64(out operationId) && operationId > 0;
         }
 
         /// <summary>
@@ -154,11 +167,35 @@ namespace CelesteMusicPlayer
             EnsureStarted();
             EchoHostTransport transport = _transport ?? throw new InvalidOperationException("宿主未启动。");
 
+            // In deferred mode audio.openFile starts decoding. audio.sessionBegin opens the output
+            // device and starts a fresh native session, as in ECHO's DaemonAudioBackend.
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (_sync) { _operationId = 0; }
+            Interlocked.Exchange(ref _underruns, 0);
+            JsonElement session = await transport.InvokeAsync("audio.sessionBegin", new { }, 15000).ConfigureAwait(false);
+            if (!session.TryGetProperty("result", out var sessionResult)
+                || sessionResult.ValueKind != JsonValueKind.Object
+                || !sessionResult.TryGetProperty("accepted", out var accepted)
+                || accepted.ValueKind != JsonValueKind.True
+                || !sessionResult.TryGetProperty("sessionId", out var sessionId)
+                || !sessionId.TryGetInt64(out var generation)
+                || generation <= 0)
+            {
+                ErrorOccurred?.Invoke("audio.sessionBegin 失败：" + session.GetRawText());
+                return false;
+            }
+
             var parameters = new Dictionary<string, object?>
             {
                 ["filePath"] = path,
                 ["startSeconds"] = Math.Max(0, startSeconds),
             };
+            if (sessionResult.TryGetProperty("ready", out var ready) && ready.ValueKind == JsonValueKind.Object
+                && ready.TryGetProperty("sampleRate", out var sampleRate) && sampleRate.TryGetInt32(out int actualRate)
+                && actualRate > 0)
+            {
+                parameters["sampleRate"] = actualRate;
+            }
 
             JsonElement response = await transport.InvokeAsync("audio.openFile", parameters, 20000).ConfigureAwait(false);
             if (response.TryGetProperty("error", out JsonElement error))
@@ -167,16 +204,21 @@ namespace CelesteMusicPlayer
                 return false;
             }
 
-            if (!response.TryGetProperty("result", out JsonElement result) || result.ValueKind != JsonValueKind.Object)
+            if (!response.TryGetProperty("result", out JsonElement result)
+                || !TryReadOperationId(result, out long operationId)
+                || !result.TryGetProperty("sampleRate", out var sr) || !sr.TryGetInt32(out int rate) || rate <= 0)
             {
                 return false;
             }
 
             lock (_sync)
             {
-                _sampleRate = result.TryGetProperty("sampleRate", out JsonElement sr) && sr.TryGetInt32(out int rate) ? rate : 0;
+                _operationId = operationId;
+                _sampleRate = rate;
                 _durationSeconds = result.TryGetProperty("durationSeconds", out JsonElement d) && d.TryGetDouble(out double dur) ? dur : 0;
-                _positionSeconds = Math.Max(0, startSeconds);
+                _positionBaseSeconds = result.TryGetProperty("startSeconds", out var start) && start.TryGetDouble(out double normalizedStart)
+                    ? normalizedStart : Math.Max(0, startSeconds);
+                _positionSeconds = _positionBaseSeconds;
             }
 
             StartupLog.Write($"[ECHO宿主] 起播 {Path.GetFileName(path)} 时长={DurationSeconds:F1}s 输出率={_sampleRate}Hz");
@@ -192,13 +234,22 @@ namespace CelesteMusicPlayer
                 return false;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+            var target = Math.Max(0, positionSeconds);
             JsonElement response = await transport.InvokeAsync(
                 "audio.seek",
-                new Dictionary<string, object?> { ["positionSeconds"] = Math.Max(0, positionSeconds) },
+                new Dictionary<string, object?> { ["positionSeconds"] = target },
                 10000).ConfigureAwait(false);
+            if (!response.TryGetProperty("result", out var result) || !TryReadOperationId(result, out long operationId))
+                return false;
 
-            lock (_sync) { _positionSeconds = Math.Max(0, positionSeconds); }
-            return !response.TryGetProperty("error", out _);
+            lock (_sync)
+            {
+                _operationId = operationId;
+                _positionBaseSeconds = target;
+                _positionSeconds = target;
+            }
+            return true;
         }
 
         /// <summary>暂停。</summary>
@@ -211,7 +262,7 @@ namespace CelesteMusicPlayer
             }
 
             JsonElement response = await transport.InvokeAsync("audio.pause", null, 5000).ConfigureAwait(false);
-            return !response.TryGetProperty("error", out _);
+            return response.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.True;
         }
 
         /// <summary>恢复（与 <c>audio.play</c> 等价）。</summary>
@@ -224,7 +275,7 @@ namespace CelesteMusicPlayer
             }
 
             JsonElement response = await transport.InvokeAsync("audio.resume", null, 5000).ConfigureAwait(false);
-            return !response.TryGetProperty("error", out _);
+            return response.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.True;
         }
 
         /// <summary>停止。</summary>
@@ -237,8 +288,15 @@ namespace CelesteMusicPlayer
             }
 
             JsonElement response = await transport.InvokeAsync("audio.stop", null, 5000).ConfigureAwait(false);
-            lock (_sync) { _positionSeconds = 0; }
-            return !response.TryGetProperty("error", out _);
+            if (!response.TryGetProperty("result", out var result) || !TryReadOperationId(result, out _))
+                return false;
+            lock (_sync)
+            {
+                _operationId = 0;
+                _positionBaseSeconds = 0;
+                _positionSeconds = 0;
+            }
+            return true;
         }
 
         /// <summary>音量 0..1（宿主自动夹紧）。</summary>
@@ -250,11 +308,16 @@ namespace CelesteMusicPlayer
                 return false;
             }
 
+            float target = Math.Clamp(volume, 0f, 1f);
             JsonElement response = await transport.InvokeAsync(
                 "audio.setVolume",
-                new Dictionary<string, object?> { ["volume"] = Math.Clamp(volume, 0f, 1f) },
+                new Dictionary<string, object?> { ["volume"] = target },
                 5000).ConfigureAwait(false);
-            return !response.TryGetProperty("error", out _);
+            return response.TryGetProperty("result", out var result)
+                && result.ValueKind == JsonValueKind.Object
+                && result.TryGetProperty("volume", out var applied)
+                && applied.TryGetSingle(out float actual)
+                && Math.Abs(target - actual) <= 0.0001f;
         }
 
         /// <summary>枚举输出设备。</summary>
@@ -278,7 +341,10 @@ namespace CelesteMusicPlayer
                 "device.configure",
                 new Dictionary<string, object?> { ["outputMode"] = outputMode },
                 15000).ConfigureAwait(false);
-            return !response.TryGetProperty("error", out _);
+            return response.TryGetProperty("result", out var result)
+                && result.ValueKind == JsonValueKind.Object
+                && result.TryGetProperty("accepted", out var accepted)
+                && accepted.ValueKind == JsonValueKind.True;
         }
 
         public void Dispose()

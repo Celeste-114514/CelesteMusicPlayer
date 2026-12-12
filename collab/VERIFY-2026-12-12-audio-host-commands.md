@@ -4,23 +4,21 @@
 > 与 `native/audio-host/src/{main,AudioDaemon}.cpp`），不是猜的。
 >
 > 传输方式：`--defer-device-open --rpc-stdin-fd 0 --rpc-stdout-fd 1`（日志走 fd 2）。
-> 协议：JSON-RPC 2.0，**一行一个 JSON**；有 `id` = 对命令的响应，无 `id` 有 `method` = 推送事件。
+> 协议为 JSON-RPC 2.0，每行一个 JSON。有 `id` 的对象是响应，有 `method` 的对象是推送事件。标准输出还包含不带方法名的缓冲遥测。
 
 ---
 
 ## 0. 怎么测
 
-**最省事的办法**：用已提交的验收工具，它会自动跑完 §1 的核心流程并打印每步响应：
+在 PowerShell 中运行播放控制验收工具。样本需至少 8 秒，无人值守时可使用生成的低音量测试音。
 
+```powershell
+dotnet run --project tools/EchoHostPlayerRegression -c Release -p:Platform=x64 -- <echo-audio-host.exe 路径> <音频文件>
 ```
-dotnet run --project tools/EchoHostTransportRegression -c Release -p:Platform=x64 ^
-  -p:WindowsPackageType=None -- <echo-audio-host.exe 路径> <音频文件>
-```
 
-> ⚠ 工具里写死了 `--rpc-stdin-fd 0 --rpc-stdout-fd 1`。
-> fd 3/4 在 Windows 上走不通（宿主不自建 fd，CRT 也不会把继承管道变成 fd 3/4）。
-
-**手动测**：用任意能读写子进程标准流的工具，按下面各条发 JSON。
+手动发命令时，先设置共享模式，再在每次打开曲目前发送 `audio.sessionBegin`。确认返回
+`result.accepted=true` 和有效的 `sessionId` 后执行 `audio.openFile`。延迟打开模式下，
+`device.configure` 只更新配置，`audio.sessionBegin` 才打开输出设备。
 
 ---
 
@@ -43,8 +41,8 @@ dotnet run --project tools/EchoHostTransportRegression -c Release -p:Platform=x6
 
 | 事件 | 含义 | 关键字段 |
 |---|---|---|
-| `audio.firstPcm` | 首批 PCM 送达设备 | `operationId` |
-| `audio.position` | 播放进度（约每 200ms） | `pos`（帧）/ `bufferedFrames` / `underrunCallbacks` / `underrunFrames` |
+| `audio.firstPcm` | 首批 PCM 进入播放缓冲 | `operationId` |
+| `audio.position` | 播放进度 | `framesPlayed`（相对本次操作的帧数）/ `operationId` / `bufferedFrames` |
 | `audio.started` | 已开播 | — |
 | `audio.ended` | 自然播完 | — |
 | `audio.error` | 出错 | `message` |
@@ -52,7 +50,7 @@ dotnet run --project tools/EchoHostTransportRegression -c Release -p:Platform=x6
 | `audio.transitionCommitted` | 无缝/混音切换已提交 | — |
 | `ready` | 宿主就绪（无 `method` 字段） | `capabilities` / `sampleRate` / `backend` |
 
-**健康指标**：`audio.position` 里的 `underrunCallbacks` 应为 **0**。持续大于 0 说明欠载（卡顿）。
+**健康指标**。标准输出缓冲遥测里的 `underrunCallbacks` 应为 **0**。只用带当前 `operationId` 的进度事件更新曲内位置。
 
 ---
 
@@ -100,7 +98,7 @@ dotnet run --project tools/EchoHostTransportRegression -c Release -p:Platform=x6
 - [ ] 第 6/7 步 暂停真的停、恢复真的接着播
 - [ ] 第 9 步 音量变化听得出
 - [ ] 第 10 步 停止后不再出声
-- [ ] 观察 `audio.position` 的 `underrunCallbacks` **保持 0**
+- [ ] 观察缓冲遥测的 `underrunCallbacks` **保持 0**
 
 **最好也测**（告诉我结果即可）：
 - [ ] 连续切 3–5 首，有没有爆音/卡顿
@@ -114,3 +112,19 @@ dotnet run --project tools/EchoHostTransportRegression -c Release -p:Platform=x6
 - **DSD（DSF/DFF）未纳入本清单**：ECHO 有 `DopRingSource` / `NativeDsdRingSource`，
   但我们的 DSD 路径已调通，接管稳定前不动。
 - 发布体积问题见 `collab/PLAN-2026-12-12-echo-host-takeover.md`（已定：**自编 FFmpeg**）。
+
+## 2026-12-13 独立共享模式验收
+
+- 在 `dist/echo-host-validation-20261213/Release` 重编宿主。用 PE 依赖表核对宿主链接 `avcodec-62.dll`、`avformat-62.dll`、`avutil-60.dll`、`swresample-6.dll`。宿主与这四个 DLL 合计 5,457,920 字节。校验值留在 `work/echo-a2-runtime-20261213.sha256`。
+- 原封装用 Gyan 宿主复现了命令成功、进度为零、提前报结束。补齐 `audio.sessionBegin` 后设备开始输出。随后按 ECHO 客户端的约定用带 `operationId` 的帧计数和曲内起点换算进度，修复拖动后从零计时与初始结束事件误计。
+- 三种 14 秒低音量测试音均通过同一工具。首个正进度通知从开始打开曲目计时，包含设备会话，和播放器点击到首声是不同的测量口径。
+
+| 格式 | 首个正进度通知 | 定位、暂停恢复、停止、自然结束 | 欠载 |
+| --- | ---: | --- | ---: |
+| FLAC | 91 ms | 通过 | 0 |
+| MP3 | 93 ms | 通过 | 0 |
+| M4A | 75 ms | 通过 | 0 |
+
+- FLAC 额外做了默认 WASAPI 端点回采。523 Hz 测试音幅值从空闲约 0.00000076 升至播放约 0.039，确认信号进入设备混音。音量命令已校验回显，实际音量曲线还待单独测量。
+- 损坏的 FLAC 使验收程序按预期以退出码 1 结束。现行播放器和日常快捷方式仍使用既有构建。本次没有作主播放器首声对照。
+- 旧回归复测中，播放状态线协议与无缝通知工具已修复并通过。Core 库已恢复构建。本机未跟踪的 `CoreBoundaryRegression` 仍引用已变化的旧会话类型，保留其编译失败记录。
