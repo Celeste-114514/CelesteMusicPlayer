@@ -29,6 +29,12 @@
     -->
   </PropertyGroup>
 
+  <!-- Experimental ECHO builds explicitly supply the matched host and libav runtime. -->
+  <ItemGroup Condition="'$(EchoHostRuntimeDirectory)' != ''">
+    <Content Include="$(EchoHostRuntimeDirectory)/echo-audio-host.exe;$(EchoHostRuntimeDirectory)/avcodec-62.dll;$(EchoHostRuntimeDirectory)/avformat-62.dll;$(EchoHostRuntimeDirectory)/avutil-60.dll;$(EchoHostRuntimeDirectory)/swresample-6.dll"
+      Link="Assets/echo-host/%(Filename)%(Extension)"
+      CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <ItemGroup><FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" /></ItemGroup>
   <!--
     发布形态由 CelesteSelfContainedDistribute 决定（默认不设置 = 框架依赖，体积小）：

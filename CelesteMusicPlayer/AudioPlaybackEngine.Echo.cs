@@ -1,0 +1,303 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using NAudio.CoreAudioApi;
+
+namespace CelesteMusicPlayer;
+
+public sealed partial class AudioPlaybackEngine
+{
+    private sealed class EchoPlayback(EchoHostPlayer player, string path)
+    {
+        internal readonly EchoHostPlayer Player = player;
+        internal readonly string Path = path;
+        internal readonly ChainFormatState Format = new() { SharedMode = true };
+        internal readonly TaskCompletionSource<bool> FirstOutput = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal volatile bool Ready;
+        internal bool Ended;
+        internal string? Fault;
+    }
+
+    private readonly object _echoGate = new();
+    private readonly object _echoCloseGate = new();
+    private EchoPlayback? _echo;
+    private CancellationTokenSource? _echoRecovery;
+    private int _echoStopGeneration;
+    internal bool EchoActive => Volatile.Read(ref _echo) is { Ready: true };
+    private static bool EchoRequested => Environment.GetEnvironmentVariable("CELESTE_ECHO_SHARED") == "1";
+
+    internal Task<bool> PlayMainTrackAsync(string path, Action<string>? status, double startSeconds, double lengthSeconds, bool allowEcho)
+        => PlayWithGateAsync(path, status, startSeconds, lengthSeconds, CancellationToken.None, allowEcho);
+
+    private static bool EchoDspCompatible(AppSettingsState settings)
+    {
+        if (settings.CrossfadeMs != 0 || Math.Abs(settings.PlaybackRate - 1) > 0.001)
+            return false;
+        var extra = DspExtraStore.Load();
+        var rack = DspRackStore.Load();
+        return !EqCurveStore.Load().HasEffect() && !RoomCorrectionStore.Load().Enabled
+            && ReplayGainStore.Load().Mode == ReplayGainMode.Off
+            && !extra.ChannelBalance.Enabled && !extra.ChannelBalance.CrossfeedEnabled
+            && !extra.Safety.EnableLimiter && Math.Abs(extra.Safety.HeadroomDb) < 0.001
+            && !rack.Compressor.IsActive && !rack.StereoField.IsActive && !rack.Matrix.IsActive;
+    }
+
+    private async Task<bool> TryPlayEchoAsync(string path, int request, CancellationToken cancellationToken)
+    {
+        if (_outputMode != HiFiOutputBackend.OutputMode.WasapiShared
+            || Path.GetExtension(path).ToLowerInvariant() is not (".flac" or ".mp3" or ".m4a")
+            || !File.Exists(path))
+            return false;
+
+        var host = Path.Combine(AppContext.BaseDirectory, "Assets", "echo-host", "echo-audio-host.exe");
+        if (!File.Exists(host))
+        {
+            StartupLog.Write("[ECHO 共享] 候选宿主缺失，使用现有播放路径");
+            return false;
+        }
+
+        EchoPlayback? session = null;
+        bool started = false;
+        try
+        {
+            if (!EchoDspCompatible(AppSettingsStore.Load()))
+            {
+                StartupLog.Write("[ECHO 共享] 当前 DSP 或播放设置使用现有播放路径");
+                return false;
+            }
+
+            // ECHO uses the console endpoint. Only opt in when it matches the user's current output.
+            using var devices = new MMDeviceEnumerator();
+            using var endpoint = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
+            var expected = _devicePreference ?? HiFiOutputBackend.GetDefaultWasapiDeviceId();
+            if (!string.Equals(endpoint.ID, expected, StringComparison.OrdinalIgnoreCase))
+            {
+                StartupLog.Write("[ECHO 共享] 当前输出和 ECHO 默认端点不同，使用现有播放路径");
+                return false;
+            }
+
+            StopNativeDsd();
+            _hifiOut ??= _backendFactory();
+            _hifiOut.Stop();
+            StopCore();
+            var player = new EchoHostPlayer(host);
+            session = new EchoPlayback(player, path);
+            session.Format.DeviceEndpointName = endpoint.FriendlyName;
+            var owned = session;
+            player.PositionChanged += seconds => EchoPosition(owned, seconds);
+            player.Ended += () => EchoEnded(owned);
+            player.ErrorOccurred += error => EchoFailed(owned, error);
+            player.Disconnected += error => EchoFailed(owned, error);
+            lock (_echoGate)
+            {
+                if (_disposed || request != _echoStopGeneration)
+                {
+                    player.Dispose();
+                    return false;
+                }
+                Volatile.Write(ref _echo, owned);
+            }
+
+            var timer = Stopwatch.StartNew();
+            player.EnsureStarted();
+            // Apply attenuation before opening the device and before the first PCM is submitted.
+            using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            startup.CancelAfter(TimeSpan.FromSeconds(5));
+            if (!await player.ConfigureDeviceAsync("shared").WaitAsync(startup.Token).ConfigureAwait(false)
+                || !await player.SetVolumeAsync((float)_userVolume).WaitAsync(startup.Token).ConfigureAwait(false)
+                || !await player.OpenFileAsync(path, cancellationToken: startup.Token).WaitAsync(startup.Token).ConfigureAwait(false)
+                || !await owned.FirstOutput.Task.WaitAsync(startup.Token).ConfigureAwait(false))
+            {
+                StartupLog.Write("[ECHO 共享] 尚无有效输出，使用现有播放路径 " + (owned.Fault ?? ""));
+                return false;
+            }
+
+            double duration = player.DurationSeconds;
+            if (!double.IsFinite(duration) || duration <= 0 || duration >= TimeSpan.MaxValue.TotalSeconds)
+                return false;
+
+            lock (_echoGate)
+            {
+                // Stop, shutdown or an output fault may have arrived during startup.
+                if (!ReferenceEquals(_echo, owned) || owned.Fault != null || owned.Ended || request != _echoStopGeneration) return false;
+                owned.Format.HasSession = true;
+                Duration = TimeSpan.FromSeconds(duration);
+                Position = TimeSpan.FromSeconds(Math.Clamp(player.PositionSeconds, 0, duration));
+                LastError = null;
+                _isPlaying = true;
+                owned.Ready = true;
+                started = true;
+            }
+            StartupLog.Write($"[ECHO 共享] 已起播 首次进度={timer.ElapsedMilliseconds}ms 采样率={player.SampleRate}Hz");
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            StartupLog.Write("[ECHO 共享] 起播失败，回退：" + ex.Message);
+            return false;
+        }
+        finally
+        {
+            if (!started && session != null) CloseEcho(session);
+        }
+    }
+
+    private void EchoPosition(EchoPlayback session, double seconds)
+    {
+        if (seconds > 0) session.FirstOutput.TrySetResult(true);
+        TimeSpan position;
+        lock (_echoGate)
+        {
+            if (!ReferenceEquals(_echo, session) || !session.Ready) return;
+            position = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, Duration.TotalSeconds));
+            Position = position;
+        }
+        PositionChanged?.Invoke(position);
+    }
+
+    private void EchoEnded(EchoPlayback session)
+    {
+        session.FirstOutput.TrySetResult(false);
+        lock (_echoGate)
+        {
+            if (!ReferenceEquals(_echo, session) || session.Ended) return;
+            session.Ended = true;
+            if (!session.Ready || !_isPlaying) return;
+            _isPlaying = false;
+            Position = Duration;
+        }
+        try { PlaybackEnded?.Invoke(); }
+        finally { _ = Task.Run(() => CloseEcho(session)); }
+    }
+
+    private void EchoFailed(EchoPlayback session, string error)
+    {
+        session.FirstOutput.TrySetResult(false);
+        bool recover;
+        lock (_echoGate)
+        {
+            if (!ReferenceEquals(_echo, session) || session.Fault != null) return;
+            session.Fault = error;
+            recover = session.Ready && _isPlaying;
+        }
+        if (recover) _ = Task.Run(() => RecoverEchoAsync(session));
+    }
+
+    // Commands wait behind the current startup. They never target a replacement session.
+    private bool QueueEchoCommand(Func<EchoHostPlayer, Task<bool>> command, bool? playing = null)
+    {
+        var session = Volatile.Read(ref _echo);
+        if (session == null) return false;
+        _ = RunEchoCommandAsync(session, command, playing);
+        return true;
+    }
+
+    private async Task RunEchoCommandAsync(EchoPlayback session, Func<EchoHostPlayer, Task<bool>> command, bool? playing)
+    {
+        bool recover = false;
+        await _playGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            lock (_echoGate)
+            {
+                if (!ReferenceEquals(_echo, session) || !session.Ready) return;
+                if (playing is bool requested) _isPlaying = requested;
+                recover = session.Fault != null;
+            }
+            if (!recover) recover = !await command(session.Player).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            StartupLog.Write("[ECHO 共享] 控制失败：" + ex.Message);
+            recover = true;
+        }
+        finally
+        {
+            _playGate.Release();
+        }
+        if (recover) await RecoverEchoAsync(session).ConfigureAwait(false);
+    }
+
+    private async Task RecoverEchoAsync(EchoPlayback session)
+    {
+        await _playGate.WaitAsync().ConfigureAwait(false);
+        CancellationTokenSource? recovery = null;
+        try
+        {
+            double resumeAt;
+            lock (_echoGate)
+            {
+                if (_disposed || !ReferenceEquals(_echo, session) || !session.Ready) return;
+                // A paused failed host stays silent. Resume will enter recovery explicitly.
+                if (!_isPlaying)
+                {
+                    session.Fault ??= "播放控制未完成";
+                    return;
+                }
+                resumeAt = Position.TotalSeconds;
+                recovery = new CancellationTokenSource();
+                _echoRecovery = recovery;
+            }
+
+            CloseEcho(session);
+            StartupLog.Write($"[ECHO 共享] 回退现有播放路径 位置={resumeAt:F2}s 原因={session.Fault ?? "播放控制失败"}");
+            _startCancellation = recovery.Token;
+            await PlayFileWithFfmpegCoreAsync(session.Path, resumeAt: TimeSpan.FromSeconds(resumeAt)).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            if (recovery?.IsCancellationRequested != true) RaiseFailed(ex);
+        }
+        finally
+        {
+            if (recovery != null)
+            {
+                lock (_echoGate)
+                {
+                    _echoRecovery = null;
+                    recovery.Dispose();
+                }
+                _startCancellation = default;
+            }
+            _playGate.Release();
+        }
+    }
+
+    private void ExitEchoForSettingChange()
+    {
+        if (Volatile.Read(ref _echo) is { } session)
+            EchoFailed(session, "实时设置需要现有播放路径");
+    }
+
+    private int CancelEchoRecovery()
+    {
+        lock (_echoGate)
+        {
+            _echoRecovery?.Cancel();
+            return ++_echoStopGeneration;
+        }
+    }
+
+    private void CloseEcho(EchoPlayback? expected = null)
+    {
+        lock (_echoCloseGate)
+        {
+            EchoPlayback? session;
+            lock (_echoGate)
+            {
+                session = _echo;
+                if (session == null || (expected != null && !ReferenceEquals(session, expected))) return;
+                Volatile.Write(ref _echo, null);
+                session.FirstOutput.TrySetResult(false);
+                _isPlaying = false;
+            }
+            session.Player.Dispose();
+        }
+    }
+}

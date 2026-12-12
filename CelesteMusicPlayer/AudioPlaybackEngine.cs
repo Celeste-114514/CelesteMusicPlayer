@@ -13,7 +13,7 @@ namespace CelesteMusicPlayer
     /// 2026-09-24：移除阶段 1 的 AudioGraph 旧输出路径（IsHiFiMode 恒 true 后该路径本就不可达，
     /// 仅存「音频引擎预览」后门，随 PreviewWithEngineAsync 一并删除）。
     /// </summary>
-    public sealed class AudioPlaybackEngine : IDisposable, IDspParameterTarget
+    public sealed partial class AudioPlaybackEngine : IDisposable, IDspParameterTarget
     {
         private bool _isPlaying;
         private bool _disposed;
@@ -23,7 +23,7 @@ namespace CelesteMusicPlayer
         public string? OutputDeviceId { get; private set; }
 
         /// <summary>HiFi 输出时实际协商的输出格式（WASAPI 设备端），否则 null。</summary>
-        public string? ActualOutputFormat => _nativeDsd?.FormatDescription ?? _hifiOut?.ActualOutputFormat;
+        public string? ActualOutputFormat => EchoActive ? "ECHO · WASAPI 共享" : _nativeDsd?.FormatDescription ?? _hifiOut?.ActualOutputFormat;
 
         /// <summary>输出安全监控：本次会话输出峰值（dBFS；无数据为负无穷）。</summary>
         public float OutputPeakDbfs => _hifiOut?.OutputPeakDbfs ?? float.NegativeInfinity;
@@ -44,7 +44,7 @@ namespace CelesteMusicPlayer
         public int ConvolutionLatencyFrames => _hifiOut?.ConvolutionLatencyFrames ?? 0;
 
         /// <summary>当前播放源的原始格式描述（WAV 直通源）。</summary>
-        public string? SourceFormatDescription => _hifiOut?.SourceFormatDescription;
+        public string? SourceFormatDescription => EchoActive ? null : _hifiOut?.SourceFormatDescription;
 
         /// <summary>当前是否正处于 DSD/DoP 直出（结构化标志位，守卫拒绝回退 PCM 时为 false）。</summary>
         public bool IsDsdDirectOut => _nativeDsd != null || (_hifiOut?.IsDsdDirectOut ?? false);
@@ -56,7 +56,7 @@ namespace CelesteMusicPlayer
         /// bit-perfect 徽标必须报"转码降位/重采样"，不允许拿降级后的格式自称直通。
         /// 非 ffmpeg 路径（WAV 直通 / DSD DoP）或探测失败时为 null。
         /// </summary>
-        public string? OriginalSourceFormatDescription => FfmpegDecoderBackend.LastOriginalSourceDescription;
+        public string? OriginalSourceFormatDescription => EchoActive ? null : FfmpegDecoderBackend.LastOriginalSourceDescription;
 
         /// <summary>
         /// 链路结构化格式状态（2026-09-22 音频链路重写阶段一）：源文件 / 转码 WAV / 设备端
@@ -64,7 +64,8 @@ namespace CelesteMusicPlayer
         /// 不反解析 <see cref="SourceFormatDescription"/> / <see cref="ActualOutputFormat"/> 描述串。
         /// 未播放时 HasSession=false、各段为 null。
         /// </summary>
-        public ChainFormatState? ChainFormat => _nativeDsd != null ? _nativeChainFormat : _hifiOut?.ChainFormat;
+        public ChainFormatState? ChainFormat => Volatile.Read(ref _echo)?.Format
+            ?? (_nativeDsd != null ? _nativeChainFormat : _hifiOut?.ChainFormat);
 
         /// <summary>读取实时电平快照（post-DSP 信号）到调用方数组。返回是否取到
         /// （未播放或 DSD 直出时为 false）。UI 线程调用。</summary>
@@ -93,7 +94,11 @@ namespace CelesteMusicPlayer
         public bool TryGetStereoSamples(float[] leftOut, float[] rightOut) => _hifiOut?.TryGetStereoSamples(leftOut, rightOut) ?? false;
 
         /// <summary>设置交叉淡化时长（毫秒），0 = 关闭（无缝硬切）。播放中调用立即生效。</summary>
-        public void SetCrossfade(int milliseconds) => _hifiOut?.SetCrossfade(milliseconds);
+        public void SetCrossfade(int milliseconds)
+        {
+            _hifiOut?.SetCrossfade(milliseconds);
+            if (milliseconds != 0) ExitEchoForSettingChange();
+        }
 
         /// <summary>设置输出缓冲区大小（毫秒，20~500）。越小越跟手，越大越抗卡顿。下次开播生效。</summary>
         public void SetOutputBufferMs(int ms)
@@ -107,10 +112,12 @@ namespace CelesteMusicPlayer
         // 原生 DSD 会话会 Dispose 掉 _hifiOut，音频设置面板读这两个属性就会得到空值
         // 而显示「尚未建立输出链路」。原生会话也必须如实报出实际模式与驱动名。
         public HiFiOutputBackend.OutputMode? CurrentOutputMode
-            => _nativeDsd != null ? HiFiOutputBackend.OutputMode.Asio : _hifiOut?.CurrentMode;
+            => EchoActive ? HiFiOutputBackend.OutputMode.WasapiShared
+                : _nativeDsd != null ? HiFiOutputBackend.OutputMode.Asio : _hifiOut?.CurrentMode;
 
         /// <summary>当前输出设备描述（声卡名 / ASIO 驱动名）。null = 未知或系统默认。</summary>
-        public string? OutputDeviceName => _nativeDsd?.DriverName ?? _hifiOut?.OutputDeviceName;
+        public string? OutputDeviceName => Volatile.Read(ref _echo) is { Ready: true } echo
+            ? echo.Format.DeviceEndpointName : _nativeDsd?.DriverName ?? _hifiOut?.OutputDeviceName;
 
         // 注：链路结构化状态 `ChainFormat` 本类已有（文件上方），极客顶栏读数直接复用它。
 
@@ -144,7 +151,10 @@ namespace CelesteMusicPlayer
         /// 倍率会由 HiFiOutputBackend 记住，播放会话重建时自动重新灌入。
         /// </summary>
         public void SetPlaybackSpeed(double rate, bool preservePitch)
-            => _hifiOut?.SetPlaybackSpeed(rate, preservePitch);
+        {
+            _hifiOut?.SetPlaybackSpeed(rate, preservePitch);
+            if (Math.Abs(rate - 1) > 0.001) ExitEchoForSettingChange();
+        }
 
         /// <summary>变速是否正接管取数（倍率≠1 或正在排空 FIFO）。</summary>
         public bool SpeedActive => _hifiOut?.SpeedActive == true;
@@ -162,6 +172,7 @@ namespace CelesteMusicPlayer
             }
 
             _hifiOut?.SetAbLoop(startSec, endSec, active);
+            if (active) ExitEchoForSettingChange();
         }
 
         /// <summary>AB 循环是否激活。</summary>
@@ -290,12 +301,24 @@ namespace CelesteMusicPlayer
         /// 2026-09-23 15:50 事故：并发请求互相顶掉 WASAPI 独占会话 + 抢 fallback.wav 文件，
         /// 表现为"失败风暴+进度条回跳"。</summary>
         public async Task<bool> PlayFileWithFfmpegAsync(string path, Action<string>? status = null, double startSeconds = 0, double lengthSeconds = 0, System.Threading.CancellationToken cancellationToken = default)
+            => await PlayWithGateAsync(path, status, startSeconds, lengthSeconds, cancellationToken, allowEcho: false).ConfigureAwait(false);
+
+        private async Task<bool> PlayWithGateAsync(string path, Action<string>? status, double startSeconds,
+            double lengthSeconds, CancellationToken cancellationToken, bool allowEcho)
         {
+            allowEcho = allowEcho && EchoRequested;
+            int request = CancelEchoRecovery();
             await _playGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (_disposed || (allowEcho && request != Volatile.Read(ref _echoStopGeneration))) return false;
                 _startCancellation = cancellationToken;
+                CloseEcho();
+                if (allowEcho && await TryPlayEchoAsync(path, request, cancellationToken).ConfigureAwait(false))
+                    return true;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_disposed || (allowEcho && request != Volatile.Read(ref _echoStopGeneration))) return false;
                 return await PlayFileWithFfmpegCoreAsync(path, status, startSeconds, lengthSeconds).ConfigureAwait(false);
             }
             finally
@@ -305,7 +328,8 @@ namespace CelesteMusicPlayer
             }
         }
 
-        private async Task<bool> PlayFileWithFfmpegCoreAsync(string path, Action<string>? status = null, double startSeconds = 0, double lengthSeconds = 0)
+        private async Task<bool> PlayFileWithFfmpegCoreAsync(string path, Action<string>? status = null, double startSeconds = 0,
+            double lengthSeconds = 0, TimeSpan? resumeAt = null)
         {
             // DSD（DSF/DFF）输出策略（ECHO 方案）：
             //   - 设置「DSD 输出模式 = DoP 直出」且当前为 WASAPI 独占 / ASIO 时，走 DoP 原生直出
@@ -383,7 +407,7 @@ namespace CelesteMusicPlayer
             // 普通格式不等整首转成 WAV，直接用 FFmpeg 管道出声。
             // 开关默认关；任何一步失败都**回退到下面的整轨 WAV 路径**，绝不静默没声。
             // DSD 路径在上面已各自返回/降级，不会走到这里。
-            if (TryStartStreamingPlayback(path, startSeconds, lengthSeconds, status))
+            if (resumeAt == null && TryStartStreamingPlayback(path, startSeconds, lengthSeconds, status))
             {
                 return true;
             }
@@ -411,7 +435,7 @@ namespace CelesteMusicPlayer
             if (IsHiFiMode)
             {
                 bool dsdSrc = IsDsdFile(path); // DSD 转 PCM：链路标注"1-bit 原生（已转 PCM）"，不算"源未探测"
-                bool ok = PlayWavHiFi(targetWav, sourceIsDsd: dsdSrc, tempoShifted: tempoApplied);
+                bool ok = PlayWavHiFi(targetWav, sourceIsDsd: dsdSrc, tempoShifted: tempoApplied, seekTo: resumeAt);
                 if (!ok)
                 {
                     // 源格式（尤其是 DSD 转出的高采样率 PCM，如 DSD128→705.6kHz）设备不认时，
@@ -462,7 +486,7 @@ namespace CelesteMusicPlayer
                             {
                                 CleanupTempWav();
                                 _lastTempWav = fallback;
-                                ok = PlayWavHiFi(fallback, sourceIsDsd: dsdSrc);
+                                ok = PlayWavHiFi(fallback, sourceIsDsd: dsdSrc, seekTo: resumeAt);
                             }
                             }
                         }
@@ -499,7 +523,7 @@ namespace CelesteMusicPlayer
                             {
                                 CleanupTempWav();
                                 _lastTempWav = fallback;
-                                ok = PlayWavHiFi(fallback, sourceIsDsd: dsdSrc);
+                                ok = PlayWavHiFi(fallback, sourceIsDsd: dsdSrc, seekTo: resumeAt);
                             }
                         }
                     }
@@ -676,7 +700,8 @@ namespace CelesteMusicPlayer
         /// <summary>用 HiFiOutputBackend 播放转码后的 PCM WAV（WASAPI 独占 / ASIO）。
         /// <paramref name="sourceIsDsd"/> 源文件是 DSD（转 PCM 输出）时置位，链路据此标注 DSD 路径。
         /// <paramref name="tempoShifted"/> 该 WAV 是否经过 atempo 变速（链路据此标注非 bit-perfect）。</summary>
-        private bool PlayWavHiFi(string wavPath, bool requireExact = false, bool sourceIsDsd = false, bool dopPayload = false, bool tempoShifted = false)
+        private bool PlayWavHiFi(string wavPath, bool requireExact = false, bool sourceIsDsd = false, bool dopPayload = false,
+            bool tempoShifted = false, TimeSpan? seekTo = null)
         {
             try
             {
@@ -698,7 +723,7 @@ namespace CelesteMusicPlayer
                 _hifiOut.SetSrcQuality(st.SrcQuality);
                 _hifiOut.SetSrcDither(st.SrcDither);
                 if (_disposed || _startCancellation.IsCancellationRequested) return false;
-                bool ok = _hifiOut.PlayWavAsync(wavPath, _outputMode, _devicePreference, requireExact: requireExact, sourceIsDsd: sourceIsDsd, dopPayload: dopPayload, tempoShifted: tempoShifted,
+                bool ok = _hifiOut.PlayWavAsync(wavPath, _outputMode, _devicePreference, seekTo: seekTo, requireExact: requireExact, sourceIsDsd: sourceIsDsd, dopPayload: dopPayload, tempoShifted: tempoShifted,
                     initialSharedGain: (float)_userVolume);
                 StartupLog.Write("HiFi播放 mode=" + _outputMode + " 设备=" + (_hifiOut.OutputDeviceName ?? "?") + " (pref=" + (_devicePreference ?? "默认") + ") ok=" + ok + (ok ? "" : " err=" + (_hifiOut.LastError ?? "")));
                 if (!ok)
@@ -710,7 +735,7 @@ namespace CelesteMusicPlayer
                 _lastNativeStartRc = 0;
 
                 Duration = _hifiOut.Duration;
-                Position = TimeSpan.Zero;
+                Position = _hifiOut.Position;
                 _isPlaying = true;
                 return true;
             }
@@ -1038,6 +1063,7 @@ namespace CelesteMusicPlayer
 
         public void Pause()
         {
+            if (QueueEchoCommand(player => player.PauseAsync(), playing: false)) return;
             if (_nativeDsd != null)
             {
                 _nativeDsd.Pause();
@@ -1051,6 +1077,7 @@ namespace CelesteMusicPlayer
 
         public void Resume()
         {
+            if (QueueEchoCommand(player => player.ResumeAsync(), playing: true)) return;
             if (_nativeDsd != null)
             {
                 _nativeDsd.Resume();
@@ -1064,6 +1091,7 @@ namespace CelesteMusicPlayer
 
         public void Seek(TimeSpan position)
         {
+            if (QueueEchoCommand(player => player.SeekAsync(position.TotalSeconds))) return;
             if (_nativeDsd != null)
             {
                 _nativeDsd.Seek(position);
@@ -1077,6 +1105,8 @@ namespace CelesteMusicPlayer
 
         public void Stop()
         {
+            CancelEchoRecovery();
+            CloseEcho();
             // 播完正在等同格式续接时别销毁会话：上层「播完 → 切下一首」常会先走一次 Stop，
             // 一销毁就只剩重建，DAC 会在 DSD→PCM→DSD 之间切换并发出异响。
             if (_nativeDsd == null || !_nativeDsd.IsAwaitingNext)
@@ -1101,6 +1131,7 @@ namespace CelesteMusicPlayer
         public void SetVolume(double volume)
         {
             _userVolume = Math.Clamp(volume, 0.0, 1.0);
+            if (QueueEchoCommand(player => player.SetVolumeAsync((float)_userVolume))) return;
             if (_nativeDsd != null)
             {
                 // DSD 是 1-bit 码流，线性缩放等于破坏编码 → 满耳噪声。原生路径强制旁路软件音量。
@@ -1175,12 +1206,14 @@ namespace CelesteMusicPlayer
         public void SetEqCurve(EqCurveState? curve)
         {
             _hifiOut?.SetEqCurve(curve);
+            if (curve?.HasEffect() == true) ExitEchoForSettingChange();
         }
 
         /// <summary>设置声道平衡（HiFi 输出的统一 DSP 链；独占/共享/ASIO 均生效，非 bit-perfect）。</summary>
         public void SetChannelBalance(ChannelBalanceState? state)
         {
             _hifiOut?.SetChannelBalance(state);
+            if (state is { Enabled: true } or { CrossfeedEnabled: true }) ExitEchoForSettingChange();
         }
 
         /// <summary>设置 DSP 机架（8 模块顺序 + 压缩器 / 立体声场 / 声道矩阵）。
@@ -1188,6 +1221,7 @@ namespace CelesteMusicPlayer
         public void SetRack(RackState rack)
         {
             _hifiOut?.SetRack(rack);
+            if (rack.Compressor.IsActive || rack.StereoField.IsActive || rack.Matrix.IsActive) ExitEchoForSettingChange();
         }
 
         /// <summary>压缩器当前增益衰减（dB，正数）。未播放 / 未接 DSP 链时返回 0。</summary>
@@ -1197,18 +1231,21 @@ namespace CelesteMusicPlayer
         public void SetSafety(DspSafetyState? state)
         {
             _hifiOut?.SetSafety(state);
+            if (state != null && (state.EnableLimiter || state.AffectsBits)) ExitEchoForSettingChange();
         }
 
         /// <summary>设置房间校正（卷积 FIR）。播放中实时生效。</summary>
         public void SetRoomCorrection(RoomCorrectionState? state)
         {
             _hifiOut?.SetRoomCorrection(state);
+            if (state?.Enabled == true) ExitEchoForSettingChange();
         }
 
         /// <summary>设置 ReplayGain（响度归一化）。播放中实时生效（10ms 平滑渐变）。</summary>
         public void SetReplayGain(ReplayGainState? state, double trackGainDb, double albumGainDb, double peak)
         {
             _hifiOut?.SetReplayGain(state, trackGainDb, albumGainDb, peak);
+            if (state != null && state.Mode != ReplayGainMode.Off) ExitEchoForSettingChange();
         }
 
         private void StopCore()
@@ -1227,6 +1264,8 @@ namespace CelesteMusicPlayer
             }
 
             _disposed = true;
+            CancelEchoRecovery();
+            CloseEcho();
             StopCore();
             _hifiOut?.Dispose();
             _hifiOut = null;

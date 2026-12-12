@@ -106,6 +106,7 @@ namespace CelesteMusicPlayer
         private SafeFileHandle? _toHostWrite;      // 宿主写 → 子进程 fd 3 读
         private SafeFileHandle? _fromHostRead;     // 子进程 fd 4 写 → 宿主读
         private StreamWriter? _writer;
+        private readonly SemaphoreSlim _writeGate = new(1, 1);
         private StreamReader? _reader;
         private SafeProcessHandle? _process;
         private IntPtr _attributeList;
@@ -372,22 +373,29 @@ namespace CelesteMusicPlayer
                 envelope["params"] = parameters;
             }
 
+            using var timeout = new CancellationTokenSource(timeoutMs);
             try
             {
-                string json = JsonSerializer.Serialize(envelope);
-                await _writer.WriteLineAsync(json).ConfigureAwait(false);
+                await _writeGate.WaitAsync(timeout.Token).ConfigureAwait(false);
+                try
+                {
+                    ObjectDisposedException.ThrowIf(_disposed, this);
+                    await _writer.WriteLineAsync(JsonSerializer.Serialize(envelope).AsMemory(), timeout.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _writeGate.Release();
+                }
+                return await tcs.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
             }
-            catch (Exception writeError)
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                throw new TimeoutException($"等待 {method} 响应超时（{timeoutMs}ms）");
+            }
+            finally
             {
                 _pending.TryRemove(id, out _);
-                throw new IOException("写命令失败（宿主可能已退出）：" + writeError.Message, writeError);
             }
-
-            using var timeout = new CancellationTokenSource(timeoutMs);
-            using CancellationTokenRegistration registration = timeout.Token.Register(
-                () => tcs.TrySetException(new TimeoutException($"等待 {method} 响应超时（{timeoutMs}ms）")));
-
-            return await tcs.Task.ConfigureAwait(false);
         }
 
         /// <summary>发命令但不等待（用于停止/关闭这类无需结果的指令）。</summary>
@@ -410,6 +418,7 @@ namespace CelesteMusicPlayer
                 envelope["params"] = parameters;
             }
 
+            if (!_writeGate.Wait(0)) return; // Dispose can terminate a host whose pipe is blocked.
             try
             {
                 _writer.WriteLine(JsonSerializer.Serialize(envelope));
@@ -417,6 +426,10 @@ namespace CelesteMusicPlayer
             catch (Exception caught)
             {
                 LogLine?.Invoke("[transport] Notify 写入失败(" + method + ")：" + caught.Message);
+            }
+            finally
+            {
+                _writeGate.Release();
             }
         }
 

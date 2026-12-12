@@ -1489,8 +1489,12 @@ namespace CelesteMusicPlayer
 
         private void OnEnginePlaybackEnded()
         {
+            bool fromEcho = _audioEngine?.EchoActive == true;
+            PlaylistItem? endedItem = _currentPlayingItem;
             _ = DispatcherQueue.TryEnqueue(() =>
             {
+                if (fromEcho && (!ReferenceEquals(_currentPlayingItem, endedItem)
+                    || _startPlaybackInFlight || _audioEngine?.IsPlaying == true)) return;
                 StartupLog.Write("[播放] 引擎播完事件到达，准备推进（在播=" + (_currentPlayingItem?.Title ?? "<无>")
                     + " 队列下标=" + _queue.Index + "）");
                 // 播放历史：自然播完 → 记为已完成

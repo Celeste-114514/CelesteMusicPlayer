@@ -16,7 +16,7 @@ namespace CelesteMusicPlayer
         internal PlaybackSession Session =>
             LazyInitializer.EnsureInitialized(ref _playbackSession, () =>
             {
-                var session = new PlaybackSession(OutputMode);
+                var session = new PlaybackSession(OutputMode, () => !_abLoopActive);
                 // 「下一首是谁」的规则（队列/曲库/播放顺序含随机）住在宿主；会话只管预载与记账。
                 session.NextResolver = ResolveSequentialNextItem;
                 // 播完推进下一首、无缝切轨换标题，都还是界面这边的活；会话只发事实。

@@ -16,7 +16,7 @@ namespace CelesteMusicPlayer
     /// 2. 每段配置下发都单独 try/catch：一段坏（比如 FIR 文件被删）不能拖垮整首起播。
     /// 3. 引擎是会话的私有财产，外部只读不算删；销毁走 <see cref="ResetEngine"/>。
     /// </summary>
-    internal sealed class PlaybackSession(OutputModeService outputMode)
+    internal sealed class PlaybackSession(OutputModeService outputMode, Func<bool>? echoPlaybackAllowed = null)
     {
         private AudioPlaybackEngine? _engine;
 
@@ -130,7 +130,9 @@ namespace CelesteMusicPlayer
             CurrentItem = item;   // 起播成功与否先按意图钉住；失败分支由调用方按结果收拾界面
             double cueStart = item.StartTimeSeconds > 0 ? item.StartTimeSeconds : 0;
             double cueLength = cueStart > 0 ? Math.Max(0, item.Duration.TotalSeconds) : 0;
-            bool ok = await engine.PlayFileWithFfmpegAsync(item.FilePath, s => progress?.Invoke(s), cueStart, cueLength).ConfigureAwait(true);
+            bool allowEcho = echoPlaybackAllowed?.Invoke() == true
+                && !item.IsRemote && !item.IsCueSegment && cueStart == 0 && cueLength == 0;
+            bool ok = await engine.PlayMainTrackAsync(item.FilePath, progress, cueStart, cueLength, allowEcho).ConfigureAwait(true);
             if (!ok)
             {
                 string? reason = engine.LastError;
@@ -144,7 +146,7 @@ namespace CelesteMusicPlayer
                 FailureReason: null,
                 Kind: PlaybackKindRule.Of(direct, AudioPlaybackEngine.IsDsdFile(item.FilePath)),
                 PcmDescription: PlaybackKindRule.PcmDescription(engine.SourceFormatDescription, engine.ActualOutputFormat),
-                TempoActive: FfmpegDecoderBackend.IsTempoActive(FfmpegDecoderBackend.GetTempoRate()),
+                TempoActive: !engine.EchoActive && FfmpegDecoderBackend.IsTempoActive(FfmpegDecoderBackend.GetTempoRate()),
                 Duration: engine.Duration,
                 NeedFfmpegHint: false);
         }
@@ -165,7 +167,7 @@ namespace CelesteMusicPlayer
         {
             AudioPlaybackEngine? engine = _engine;
             PlaylistItem? current = CurrentItem;
-            if (engine == null || current == null) return;
+            if (engine == null || current == null || engine.EchoActive) return;
 
             // 节流（2026-09-21）：预加载 = spawn 一次 ffmpeg 整轨转码 + 把 ≤64MB 的 WAV 整读进内存（大对象堆）。
             // 调用点有 4 个（开播、暂停恢复、seek、无缝切歌后），拖一次进度条就触发一轮，

@@ -62,6 +62,8 @@ namespace CelesteMusicPlayer
         /// <summary>累计欠载次数（&gt;0 说明有卡顿）。</summary>
         public long Underruns => Interlocked.Read(ref _underruns);
 
+        internal int SampleRate { get { lock (_sync) { return _sampleRate; } } }
+
         /// <summary>宿主是否在运行。</summary>
         public bool IsRunning => _transport?.IsRunning ?? false;
 
@@ -89,8 +91,16 @@ namespace CelesteMusicPlayer
                 transport.LogLine += line => LogLine?.Invoke(line);
                 transport.Disconnected += reason => Disconnected?.Invoke(reason);
                 transport.EventReceived += OnTransportEvent;
-                transport.Start();
-                _transport = transport;
+                try
+                {
+                    transport.Start();
+                    _transport = transport;
+                }
+                catch
+                {
+                    transport.Dispose();
+                    throw;
+                }
             }
         }
 
