@@ -425,6 +425,7 @@
   document.querySelectorAll('[data-window]').forEach(button=>button.addEventListener('click',()=>live?send('window',{ action:button.dataset.window }):notify('窗口操作将在 WebView2 桌面外壳中启用')));
   if (live) {
     let firstLibraryFrameQueued = false;
+    let libraryCoverBase = '';
     let lastHostState = null;
     const reportAfterFrame = (phase) => {
       requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -470,9 +471,25 @@
         return;
       }
       if(message.kind==='celeste.library'){
-        if(message.phase==='begin'){libraryRevision=message.revision;pendingTracks=[];libraryTotal=message.total;libraryLoading=true;}
-        else if(message.revision!==libraryRevision)return;
-        else if(message.phase==='batch'&&Array.isArray(message.tracks))pendingTracks.push(...message.tracks.filter(track=>typeof track.id==='string'&&typeof track.title==='string'&&typeof track.artist==='string'&&typeof track.album==='string'&&Number.isFinite(track.duration)&&Array.isArray(track.chips)));
+        if (message.phase === 'begin') {
+          libraryRevision = message.revision;
+          pendingTracks = [];
+          libraryTotal = message.total;
+          libraryLoading = true;
+          libraryCoverBase = typeof message.coverBase === 'string' ? message.coverBase : '';
+        }
+        else if (message.revision !== libraryRevision) return;
+        else if (message.phase === 'batch' && Array.isArray(message.tracks)) {
+          for (const track of message.tracks) {
+            if (!track || typeof track.id !== 'string' || typeof track.title !== 'string' ||
+                typeof track.artist !== 'string' || typeof track.album !== 'string' || !Number.isFinite(track.duration)) continue;
+            if (libraryCoverBase) {
+              track.chips ??= [];
+              track.coverUrl ??= libraryCoverBase + track.id;
+            }
+            if (Array.isArray(track.chips)) pendingTracks.push(track);
+          }
+        }
         else if (message.phase === 'end') {
           libraryTracks = pendingTracks;
           libraryAlbums = Array.isArray(message.albums) ? message.albums : [];

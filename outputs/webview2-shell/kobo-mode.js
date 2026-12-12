@@ -467,6 +467,7 @@
       syncTransport();
       renderCurrentRoute(false);
     }
+    document.dispatchEvent(new Event('celeste:uiMode'));
   }
 
   // ---- Library Indexing (Real C# Library Only in Live Mode) ----

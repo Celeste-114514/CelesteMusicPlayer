@@ -340,6 +340,12 @@ namespace CelesteMusicPlayer
             SendTheme();
         }
 
+        // Keep CJK metadata compact while still escaping JSON and HTML-sensitive characters.
+        private static readonly JsonSerializerOptions LibraryJson = new()
+        {
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All)
+        };
+
         private async Task SendLibraryAsync()
         {
             if (_sending || _closed || !_ready) return;
@@ -357,53 +363,59 @@ namespace CelesteMusicPlayer
                     _tracks[WebTrackIdentity.Of(item)] = item;
                     if (!string.IsNullOrEmpty(item.FilePath)) _trackPaths.Add(item.FilePath);
                 }
+                var albumSnapshot = snapshot.Select(item => item.Clone()).ToArray();
                 var copies = _tracks.Select(pair => (Id: pair.Key, Item: pair.Value.Clone())).ToArray();
                 long snapshotMs = timer.ElapsedMilliseconds;
-                Post(new { kind = "celeste.library", version = 1, phase = "begin", revision, total = copies.Length });
-                var (allRows, albums) = await Task.Run(() =>
+                Post(new { kind = "celeste.library", version = 1, phase = "begin", revision, total = copies.Length, coverBase = CoverOrigin + "/cover/" });
+                // Encode all chunks on one worker. The UI thread only posts the prepared messages.
+                var (messages, prepareMs) = await Task.Run(() =>
                 {
-                    var rows = copies.Select(pair => (object)new
+                    var worker = Stopwatch.StartNew();
+                    const int batchSize = 1200;
+                    var messages = new List<string>();
+                    for (int offset = 0; offset < copies.Length; offset += batchSize)
                     {
-                        id = pair.Id, title = pair.Item.Title, artist = pair.Item.Artist, album = pair.Item.Album,
-                        albumArtist = pair.Item.AlbumArtist, year = pair.Item.Year, genre = pair.Item.Genre,
-                        track = pair.Item.Track, disc = pair.Item.Disc, sortPath = pair.Item.FilePath,
-                        remote = pair.Item.IsRemote, sourceId = pair.Item.SourceId, sourceName = pair.Item.SourceName,
-                        duration = Math.Max(0, pair.Item.Duration.TotalSeconds),
-                        chips = Array.Empty<string>(),
-                        coverUrl = CoverOrigin + "/cover/" + pair.Id
-                    }).ToArray();
-                    var builtAlbums = _owner.WebAlbums(snapshot);
-                    return (rows, builtAlbums);
+                        var rows = new ArraySegment<(string Id, PlaylistItem Item)>(
+                            copies, offset, Math.Min(batchSize, copies.Length - offset)).Select(pair => new
+                        {
+                            id = pair.Id, title = pair.Item.Title, artist = pair.Item.Artist, album = pair.Item.Album,
+                            albumArtist = pair.Item.AlbumArtist, year = pair.Item.Year, genre = pair.Item.Genre,
+                            track = pair.Item.Track, disc = pair.Item.Disc, sortPath = pair.Item.FilePath,
+                            remote = pair.Item.IsRemote, sourceId = pair.Item.SourceId, sourceName = pair.Item.SourceName,
+                            duration = Math.Max(0, pair.Item.Duration.TotalSeconds)
+                        }).ToArray();
+                        messages.Add(JsonSerializer.Serialize(
+                            new { kind = "celeste.library", version = 1, phase = "batch", revision, tracks = rows }, LibraryJson));
+                    }
+                    var albums = _owner.WebAlbums(albumSnapshot);
+                    messages.Add(JsonSerializer.Serialize(
+                        new { kind = "celeste.library", version = 1, phase = "end", revision, total = copies.Length, albums }, LibraryJson));
+                    return (messages, worker.ElapsedMilliseconds);
                 });
-                if (_closed || !_ready || generation != _pageGeneration) return;
-                long rowsReadyMs = timer.ElapsedMilliseconds;
-                const int batchSize = 600;
-                for (int offset = 0; offset < allRows.Length; offset += batchSize)
+                long readyMs = timer.ElapsedMilliseconds;
+                long firstBatchMs = 0;
+                var turn = Stopwatch.StartNew();
+                long postTicks = 0;
+                foreach (var message in messages)
                 {
-                    int count = Math.Min(batchSize, allRows.Length - offset);
-                    var slice = new ArraySegment<object>(allRows, offset, count);
-                    if (!await PostLibraryAsync(
-                        new { kind = "celeste.library", version = 1, phase = "batch", revision, tracks = slice }, generation))
-                        return;
+                    // Yield to pending controls and navigation if posting occupies a frame budget.
+                    if (turn.ElapsedMilliseconds >= 8)
+                    {
+                        await Task.Yield();
+                        turn.Restart();
+                    }
+                    if (_closed || !_ready || generation != _pageGeneration) return;
+                    long posting = Stopwatch.GetTimestamp();
+                    _web.CoreWebView2.PostWebMessageAsJson(message);
+                    postTicks += Stopwatch.GetTimestamp() - posting;
+                    if (firstBatchMs == 0) firstBatchMs = timer.ElapsedMilliseconds;
                 }
-                if (!await PostLibraryAsync(
-                    new { kind = "celeste.library", version = 1, phase = "end", revision, total = copies.Length, albums }, generation))
-                    return;
                 StartupLog.Write("[WebShell] library sent tracks=" + copies.Length);
                 AppLog.Info(LogCategory.App,
-                    $"[perf] library-send revision={revision} tracks={copies.Length} snapshotMs={snapshotMs} rowsReadyMs={rowsReadyMs} sentMs={timer.ElapsedMilliseconds}");
+                    $"[perf] library-send revision={revision} tracks={copies.Length} snapshotMs={snapshotMs} prepareMs={prepareMs} readyMs={readyMs} firstBatchMs={firstBatchMs} postMs={1000L * postTicks / Stopwatch.Frequency} sentMs={timer.ElapsedMilliseconds}");
             }
             catch (Exception ex) { Error("曲库加载失败：" + ex.Message); StartupLog.WriteException("WebShell.Library", ex); }
             finally { _sending = false; }
-        }
-
-        private async Task<bool> PostLibraryAsync(object message, int generation)
-        {
-            // WebView2 requires the host thread for posting, but encoding the payload can run off-thread.
-            string json = await Task.Run(() => JsonSerializer.Serialize(message));
-            if (_closed || !_ready || generation != _pageGeneration) return false;
-            _web.CoreWebView2.PostWebMessageAsJson(json);
-            return true;
         }
 
         private async void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs args)

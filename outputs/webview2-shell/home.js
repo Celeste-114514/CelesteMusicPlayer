@@ -78,7 +78,7 @@
   // 后端保留最多 12 张，主区只铺一行 4 张，高度与右侧足迹对齐；完整列表走「查看全部」。
   function renderAll(){renderPulse();renderNow();if(snapshot){renderAlbums($('home-recent-grid'),(snapshot.recentAlbumIds||[]).map(id=>window.CelesteAlbums.getAlbums().find(album=>String(album.id)===String(id))).filter(Boolean).slice(0,4),'home-recent-empty');renderHeatmap();renderRanks();}}
   async function refresh(force=false){
-    if(shell.getPage()!=='overview'||loading&&!force)return;const token=++generation;loading=true;$('home-library-status').textContent='正在更新主页…';
+    if(document.documentElement.dataset.ui==='kobo'||shell.getPage()!=='overview'||loading&&!force)return;const token=++generation;loading=true;$('home-library-status').textContent='正在更新主页…';
     try{
       if(live){snapshot=await window.CelesteTransport.request('home',{operation:'get',today:today(),offsetMinutes:new Date().getTimezoneOffset()});if(token!==generation)return;lastRevision=String(snapshot.revision??'');}
       else{const recent=window.CelesteAlbums.getAlbums().slice(0,4);snapshot={favoriteCount:0,lastTrackId:'',recentAlbumIds:recent.map(a=>a.id),dailyCounts:{},topArtists:[],topAlbums:[]};recommendations=window.CelesteAlbums.getAlbums().slice(4,10);}
@@ -103,5 +103,13 @@
     if(kind==='celeste.state'&&shell.getPage()==='overview')requestAnimationFrame(renderNow);
     if(kind==='celeste.homeChanged'&&shell.getPage()==='overview')refresh(true);
   });
-  if(document.documentElement.dataset.ui!=='kobo'){renderPulse();renderNow();if(live)refresh();else{snapshot={favoriteCount:0,recentAlbumIds:[],dailyCounts:{},topArtists:[],topAlbums:[]};renderAll();pickRecommendations();}}
+  function initializeClassicHome() {
+    if(document.documentElement.dataset.ui==='kobo')return;
+    renderPulse();renderNow();
+    if(live)refresh();
+    else{snapshot={favoriteCount:0,recentAlbumIds:[],dailyCounts:{},topArtists:[],topAlbums:[]};renderAll();pickRecommendations();}
+  }
+  // The saved interface mode is applied by kobo-mode.js before DOMContentLoaded.
+  document.addEventListener('DOMContentLoaded',initializeClassicHome,{once:true});
+  document.addEventListener('celeste:uiMode',initializeClassicHome);
 })();

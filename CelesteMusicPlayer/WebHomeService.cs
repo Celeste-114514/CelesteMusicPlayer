@@ -26,18 +26,18 @@ namespace CelesteMusicPlayer
             var offset = TimeSpan.FromMinutes(-offsetMinutes);
             if (operation == "dayHistory")
             {
-                var dayTracks = allTracks();
+                var dayTracks = CaptureTracks();
                 return await Task.Run(() => DayHistory(msg, offset, dayTracks));
             }
             if (operation != "get") throw new ArgumentException("未知的主页操作。");
 
             // Capture UI-owned collections before leaving the UI thread.
-            var tracks = allTracks();
-            var stats = TrackStatsStore.Load();
-            var albums = albumsOf(tracks);
+            var tracks = CaptureTracks();
             string today = msg.GetProperty("today").GetString() ?? "";
-            return await Task.Run(() => Snapshot(tracks, stats, albums, today, offset));
+            return await Task.Run(() => Snapshot(tracks, TrackStatsStore.Load(), albumsOf(tracks), today, offset));
         }
+
+        private PlaylistItem[] CaptureTracks() => allTracks().Select(track => track.Clone()).ToArray();
 
         private object Snapshot(PlaylistItem[] tracks, Dictionary<string, TrackStatsEntry> stats,
             WebAlbumEntry[] albums, string today, TimeSpan offset)
@@ -50,12 +50,16 @@ namespace CelesteMusicPlayer
             var recentAlbumIds = new List<string>();
             if (lastTrack != null)
             {
+                var albumByTrackId = new Dictionary<string, WebAlbumEntry>(StringComparer.Ordinal);
+                foreach (var album in albums)
+                    foreach (string id in album.trackIds)
+                        albumByTrackId.TryAdd(id, album);
                 foreach (var history in recent)
                 {
                     if (!byPath.TryGetValue(Path.GetFullPath(history.FilePath), out var track)) continue;
                     string id = trackId(track);
-                    var album = albums.FirstOrDefault(candidate => candidate.trackIds.Contains(id));
-                    if (album != null && !recentAlbumIds.Contains(album.id)) recentAlbumIds.Add(album.id);
+                    if (albumByTrackId.TryGetValue(id, out var album) && !recentAlbumIds.Contains(album.id))
+                        recentAlbumIds.Add(album.id);
                     if (recentAlbumIds.Count >= 12) break;
                 }
             }
