@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace CelesteMusicPlayer
@@ -122,6 +123,8 @@ namespace CelesteMusicPlayer
 
         /// <summary>上次清理时刻，用于限流（避免每转一首歌就扫一次整个缓存目录 + 删一批文件）。</summary>
         private static long s_lastTrimTick;
+        private static int s_trimScheduled;
+        private static readonly object CacheUseGate = new();
 
         /// <summary>标记某个缓存 WAV 正在被使用（播放/预载命中时调用），清理时会跳过它。</summary>
         public static void MarkCacheUsed(string? wavPath)
@@ -131,12 +134,19 @@ namespace CelesteMusicPlayer
                 return;
             }
 
-            s_cacheLastUse[wavPath] = Environment.TickCount64;
-            // 防止无限增长：超过 256 条就整体丢弃重建（条目只在播放期间有意义）
-            if (s_cacheLastUse.Count > 256)
+            lock (CacheUseGate)
             {
-                s_cacheLastUse.Clear();
                 s_cacheLastUse[wavPath] = Environment.TickCount64;
+            }
+        }
+
+        private static bool TryUseCachedWav(string path)
+        {
+            lock (CacheUseGate)
+            {
+                if (!File.Exists(path)) return false;
+                s_cacheLastUse[path] = Environment.TickCount64;
+                return true;
             }
         }
 
@@ -171,17 +181,19 @@ namespace CelesteMusicPlayer
 
             string cacheDir = GetCacheDir();
             string partial = Path.Combine(cacheDir, Guid.NewGuid().ToString("N") + ".partial.wav");
+            var timer = Stopwatch.StartNew();
             string transcodeArgs = await BuildTranscodeArgsAsync(path, partial, outputMode, devicePreference);
+            long planMs = timer.ElapsedMilliseconds;
             // CUE 分轨区间注入（无区间时原样返回）；缓存键含参数指纹，自动按轨分开缓存
             transcodeArgs = InjectRangeOptions(transcodeArgs, startSeconds, lengthSeconds);
             string key = GetCacheKey(path, transcodeArgs);
             string cachedWav = Path.Combine(cacheDir, key + ".wav");
             string targetWav;
 
-            if (File.Exists(cachedWav))
+            bool cacheHit = TryUseCachedWav(cachedWav);
+            if (cacheHit)
             {
                 targetWav = cachedWav;
-                MarkCacheUsed(cachedWav); // 标记为在播，缓存清理时跳过
                 status?.Invoke("正在播放（已缓存）…");
             }
             else
@@ -249,6 +261,7 @@ namespace CelesteMusicPlayer
                         return null;
                     }
 
+                    MarkCacheUsed(cachedWav);
                     try
                     {
                         File.Move(partial, cachedWav);
@@ -263,7 +276,6 @@ namespace CelesteMusicPlayer
                     }
 
                     targetWav = cachedWav;
-                    TrimCache(cacheDir);
                 }
                 catch (Exception ex)
                 {
@@ -272,6 +284,8 @@ namespace CelesteMusicPlayer
                 }
             }
 
+            AppLog.Info(LogCategory.Audio, $"[perf] decode format={Path.GetExtension(path)} mode={outputMode} cacheHit={cacheHit} planMs={planMs} readyMs={timer.ElapsedMilliseconds}");
+            ScheduleCacheTrim(cacheDir);
             return targetWav;
         }
 
@@ -291,9 +305,8 @@ namespace CelesteMusicPlayer
                 transcodeArgs = InjectRangeOptions(transcodeArgs, startSeconds, lengthSeconds);
                 string key = GetCacheKey(path, transcodeArgs);
                 string cachedWav = Path.Combine(cacheDir, key + ".wav");
-                if (File.Exists(cachedWav))
+                if (TryUseCachedWav(cachedWav))
                 {
-                    MarkCacheUsed(cachedWav); // 预载命中也算在用，别被清理删掉
                     return cachedWav;
                 }
 
@@ -308,6 +321,7 @@ namespace CelesteMusicPlayer
                     return null;
                 }
 
+                MarkCacheUsed(cachedWav);
                 try
                 {
                     File.Move(partial, cachedWav);
@@ -321,8 +335,7 @@ namespace CelesteMusicPlayer
                     catch (Exception caught) { StartupLog.WriteException("FfmpegDecoderBackend.cs", caught); }
                 }
 
-                MarkCacheUsed(cachedWav);
-                TrimCache(cacheDir);
+                ScheduleCacheTrim(cacheDir);
                 return cachedWav;
             }
             catch
@@ -830,6 +843,22 @@ namespace CelesteMusicPlayer
             }
         }
 
+        private static void ScheduleCacheTrim(string cacheDir)
+        {
+            if (Environment.TickCount64 - Volatile.Read(ref s_lastTrimTick) < 30_000 ||
+                Interlocked.Exchange(ref s_trimScheduled, 1) != 0) return;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(1500).ConfigureAwait(false);
+                    TrimCache(cacheDir);
+                }
+                finally { Volatile.Write(ref s_trimScheduled, 0); }
+            });
+        }
+
         /// <summary>缓存超限时的温和清理（2026-09-21 重写）。
         /// 旧策略的问题：超限就「一次性删掉最旧的一半」。实测一次删掉 21 个文件 / 958MB，
         /// 这场持续数秒的大批量删除正好和正在读盘的播放抢 I/O —— 播放卡死的直接来源。
@@ -851,7 +880,9 @@ namespace CelesteMusicPlayer
                     return;
                 }
 
-                s_lastTrimTick = now;
+                Volatile.Write(ref s_lastTrimTick, now);
+                foreach (var entry in s_cacheLastUse)
+                    if (now - entry.Value >= 5 * 60 * 1000L) s_cacheLastUse.TryRemove(entry);
                 long maxBytes = CacheLimitBytes();
                 string[] all = Directory.GetFiles(cacheDir, "*.wav");
                 long total = all.Sum(SafeFileLength);
@@ -862,7 +893,7 @@ namespace CelesteMusicPlayer
 
                 // ① LRU：先删最久没被用过的；④ 在用的（当前播放 + 预载的下一首）永不进候选
                 var candidates = all
-                    .Where(f => !IsCacheInUse(f))
+                    .Where(f => !f.EndsWith(".partial.wav", StringComparison.OrdinalIgnoreCase) && !IsCacheInUse(f))
                     .Select(f => new FileInfo(f))
                     .OrderBy(f => LastUseTick(f.FullName))
                     .ThenBy(f => f.LastWriteTimeUtc)
@@ -882,8 +913,13 @@ namespace CelesteMusicPlayer
 
                     try
                     {
-                        removedBytes += SafeFileLength(f.FullName);
-                        f.Delete();
+                        long length = SafeFileLength(f.FullName);
+                        lock (CacheUseGate)
+                        {
+                            if (IsCacheInUse(f.FullName)) continue;
+                            f.Delete();
+                        }
+                        removedBytes += length;
                         removedCount++;
                     }
                     catch (Exception caught) { StartupLog.WriteException("FfmpegDecoderBackend.cs", caught); }

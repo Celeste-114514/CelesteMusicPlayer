@@ -387,6 +387,28 @@
   });
 
   // ---- Shared Specialist Overlays ----
+  let recordRoomOpening;
+  function openRecordRoom() {
+    if (recordRoomOpening) return recordRoomOpening;
+    if (window.CelesteMusicRoom?.open) return window.CelesteMusicRoom.open();
+
+    const script = document.createElement('script');
+    script.src = 'music-room.js';
+    recordRoomOpening = new Promise((resolve, reject) => {
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.append(script);
+    }).then(() => window.CelesteMusicRoom.open()).catch(() => {
+      script.remove();
+      shell()?.notify('唱片室加载失败，请重试。');
+    }).finally(() => { recordRoomOpening = undefined; });
+    return recordRoomOpening;
+  }
+  document.getElementById('open-music-room')?.addEventListener('click', () => {
+    // Once loaded, the room binds the classic button itself.
+    if (!window.CelesteMusicRoom) openRecordRoom();
+  });
+
   const overlays = Object.freeze({
     openAudioChain: () => window.CelesteAudioChain?.open(),
     closeAudioChain: () => window.CelesteAudioChain?.close(),
@@ -394,14 +416,7 @@
     openAudioSettings: anchor => window.CelesteTransport?.open('audio', anchor),
     openQueueDialog: anchor => window.CelesteTransport?.open('queue', anchor),
     openPlaylistPicker: anchor => window.CelesteTransport?.open('playlists', anchor),
-    openRecordRoom: () => {
-      if (window.CelesteMusicRoom?.open) {
-        window.CelesteMusicRoom.open();
-        return true;
-      }
-      document.getElementById('open-music-room')?.click();
-      return false;
-    },
+    openRecordRoom,
     openNowPlaying(theme) {
       if (theme) {
         const sel = document.getElementById('np-theme');

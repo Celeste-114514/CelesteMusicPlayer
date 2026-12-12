@@ -1411,6 +1411,7 @@ namespace CelesteMusicPlayer
         /// <summary>用 FFmpeg 引擎播放扩展格式（APE/WavPack 等）。</summary>
         private async Task PlayExtendedWithEngineAsync(PlaylistItem item)
         {
+            var startTimer = Stopwatch.StartNew();
             QuickPlayerCoordinator.PauseForMain();
             // 播放历史：切到新歌前，把上一首（若有）记入历史（未播完）
             if (!string.IsNullOrWhiteSpace(_nowPlayingPath)
@@ -1422,6 +1423,7 @@ namespace CelesteMusicPlayer
             // 引擎接线（建引擎 / 输出模式 / 设备 / EQ / DSP / 房间校正 / ReplayGain）全部在会话里。
             // 这里只要两样：给面板用的 ReplayGain 数据，以及"能不能刷读数"。
             PlaybackPreparation preparation = await Session.PrepareAsync(item).ConfigureAwait(true);
+            long prepareMs = startTimer.ElapsedMilliseconds;
             _currentRgData = preparation.ReplayGain;
             if (preparation.ReplayGainApplied) DispatcherQueue.TryEnqueue(RefreshAudioFxRgInfo);
 
@@ -1430,6 +1432,8 @@ namespace CelesteMusicPlayer
             PlaybackStartResult result = await Session
                 .StartAsync(item, s => DispatcherQueue.TryEnqueue(() => { }))
                 .ConfigureAwait(true);
+            AppLog.Info(LogCategory.Audio,
+                $"[perf] playback format={System.IO.Path.GetExtension(item.FilePath)} remote={item.IsRemote} ok={result.Ok} kind={result.Kind} prepareMs={prepareMs} resultMs={startTimer.ElapsedMilliseconds}");
             if (result.Ok)
             {
                 _isEnginePaused = false;

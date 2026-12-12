@@ -99,16 +99,10 @@ namespace CelesteMusicPlayer
         {
             try
             {
-                var model = TagEditorService.ReadTag(path);
-                int bitDepth = 0, sampleRate = 0, bitrate = 0;
-                try { using var file = TagLib.File.Create(path); bitDepth = file.Properties.BitsPerSample; sampleRate = file.Properties.AudioSampleRate; bitrate = file.Properties.AudioBitrate; } catch { }
-                string cover = "";
-                if (withCover)
-                {
-                    byte[]? bytes = TagEditorService.ReadCoverBytes(path);
-                    if (bytes != null && bytes.Length > 0)
-                        cover = "data:" + SniffImageMime(bytes) + ";base64," + Convert.ToBase64String(bytes);
-                }
+                var (model, bitDepth, sampleRate, bitrate, bytes) = TagEditorService.ReadEditorSnapshot(path, withCover);
+                string cover = bytes is { Length: > 0 }
+                    ? "data:" + SniffImageMime(bytes) + ";base64," + Convert.ToBase64String(bytes)
+                    : "";
 
                 return new
                 {

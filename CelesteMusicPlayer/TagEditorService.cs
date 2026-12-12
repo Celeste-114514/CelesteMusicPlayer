@@ -190,6 +190,12 @@ namespace CelesteMusicPlayer
         public static TagEditModel ReadTag(string path)
         {
             var model = ReadTagRaw(path);
+            ApplyFileNameFallback(path, model);
+            return model;
+        }
+
+        private static void ApplyFileNameFallback(string path, TagEditModel model)
+        {
             if (string.IsNullOrWhiteSpace(model.Title) && string.IsNullOrWhiteSpace(model.Artist))
             {
                 TagEditModel fromName = TryParseTagsFromFileName(Path.GetFileName(path));
@@ -204,7 +210,6 @@ namespace CelesteMusicPlayer
                 }
             }
 
-            return model;
         }
 
         /// <summary>
@@ -392,22 +397,22 @@ namespace CelesteMusicPlayer
             try
             {
                 using TagLib.File file = TagLib.File.Create(path);
-                foreach (TagLib.IPicture pic in file.Tag.Pictures ?? Array.Empty<TagLib.IPicture>())
-                {
-                    if (pic?.Type == TagLib.PictureType.FrontCover || pic?.Data?.Count > 0)
-                    {
-                        return pic.Data?.Data;
-                    }
-                }
-
-                return (file.Tag.Pictures?[0]?.Data?.Count > 0)
-                    ? file.Tag.Pictures[0].Data.Data
-                    : null;
+                return ReadCoverBytes(file.Tag);
             }
             catch
             {
                 return null;
             }
+        }
+
+        private static byte[]? ReadCoverBytes(TagLib.Tag tag)
+        {
+            foreach (TagLib.IPicture picture in tag.Pictures ?? Array.Empty<TagLib.IPicture>())
+            {
+                if (picture?.Type == TagLib.PictureType.FrontCover || picture?.Data?.Count > 0)
+                    return picture.Data?.Data;
+            }
+            return null;
         }
 
         /// <summary>替换（或写入）前置封面图片字节。保留文件里的其它图片（如后封）。返回是否成功。</summary>
@@ -554,26 +559,61 @@ namespace CelesteMusicPlayer
             try
             {
                 using TagLib.File file = TagLib.File.Create(path);
-                TagLib.Tag tag = file.Tag;
-                model.Title = tag.Title ?? string.Empty;
-                model.Performers = CleanArray(tag.Performers);
-                model.Album = tag.Album ?? string.Empty;
-                model.AlbumArtists = CleanArray(tag.AlbumArtists);
-                model.Year = tag.Year;
-                model.Track = tag.Track;
-                model.TrackCount = tag.TrackCount;
-                model.Disc = tag.Disc;
-                model.DiscCount = tag.DiscCount;
-                model.Genres = CleanArray(tag.Genres);
-                model.Composers = CleanArray(tag.Composers);
-                model.Comment = tag.Comment ?? string.Empty;
-                model.Lyrics = tag.Lyrics ?? string.Empty;          // 非同步歌词（USLT）
-                model.SyncedLyrics = ReadSyncedLyrics(file);        // 同步歌词（SYLT / LYRICS）
-                model.Bpm = ReadBpm(file);
+                ReadFields(file, model);
             }
             catch (Exception caught) { global::CelesteMusicPlayer.StartupLog.WriteException("TagEditorService.cs", caught); }
 
             return model;
+        }
+
+        internal static (TagEditModel Model, int Bits, int Rate, int Bitrate, byte[]? Cover)
+            ReadEditorSnapshot(string path, bool withCover)
+        {
+            // TTA uses its own tag reader because TagLib has no TTA container parser.
+            if (TtaTagAccess.IsTtaPath(path))
+                return (ReadTag(path), 0, 0, 0, withCover ? ReadCoverBytes(path) : null);
+
+            var model = new TagEditModel();
+            int bits = 0, rate = 0, bitrate = 0;
+            byte[]? cover = null;
+            if (File.Exists(path))
+            {
+                try
+                {
+                    using TagLib.File file = TagLib.File.Create(path);
+                    ReadFields(file, model);
+                    if (file.Properties is { } properties)
+                    {
+                        bits = properties.BitsPerSample;
+                        rate = properties.AudioSampleRate;
+                        bitrate = properties.AudioBitrate;
+                    }
+                    if (withCover) cover = ReadCoverBytes(file.Tag);
+                }
+                catch (Exception error) { StartupLog.WriteException("TagEditorService.ReadEditorSnapshot", error); }
+            }
+            ApplyFileNameFallback(path, model);
+            return (model, bits, rate, bitrate, cover);
+        }
+
+        private static void ReadFields(TagLib.File file, TagEditModel model)
+        {
+            TagLib.Tag tag = file.Tag;
+            model.Title = tag.Title ?? string.Empty;
+            model.Performers = CleanArray(tag.Performers);
+            model.Album = tag.Album ?? string.Empty;
+            model.AlbumArtists = CleanArray(tag.AlbumArtists);
+            model.Year = tag.Year;
+            model.Track = tag.Track;
+            model.TrackCount = tag.TrackCount;
+            model.Disc = tag.Disc;
+            model.DiscCount = tag.DiscCount;
+            model.Genres = CleanArray(tag.Genres);
+            model.Composers = CleanArray(tag.Composers);
+            model.Comment = tag.Comment ?? string.Empty;
+            model.Lyrics = tag.Lyrics ?? string.Empty;
+            model.SyncedLyrics = ReadSyncedLyrics(file);
+            model.Bpm = ReadBpm(file);
         }
 
         // =====================================================================

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -51,6 +52,7 @@ namespace CelesteMusicPlayer
         private bool _stereoSamplingWanted;
         private OverlappedPresenter? _windowedPresenter;
         private bool _closed, _ready, _dirty = true, _sending;
+        private long _navigationStarted;
         /// <summary>本次运行页面崩溃过几次（崩溃卡上要报"这是第几次"，也是自动重载的节流依据）。</summary>
         private int _pageCrashCount;
         /// <summary>崩过一次并已自动重载：等下一次 ready 补一张说明卡。</summary>
@@ -210,12 +212,14 @@ namespace CelesteMusicPlayer
 
         private async Task InitializeAsync()
         {
+            var timer = Stopwatch.StartNew();
             try
             {
                 NetworkLibraryStore.MigrateWebDav();
                 string folder = Path.Combine(AppContext.BaseDirectory, "WebShell");
                 if (!File.Exists(Path.Combine(folder, "index.html"))) throw new FileNotFoundException("网页资源缺失，请使用完整发布目录。", folder);
                 await _web.EnsureCoreWebView2Async();
+                AppLog.Info(LogCategory.App, $"[perf] webview-init elapsedMs={timer.ElapsedMilliseconds}");
                 if (_closed) return;
                 var core = _web.CoreWebView2;
                 try { WebViewEnvironment = core.Environment; } catch (Exception ex) { StartupLog.WriteException("WebShell.Environment", ex); }
@@ -250,6 +254,7 @@ namespace CelesteMusicPlayer
                 {
                     if (!args.IsSuccess) { _status.Text = "页面加载失败：" + args.WebErrorStatus; _status.Visible = true; _statusLayer.Visible = true; _reload.Visible = true; }
                 };
+                _navigationStarted = Stopwatch.GetTimestamp();
                 core.Navigate(Origin + "/index.html");
                 StartupLog.Write("[WebShell] initialized");
             }
@@ -329,6 +334,7 @@ namespace CelesteMusicPlayer
         {
             if (_sending || _closed || !_ready) return;
             _sending = true; _dirty = false;
+            var timer = Stopwatch.StartNew();
             int revision = ++_revision;
             try
             {
@@ -341,6 +347,7 @@ namespace CelesteMusicPlayer
                     if (!string.IsNullOrEmpty(item.FilePath)) _trackPaths.Add(item.FilePath);
                 }
                 var copies = _tracks.Select(pair => (Id: pair.Key, Item: pair.Value.Clone())).ToArray();
+                long snapshotMs = timer.ElapsedMilliseconds;
                 Post(new { kind = "celeste.library", version = 1, phase = "begin", revision, total = copies.Length });
                 var (allRows, albums) = await Task.Run(() =>
                 {
@@ -358,6 +365,7 @@ namespace CelesteMusicPlayer
                     return (rows, builtAlbums);
                 });
                 if (_closed || !_ready) return;
+                long rowsReadyMs = timer.ElapsedMilliseconds;
                 const int batchSize = 600;
                 for (int offset = 0; offset < allRows.Length; offset += batchSize)
                 {
@@ -368,6 +376,8 @@ namespace CelesteMusicPlayer
                 }
                 Post(new { kind = "celeste.library", version = 1, phase = "end", revision, total = copies.Length, albums });
                 StartupLog.Write("[WebShell] library sent tracks=" + copies.Length);
+                AppLog.Info(LogCategory.App,
+                    $"[perf] library-send revision={revision} tracks={copies.Length} snapshotMs={snapshotMs} rowsReadyMs={rowsReadyMs} sentMs={timer.ElapsedMilliseconds}");
             }
             catch (Exception ex) { Error("曲库加载失败：" + ex.Message); StartupLog.WriteException("WebShell.Library", ex); }
             finally { _sending = false; }
@@ -387,7 +397,14 @@ namespace CelesteMusicPlayer
                 if (requestId?.Length > 100) return;
                 switch (command)
                 {
-                    case "ready": _ready = true; _metadataSent.Clear(); _status.Visible = false; _statusLayer.Visible = false; _reload.Visible = false; _dirty = true; _timer.Start(); SendTheme(); SendVisibility(); _ = SendLibraryAsync(); FlushPendingPage();
+                    case "ready":
+                        if (_navigationStarted != 0)
+                        {
+                            AppLog.Info(LogCategory.App,
+                                $"[perf] webview-ready elapsedMs={Stopwatch.GetElapsedTime(_navigationStarted).TotalMilliseconds:F0}");
+                            _navigationStarted = 0;
+                        }
+                        _ready = true; _metadataSent.Clear(); _status.Visible = false; _statusLayer.Visible = false; _reload.Visible = false; _dirty = true; _timer.Start(); SendTheme(); SendVisibility(); _ = SendLibraryAsync(); FlushPendingPage();
                         // 刚才是崩了才重载的话，界面回来了再补一张卡片说明发生了什么。
                         // 注意：这不是「上次异常退出」的提示 —— 那条要等启动加载走完才推（NotifyStartupSettled）。
                         if (_pendingCrashNotice) { _pendingCrashNotice = false; _ = PushCrashNoticeAsync(); }
@@ -398,6 +415,13 @@ namespace CelesteMusicPlayer
                             _crashDemoFired = true;
                             _ = RunCrashDemoAsync();
                         }
+                        break;
+                    case "startupTiming":
+                        var phase = msg.TryGetProperty("phase", out var phaseValue) && phaseValue.ValueKind == JsonValueKind.String
+                            ? phaseValue.GetString() : null;
+                        double elapsedMs = Finite(msg, "elapsedMs");
+                        if (_ready && (phase is "shellFrame" or "libraryFrame") && elapsedMs > 0)
+                            AppLog.Info(LogCategory.App, $"[perf] browser-{phase} navigationMs={elapsedMs:F0}");
                         break;
                     case "trackInfo":
                         var metadataIds = msg.GetProperty("trackIds").EnumerateArray().Take(100).Select(value => value.GetString() ?? "").ToArray();

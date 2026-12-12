@@ -377,6 +377,13 @@
   $('panel-close').addEventListener('click',()=>setPanel(null));
   document.querySelectorAll('[data-window]').forEach(button=>button.addEventListener('click',()=>live?send('window',{ action:button.dataset.window }):notify('窗口操作将在 WebView2 桌面外壳中启用')));
   if (live) {
+    let firstLibraryFrameQueued = false;
+    const reportAfterFrame = (phase) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        send('startupTiming', { phase, elapsedMs: Math.round(performance.now()) });
+      }));
+    };
+    document.addEventListener('DOMContentLoaded', () => reportAfterFrame('shellFrame'), { once: true });
     $('native-view').hidden=true;
     $('library-note').textContent='本机音频引擎 · 原输出与 DSP 配置';
     $('mode-label').textContent='等待播放器连接'; $('track-title').textContent='等待播放状态'; state.title='等待播放状态'; state.artist='Celeste Music Player'; state.duration=0; $('track-quality').textContent='WebView2 · 等待宿主数据';
@@ -414,6 +421,10 @@
         else if(message.phase==='batch'&&Array.isArray(message.tracks))pendingTracks.push(...message.tracks.filter(track=>typeof track.id==='string'&&typeof track.title==='string'&&typeof track.artist==='string'&&typeof track.album==='string'&&Number.isFinite(track.duration)&&Array.isArray(track.chips)));
         else if(message.phase==='end'){libraryTracks=pendingTracks;libraryAlbums=Array.isArray(message.albums)?message.albums:[];pendingTracks=[];libraryLoading=false;refreshSources();visibleLimit=200;state.index=libraryTracks.findIndex(track=>track.id===state.trackId);selectedSong=null;document.dispatchEvent(new CustomEvent('celeste:library'));}
         if(currentPage==='songs')renderSongs();
+        if (message.phase === 'end' && libraryTracks.length && !firstLibraryFrameQueued) {
+          firstLibraryFrameQueued = true;
+          reportAfterFrame('libraryFrame');
+        }
         return;
       }
       if(message.kind!=='celeste.state'||!message.state||typeof message.state!=='object')return;

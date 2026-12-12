@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -213,11 +214,14 @@ internal sealed class WebTagService(IWebTagHost host)
         if (jobs.Count == 0)
             return new { tracks = Array.Empty<object>() };
 
+        var timer = Stopwatch.StartNew();
         var rows = await Task.Run(() => jobs
             .Select(job => job.Path == null
                 ? (object)new { id = job.Id, ok = false, error = "网络曲目暂不支持标签编辑。" }
                 : WebTagFileService.ReadOne(job.Id, job.Path, job.Cover))
             .ToArray()).ConfigureAwait(true);
+        AppLog.Info(LogCategory.Lib,
+            $"[perf] tag-read files={jobs.Count} cover={wantCover} elapsedMs={timer.ElapsedMilliseconds}");
 
         return new { tracks = rows };
     }
