@@ -1403,8 +1403,59 @@ namespace CelesteMusicPlayer
         /// 但**允许输出器协商容器**（如 24bit→PCM24-in-32，样本值逐位一致，DoP 标记不受影响）。
         /// 2026-09-24 实测：native2 原生内核拒绝 requireExact（"暂不支持 DSD/DoP 精确直出"），
         /// 而"允许协商容器 + 绕过 DSP"正是把缓存 WAV 导入媒体库播放那条已验证绿灯不卡的路。</summary>
-        public bool PlayWavAsync(string wavPath, OutputMode mode, string? deviceIdentifier = null, TimeSpan? seekTo = null, bool requireExact = false, bool sourceIsDsd = false, bool dopPayload = false, bool tempoShifted = false,
+        /// <summary>
+        /// 流式源重开工厂（P1）：当前会话是流式源时，Resume / seek 需要按新位置**重开管道**
+        /// （管道不能随机定位）。为 null = 当前是普通整轨 WAV 源，走原有路径。
+        /// 传入的 TimeSpan 是要从哪一秒开始；返回已就绪的新源（失败返回 null，由调用方回退）。
+        /// </summary>
+        private Func<TimeSpan, WaveFileReader?>? _streamSourceFactory;
+
+        /// <summary>
+        /// 流式源的"活跃路径"哨兵：流式源背后没有缓存 WAV 文件，但 Resume/日志/无缝切换
+        /// 都拿 _activeWavPath 当会话身份。用固定哨兵值，Resume 见到它就改走流式重建。
+        /// </summary>
+        private const string StreamingSourceSentinel = "celeste://streaming-source";
+
+        /// <summary>
+        /// 用已打开的流式源起播（P1）。与 <see cref="PlayWavAsync"/> 共用同一段建链逻辑，
+        /// 只是源不由 wavPath 打开。失败时由调用方回退整轨 WAV 路径。
+        /// </summary>
+        /// <param name="source">已就绪的流式源（<see cref="StreamingWaveReader"/>）。</param>
+        /// <param name="reopen">按位置重开管道的工厂（Resume / seek 用）。</param>
+        public bool PlayStreamSource(
+            WaveFileReader source,
+            Func<TimeSpan, WaveFileReader?> reopen,
+            OutputMode mode,
+            string? deviceIdentifier = null,
+            TimeSpan? seekTo = null,
             float? initialSharedGain = null)
+        {
+            ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(reopen);
+
+            // ⚠ 顺序：必须先起播、后挂工厂。PlayWavAsync 第一行就是 StopCore()（清场），
+            //   它会把 _streamSourceFactory 清成 null —— 先挂的话工厂会被自己的起播清掉，
+            //   Resume 就再也拿不到"重开管道"的能力。
+            bool ok = PlayWavAsync(
+                StreamingSourceSentinel,
+                mode,
+                deviceIdentifier,
+                seekTo,
+                requireExact: false,
+                sourceIsDsd: false,
+                dopPayload: false,
+                tempoShifted: false,
+                initialSharedGain: initialSharedGain,
+                preopenedSource: source);
+
+            // 起播失败时源已被 StopCore 释放，这里只负责别把工厂留在半死状态。
+            _streamSourceFactory = ok ? reopen : null;
+            return ok;
+        }
+
+        public bool PlayWavAsync(string wavPath, OutputMode mode, string? deviceIdentifier = null, TimeSpan? seekTo = null, bool requireExact = false, bool sourceIsDsd = false, bool dopPayload = false, bool tempoShifted = false,
+            float? initialSharedGain = null,
+            WaveFileReader? preopenedSource = null)
         {
             try
             {
@@ -1420,13 +1471,14 @@ namespace CelesteMusicPlayer
                 try { MemProbe.CollectAfterTrackChange(_isPlaying); }
                 catch (Exception caught) { StartupLog.WriteException("HiFiOutputBackend.CollectAfterTrackChange", caught); }
 
-                if (!File.Exists(wavPath))
+                // 流式源（P1）：源已由调用方打开，没有缓存 WAV 文件可查
+                if (preopenedSource == null && !File.Exists(wavPath))
                 {
                     LastError = "音频缓存文件不存在：\n" + wavPath;
                     return false;
                 }
 
-            _waveFile = OpenWaveSource(wavPath);
+                _waveFile = preopenedSource ?? OpenWaveSource(wavPath);
                 _activeWavPath = wavPath;
                 _activeRequireExact = requireExact;
                 _activeSourceIsDsd = sourceIsDsd;
@@ -2155,7 +2207,11 @@ namespace CelesteMusicPlayer
             // 完全释放输出（Stop + Dispose），记录激活参数以便恢复时重建
             OutputMode savedMode = _activeMode;
             string? savedDev = _activeDeviceId;
+            // ⚠ 流式工厂必须跨 StopCore 保存：Pause 走的就是 StopCore，
+            //   若被它清掉，Resume 就再也拿不到"重开管道"的能力（流式源没有缓存 WAV 可回退）。
+            Func<TimeSpan, WaveFileReader?>? savedStreamFactory = _streamSourceFactory;
             StopCore();
+            _streamSourceFactory = savedStreamFactory;
             _activeMode = savedMode;
             _activeDeviceId = savedDev;
             CurrentMode = savedMode;
@@ -2174,7 +2230,32 @@ namespace CelesteMusicPlayer
             // 用缓存的激活参数完全重建输出，并在启动缓冲前定位到暂停点
             TimeSpan resumeAt = _pausedPosition;
             bool ok;
-            if (_isDsd || IsDsdFile(_activeWavPath ?? ""))
+            if (_streamSourceFactory != null)
+            {
+                // 流式源（P1）：没有缓存 WAV 可重开，按暂停点重开一段管道。
+                // 拿不到新源就放弃本次恢复（保留暂停态），不静默掉回整轨路径。
+                Func<TimeSpan, WaveFileReader?>? factory = _streamSourceFactory;
+                WaveFileReader? reopened = factory(resumeAt);
+                if (reopened == null)
+                {
+                    StartupLog.Write("[流式] 恢复时重开管道失败，保持暂停状态");
+                    return;
+                }
+
+                ok = PlayWavAsync(
+                    StreamingSourceSentinel,
+                    _activeMode,
+                    _activeDeviceId,
+                    resumeAt,
+                    requireExact: _activeRequireExact,
+                    sourceIsDsd: _activeSourceIsDsd,
+                    dopPayload: _activeDopPayload,
+                    tempoShifted: _activeTempoShifted,
+                    preopenedSource: reopened);
+                // 同 PlayStreamSource：起播内的 StopCore 会清工厂，成功后回填，保证可反复暂停恢复。
+                _streamSourceFactory = ok ? factory : null;
+            }
+            else if (_isDsd || IsDsdFile(_activeWavPath ?? ""))
             {
                 // DSD/DoP 恢复：沿用原来的输出模式（独占/ASIO），不要在 Resume 时悄悄降级
                 ok = PlayDsdAsync(_activeWavPath ?? "", _activeDeviceId, resumeAt, _activeMode);
@@ -2648,6 +2729,7 @@ namespace CelesteMusicPlayer
             _waveFile = null;
             _seamless?.Dispose(); // 释放已预加载的 next reader，避免切歌后文件句柄延迟释放
             _seamless = null;
+            _streamSourceFactory = null; // 会话结束：流式工厂作废，下一首不得误走流式分支
             _isPlaying = false;
         }
 
