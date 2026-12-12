@@ -192,7 +192,7 @@
 
 <div class="app">
   <aside class="k-rail">
-    <button class="logo" data-go="home" title="Celeste · 主页"><svg class="i"><use href="#ki-disc"/></svg></button>
+    <button class="logo" data-go="home" title="Celeste · 主页"><svg class="i"><use href="#ki-disc"/></svg><span class="home-brand">${I('wave')}Celeste</span></button>
     <nav class="rail-nav" aria-label="音乐分类导航">
       <button class="rbtn" data-knav="home" data-go="home" data-tip="主页"><svg class="i"><use href="#ki-home"/></svg></button>
       <button class="rbtn" data-knav="songs" data-go="songs" data-tip="歌曲"><svg class="i"><use href="#ki-music"/></svg></button>
@@ -208,7 +208,11 @@
       <button class="rbtn" data-knav="playlists" data-go="playlists" data-tip="播放列表"><svg class="i"><use href="#ki-playlist"/></svg></button>
       <button class="rbtn" data-knav="queue" data-go="queue" data-tip="播放队列"><svg class="i"><use href="#ki-queue"/></svg></button>
     </nav>
-    <span style="height:2px"></span>
+    <span class="rail-spacer" style="height:2px"></span>
+    <div class="home-tools">
+      <button data-home-action="room" title="唱片室">${I('disc')}唱片室</button>
+      <button data-home-action="add" title="添加音乐">${I('plus')}添加音乐</button>
+    </div>
   </aside>
 
   <div class="k-workspace">
@@ -312,6 +316,12 @@
 <div class="k-toast" id="kobo-toast"></div>
 `;
   document.body.appendChild(koboRoot);
+  koboRoot.querySelectorAll('[data-knav]').forEach(btn => {
+    btn.setAttribute('aria-label', btn.dataset.tip);
+    const count = document.createElement('small');
+    count.className = 'home-count';
+    btn.append(count);
+  });
 
   // ---- Classic Return Pill (injected into the REAL .shell .header-actions) ----
   function ensureClassicReturnButton() {
@@ -928,6 +938,12 @@
     const parsed = parseRoute(state.route);
     const { base, parts } = parsed;
 
+    const home = base === 'home' || base === 'overview';
+    if (home !== koboRoot.classList.contains('is-home')) {
+      clearTimeout(searchTimer);
+      $('kobo-search').value = state.query = '';
+      koboRoot.classList.toggle('is-home', home);
+    }
     // Reset hosted page when moving to a KŌBŌ native route
     if (HOSTED_PAGES[base]) {
       updateNavHighlight(base);
@@ -999,14 +1015,26 @@
   // Search box
   let searchTimer = 0;
   $('kobo-search')?.addEventListener('input', e => {
-    state.query = e.target.value;
     clearTimeout(searchTimer);
+    if (koboRoot.classList.contains('is-home')) {
+      searchTimer = setTimeout(() => window.CelesteKoboHome.search(e.target.value), 120);
+      return;
+    }
+    state.query = e.target.value;
     searchTimer = setTimeout(() => {
       const { base } = parseRoute(state.route);
       if (!HOSTED_PAGES[base] && base !== 'home') renderCurrentRoute(false);
     }, 120);
   });
   $('kobo-search')?.addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    if (koboRoot.classList.contains('is-home') && ['Enter', 'Escape'].includes(e.key)) {
+      clearTimeout(searchTimer);
+      if (e.key === 'Escape') e.target.value = '';
+      window.CelesteKoboHome.search(e.target.value);
+      e.target.blur();
+      return;
+    }
     if (e.key === 'Enter') {
       state.query = e.target.value;
       const { base } = parseRoute(state.route);
