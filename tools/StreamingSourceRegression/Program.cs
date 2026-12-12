@@ -51,7 +51,7 @@ async Task<object> OpenAsync(string path, TimeSpan start, CancellationToken ct)
         format,
         bytesPerSecond * 4, // 探测时长 4 秒
         start,
-        40, 12, 5,
+        40, 12, 5, 3000,
         ct,
     ])!;
     await task.ConfigureAwait(false);

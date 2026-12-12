@@ -52,6 +52,10 @@ namespace CelesteMusicPlayer
         private bool _eof;
         private Exception? _error;
         private long _underruns;
+        private long _startTimeouts;
+        /// <summary>管道代数：每重开一次 +1。用来识别"已作废的旧管道"，
+        /// 防止它的迟到失败/数据污染当前会话（借鉴 ECHO 的 generation 闸）。</summary>
+        private long _generation;
         private bool _disposed;
 
         private StreamingWaveReader(
@@ -77,6 +81,9 @@ namespace CelesteMusicPlayer
 
         /// <summary>欠载次数（数据没跟上、补了静音）。诊断用，&gt;0 说明缓冲不够或解码跟不上。</summary>
         public long Underruns => Interlocked.Read(ref _underruns);
+
+        /// <summary>起播预缓冲超时次数（攒不够也放行的次数）。诊断用，&gt;0 说明开头有欠载风险。</summary>
+        public long StartTimeouts => Interlocked.Read(ref _startTimeouts);
 
         /// <summary>管道是否已读到源尽。</summary>
         public bool EndOfStream
@@ -109,6 +116,7 @@ namespace CelesteMusicPlayer
             int blockDurationMs = 40,
             int queuedBlocks = 12,
             int startBlocks = 5,
+            int startTimeoutMs = 3000,
             CancellationToken cancellationToken = default)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(ffmpeg);
@@ -127,7 +135,7 @@ namespace CelesteMusicPlayer
             var reader = new StreamingWaveReader(ffmpeg, argsFactory, format, probedLength, blockDurationMs);
             try
             {
-                await reader.StartPipeAsync(start, queuedBlocks, startBlocks, cancellationToken).ConfigureAwait(false);
+                await reader.StartPipeAsync(start, queuedBlocks, startBlocks, startTimeoutMs, cancellationToken).ConfigureAwait(false);
                 return reader;
             }
             catch
@@ -300,7 +308,7 @@ namespace CelesteMusicPlayer
 
         // ---------- 管道生命周期 ----------
 
-        private async Task StartPipeAsync(TimeSpan start, int queuedBlocks, int startBlocks, CancellationToken cancellationToken)
+        private async Task StartPipeAsync(TimeSpan start, int queuedBlocks, int startBlocks, int startTimeoutMs, CancellationToken cancellationToken)
         {
             TaskCompletionSource? ready = null;
             lock (_sync)
@@ -318,8 +326,22 @@ namespace CelesteMusicPlayer
                 return;
             }
 
+            // 预缓冲 + 超时放行（借鉴 ECHO PcmRingAudioSource::shouldHoldForStartupPrebuffer）：
+            // 攒够 startBlocks 就立刻起播；攒不够也**不卡死**——超时后照样放行，
+            // 缺口由 Read 的欠载补静音兜底并计数。
+            // 旧写法是硬超时抛异常：慢盘/高规格源会直接起播失败，而 ECHO 的做法是
+            // "宁可开头略有欠载，也绝不让起播卡住"。真失败（FFmpeg 退出码非 0 /
+            // 区间内无音频）仍由 ready 的异常上抛，不会被这里吞掉。
             using CancellationTokenRegistration registration = cancellationToken.Register(() => ready.TrySetCanceled(cancellationToken));
-            await ready.Task.WaitAsync(TimeSpan.FromSeconds(8), cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await ready.Task.WaitAsync(TimeSpan.FromMilliseconds(startTimeoutMs), cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                Interlocked.Increment(ref _startTimeouts);
+                StartupLog.Write("[流式] 起播预缓冲超时（" + startTimeoutMs + "ms），先放行，缺口走欠载补静音");
+            }
         }
 
         /// <summary>启动一段新管道。调用方须持 _sync。返回"首批就绪"信号（startBlocks≤0 时不置位）。</summary>
@@ -360,16 +382,32 @@ namespace CelesteMusicPlayer
             _shutdown = shutdown;
             _current = null;
             _offset = 0;
+            _generation++; // 新管道 = 新一代：此前所有 pump 的迟到结果一律作废
             _pump = PumpAsync(process, channel.Writer, shutdown.Token, ready, startBlocks);
 
-            // 生产端失败不能只在没人看的地方炸：挂上续延，把原因落到 _error
+            // 生产端失败不能只在没人看的地方炸：挂上续延，把原因落到 _error。
+            // ⚠ generation 闸（借鉴 ECHO CachePcmProducer 的 operationId+generation 双闸）：
+            //   seek/切歌会重开管道，旧管道的 pump 此时才失败的话，绝不能把错误算到新会话头上
+            //   （否则用户拖一下进度，就看到上一段管道早已无关的报错 / 误判起播失败）。
+            long pumpGeneration = _generation;
             _ = _pump.ContinueWith(t =>
             {
-                if (t.IsFaulted)
+                if (!t.IsFaulted)
                 {
-                    lock (_sync) { _error ??= t.Exception?.GetBaseException(); }
-                    StartupLog.Write("[流式] 生产端异常：" + (t.Exception?.GetBaseException().Message ?? "未知"));
+                    return;
                 }
+
+                lock (_sync)
+                {
+                    if (pumpGeneration != _generation)
+                    {
+                        return; // 旧管道：已经与当前会话无关，丢弃
+                    }
+
+                    _error ??= t.Exception?.GetBaseException();
+                }
+
+                StartupLog.Write("[流式] 生产端异常：" + (t.Exception?.GetBaseException().Message ?? "未知"));
             }, TaskScheduler.Default);
 
             return ready;
@@ -385,6 +423,7 @@ namespace CelesteMusicPlayer
             _process = null;
             _blocks = null;
             _pump = null;
+            _generation++; // 作废当前管道：它此后的任何迟到结果都不再属于本会话
 
             try { shutdown?.Cancel(); } catch (Exception caught) { StartupLog.WriteException("StreamingWaveReader.cs", caught); }
             try
