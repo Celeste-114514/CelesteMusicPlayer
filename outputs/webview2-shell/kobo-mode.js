@@ -111,8 +111,8 @@
   let stateSyncHooks = [];
   let currentTrackMap = new Map();
   let currentAlbumMap = new Map();
-  let currentArtistList = [];
-  let currentAlbumArtistList = [];
+  let currentArtistList = null;
+  let currentAlbumArtistList = null;
   let browseStatsMap = new Map(); // trackId -> { favorite, rating, playCount, lastPlayed }
   let browsePlaylists = [];
   let browseLoaded = false;
@@ -470,9 +470,7 @@
   }
 
   // ---- Library Indexing (Real C# Library Only in Live Mode) ----
-  function rebuildLibraryIndex() {
-    const tracks = api.getLibrary();
-    const rawAlbums = api.getAlbums();
+  function rebuildLibraryIndex({ tracks = api.getLibrary(), albums: rawAlbums = api.getAlbums() } = {}) {
     currentTrackMap = new Map();
     tracks.forEach(t => {
       if (t && t.id) currentTrackMap.set(String(t.id), t);
@@ -501,17 +499,19 @@
       trackIds.forEach(tid => albumFromTrack.set(tid, id));
     });
 
-    // Attach albumId convenience ref onto indexed tracks without mutating source
-    tracks.forEach(t => {
-      if (t && t.id && !t._koboAlbumId) {
-        t._koboAlbumId = albumFromTrack.get(String(t.id)) || '';
-      }
+    // The track records already carry this reference for song-to-album navigation.
+    currentTrackMap.forEach((track, id) => {
+      track._koboAlbumId = albumFromTrack.get(id) || '';
     });
 
-    // Build Artist & Album Artist indexes
-    const artistMap = new Map();
-    const albumArtistMap = new Map();
-    const addArtist = (map, name, track, albumId) => {
+    currentArtistList = null;
+    currentAlbumArtistList = null;
+  }
+
+  function buildArtistIndex(isAlbumArtist) {
+    const map = new Map();
+    for (const track of currentTrackMap.values()) {
+      const name = isAlbumArtist ? track.albumArtist || track.artist : track.artist;
       const key = (name || '未知艺术家').trim() || '未知艺术家';
       let item = map.get(key);
       if (!item) {
@@ -522,26 +522,14 @@
       item.duration += Number(track.duration) || 0;
       const y = Number(track.year) || 0;
       if (y > item.latestYear) item.latestYear = y;
-      if (albumId) item.albumIds.add(albumId);
+      if (track._koboAlbumId) item.albumIds.add(track._koboAlbumId);
       if (!item.coverUrl && track.coverUrl) item.coverUrl = track.coverUrl;
-    };
-
-    tracks.forEach(t => {
-      const aid = albumFromTrack.get(String(t.id)) || '';
-      addArtist(artistMap, t.artist, t, aid);
-      addArtist(albumArtistMap, t.albumArtist || t.artist, t, aid);
-    });
-
-    const finalizeArtists = (map, isAlbumArtist) => [...map.values()].map(a => ({
+    }
+    return [...map.values()].map(a => ({
       ...a,
-      isAlbumArtist: !!isAlbumArtist,
-      albums: [...a.albumIds].map(id => currentAlbumMap.get(id)).filter(Boolean),
-      avatarUrl: api.isLive()
-        ? api.artistAvatar.url(a.name, isAlbumArtist)
-        : ''
+      isAlbumArtist,
+      albums: [...a.albumIds].map(id => currentAlbumMap.get(id)).filter(Boolean)
     }));
-    currentArtistList = finalizeArtists(artistMap, false);
-    currentAlbumArtistList = finalizeArtists(albumArtistMap, true);
   }
 
   function applyBrowseSnapshot(snapshot) {
@@ -585,16 +573,21 @@
     if (added && !metaFlushTimer) metaFlushTimer = setTimeout(flushPendingMeta, 80);
   }, { root: $('kobo-scroll'), rootMargin: '80px' });
 
-  function observeTrackMetadata(containerEl) {
-    metaObserver.disconnect();
-    pendingMetaIds.clear();
-    clearTimeout(metaFlushTimer);
-    metaFlushTimer = 0;
+  function observeTrackMetadata(containerEl, fromChild = null) {
+    if (fromChild == null) {
+      metaObserver.disconnect();
+      pendingMetaIds.clear();
+      clearTimeout(metaFlushTimer);
+      metaFlushTimer = 0;
+    }
     if (!api.isLive() || !containerEl) return;
-    containerEl.querySelectorAll('[data-track-id]').forEach(row => {
+    const rows = fromChild == null
+      ? containerEl.querySelectorAll('[data-track-id]:has(.q)')
+      : Array.prototype.slice.call(containerEl.children, fromChild);
+    for (const row of rows) {
       const id = row.dataset.trackId;
       if (id && !api.getMetadata(id)) metaObserver.observe(row);
-    });
+    }
   }
 
   function getTrackChips(track) {
@@ -768,7 +761,6 @@
           coverBox.append(img);
         }
       }
-      if (st.trackId && api.isLive()) api.requestWaveform(st.trackId);
     }
 
     if (playing !== lastTpPlaying) {
@@ -804,12 +796,15 @@
 
     if (!state.seeking) {
       const posEl = $('kobo-tp-pos');
-      if (posEl) posEl.textContent = mmss(pos);
+      const label = mmss(pos);
+      if (posEl && posEl.textContent !== label) posEl.textContent = label;
       const barEl = $('kobo-tp-bar');
-      if (barEl) barEl.style.setProperty('--p', (ratio * 100).toFixed(2) + '%');
+      const progress = (ratio * 100).toFixed(2) + '%';
+      if (barEl && barEl.style.getPropertyValue('--p') !== progress) barEl.style.setProperty('--p', progress);
     }
     const durEl = $('kobo-tp-dur');
-    if (durEl) durEl.textContent = mmss(dur);
+    const duration = mmss(dur);
+    if (durEl && durEl.textContent !== duration) durEl.textContent = duration;
 
     const miniBtn = $('kobo-btn-mini');
     if (miniBtn) {
@@ -847,7 +842,8 @@
     }
     if (!state.volDragging) {
       const volBar = $('kobo-vol-bar');
-      if (volBar) volBar.style.setProperty('--p', vol + '%');
+      const volume = vol + '%';
+      if (volBar && volBar.style.getPropertyValue('--p') !== volume) volBar.style.setProperty('--p', volume);
     }
 
     // Only scan visible track rows when active track or playing state changed
@@ -1278,8 +1274,8 @@
   api.on('window', () => syncWindowButtons());
   api.on('theme', () => syncThemeButton());
 
-  api.on('library', () => {
-    rebuildLibraryIndex();
+  api.on('library', index => {
+    rebuildLibraryIndex(index);
     syncSourceSelect();
     if (uiMode === 'kobo' && !state.hostedPage) renderCurrentRoute(false);
   });
@@ -1289,7 +1285,7 @@
     const targetName = String(detail.name || '').trim().toLowerCase();
     if (!targetName) return;
     const refreshList = (list, isAA) => {
-      list.forEach(ar => {
+      list?.forEach(ar => {
         if (String(ar.name || '').trim().toLowerCase() === targetName) {
           ar.avatarUrl = api.artistAvatar.url(ar.name, isAA);
         }
@@ -1302,7 +1298,7 @@
       if (String(well.dataset.artistAvatar || '').trim().toLowerCase() !== targetName) return;
       const isAA = well.dataset.artistAa === '1';
       const pool = isAA ? currentAlbumArtistList : currentArtistList;
-      const ar = pool.find(item => String(item.name || '').trim().toLowerCase() === targetName);
+      const ar = pool?.find(item => String(item.name || '').trim().toLowerCase() === targetName);
       if (!ar) return;
       const av = well.querySelector('.av');
       if (!av) return;
@@ -1363,8 +1359,8 @@
     api, state, toast, paletteFor,
     getTrackMap: () => currentTrackMap,
     getAlbumMap: () => currentAlbumMap,
-    getArtists: () => currentArtistList,
-    getAlbumArtists: () => currentAlbumArtistList,
+    getArtists: () => currentArtistList ??= buildArtistIndex(false),
+    getAlbumArtists: () => currentAlbumArtistList ??= buildArtistIndex(true),
     getBrowseStats: () => browseStatsMap,
     getBrowsePlaylists: () => browsePlaylists,
     isBrowseLoaded: () => browseLoaded,

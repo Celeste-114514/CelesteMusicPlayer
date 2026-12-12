@@ -25,8 +25,7 @@
   // ---- Shared UI Snippets ----
   const EQ_HTML = '<span class="eq"><i></i><i></i><i></i></span>';
 
-  function numCell(trackId, num) {
-    const st = api.getState();
+  function numCell(trackId, num, st = api.getState()) {
     return st.trackId && st.trackId === trackId && st.playing
       ? EQ_HTML
       : `<span class="num">${num}</span>`;
@@ -173,11 +172,13 @@
   // =========================================================================
   // 2. SONGS PAGE (Pagination + Lazy trackInfo + Format Filter + Multi-Select)
   // =========================================================================
-  function renderSongs(view) {
-    setCrumbs([{ label: '主页', route: 'home' }, { label: '歌曲' }]);
-    const all = api.getLibrary();
-    let list = all.filter(t => matchQuery([t.title, t.artist, t.album, t.genre]) && trackFormatMatch(t, state.songFmt));
-
+  let songSortCache;
+  function getSortedSongs(all) {
+    const index = getTrackMap();
+    const { songSort, songAsc } = state;
+    if (songSortCache?.index === index && songSortCache.key === songSort && songSortCache.ascending === songAsc) {
+      return songSortCache.tracks;
+    }
     const cmp = {
       title: (a, b) => coll.compare(a.title || '', b.title || ''),
       artist: (a, b) => coll.compare(a.artist || '', b.artist || ''),
@@ -187,13 +188,37 @@
       genre: (a, b) => coll.compare(a.genre || '', b.genre || ''),
       track: (a, b) => (Number(a.track) || 0) - (Number(b.track) || 0),
       sortPath: (a, b) => coll.compare(a.sortPath || a.id || '', b.sortPath || b.id || '')
-    }[state.songSort] || ((a, b) => coll.compare(a.title || '', b.title || ''));
-    list.sort((a, b) => (cmp(a, b) || coll.compare(a.title || '', b.title || '')) * (state.songAsc ? 1 : -1));
+    }[songSort] || ((a, b) => coll.compare(a.title || '', b.title || ''));
+    const tracks = all.slice().sort((a, b) => (cmp(a, b) || coll.compare(a.title || '', b.title || '')) * (songAsc ? 1 : -1));
+    songSortCache = { index, key: songSort, ascending: songAsc, tracks };
+    return tracks;
+  }
 
+  function renderSongs(view) {
+    setCrumbs([{ label: '主页', route: 'home' }, { label: '歌曲' }]);
+    const all = api.getLibrary();
+    const sorted = getSortedSongs(all);
+    const query = String(state.query || '').trim().toLowerCase();
+    const list = query || state.songFmt !== 'all'
+      ? sorted.filter(t => (!query || matchQuery([t.title, t.artist, t.album, t.genre], query)) && trackFormatMatch(t, state.songFmt))
+      : sorted;
     const totalDur = list.reduce((s, t) => s + (Number(t.duration) || 0), 0);
     const visible = list.slice(0, state.songLimit);
-    const st = api.getState();
     const fmts = [['all', 'ALL'], ['hires', 'HI-RES 24BIT'], ['dsd', 'DSD'], ['flac', 'FLAC'], ['alac', 'ALAC']];
+    function songRows(tracks, offset = 0) {
+      const st = api.getState();
+      return tracks.map((t, i) => `
+        <div class="trow ${t.id === st.trackId ? 'playing' : ''}" data-track-id="${esc(t.id)}" tabindex="0">
+          <span class="n" data-play="${esc(t.id)}">${numCell(t.id, offset + i + 1, st)}</span>
+          ${getCoverHtml(t.coverUrl, t.album || t.title)}
+          <div class="tt ell" title="${esc(t.title)}">${esc(t.title)}</div>
+          <div class="ts link ell" data-go="artist/${encodeURIComponent(t.artist || '未知艺术家')}">${esc(t.artist || '未知艺术家')}</div>
+          <div class="ts link ell" ${t._koboAlbumId ? `data-go="album/${encodeURIComponent(t._koboAlbumId)}"` : ''}>${esc(t.album || '未知专辑')}</div>
+          <div class="q">${getQualityChipsHtml(t)}</div>
+          <button type="button" class="fav-btn ${isTrackFav(t) ? 'on' : ''}" data-fav="${esc(t.id)}" title="喜欢">${I('heart')}</button>
+          <div class="dur r">${mmss(t.duration)}</div>
+        </div>`).join('');
+    }
 
     view.innerHTML = `<section class="k-page">
       <div class="ph">
@@ -213,26 +238,26 @@
       </div>
       <div class="filter-strip">${fmts.map(([k, l]) => `<button type="button" class="fchip ${state.songFmt === k ? 'on' : ''}" data-fmt="${k}">${l}</button>`).join('')}</div>
       ${visible.length ? `
-        <div class="table-card" data-scope-kind="tracks">
+        <div class="table-card" id="kobo-songs-table" data-scope-kind="tracks">
           <div class="thead"><span style="text-align:center">#</span><span></span><span>歌曲 / 标题</span><span>艺术家</span><span>专辑</span><span>采样规格</span><span></span><span class="r">时长</span></div>
-          ${visible.map((t, i) => `
-            <div class="trow ${t.id === st.trackId ? 'playing' : ''}" data-track-id="${esc(t.id)}" tabindex="0">
-              <span class="n" data-play="${esc(t.id)}">${numCell(t.id, i + 1)}</span>
-              ${getCoverHtml(t.coverUrl, t.album || t.title)}
-              <div class="tt ell" title="${esc(t.title)}">${esc(t.title)}</div>
-              <div class="ts link ell" data-go="artist/${encodeURIComponent(t.artist || '未知艺术家')}">${esc(t.artist || '未知艺术家')}</div>
-              <div class="ts link ell" ${t._koboAlbumId ? `data-go="album/${encodeURIComponent(t._koboAlbumId)}"` : ''}>${esc(t.album || '未知专辑')}</div>
-              <div class="q">${getQualityChipsHtml(t)}</div>
-              <button type="button" class="fav-btn ${isTrackFav(t) ? 'on' : ''}" data-fav="${esc(t.id)}" title="喜欢">${I('heart')}</button>
-              <div class="dur r">${mmss(t.duration)}</div>
-            </div>`).join('')}
+          ${songRows(visible)}
         </div>
         ${list.length > state.songLimit ? `<div class="k-load-more-wrap"><button type="button" class="btn" id="kobo-songs-more">加载更多（已显示 ${visible.length} / ${list.length}）</button></div>` : ''}
       ` : `<div class="k-empty">${all.length ? '没有找到匹配的歌曲，试试切换筛选条件或清除搜索。' : '曲库中还没有歌曲，前往「文件夹」或「设置 → 网络」添加音乐。'}</div>`}
     </section>`;
 
     $('kobo-songs-play-all')?.addEventListener('click', () => api.playback.playAll(list.map(t => t.id)));
-    $('kobo-songs-more')?.addEventListener('click', () => { state.songLimit += 120; renderSongs(view); observeTrackMetadata(view); });
+    $('kobo-songs-more')?.addEventListener('click', event => {
+      const table = $('kobo-songs-table');
+      const previous = state.songLimit;
+      const firstNewChild = table.childElementCount;
+      state.songLimit += 120;
+      table.insertAdjacentHTML('beforeend', songRows(list.slice(previous, state.songLimit), previous));
+      observeTrackMetadata(table, firstNewChild);
+      const button = event.currentTarget;
+      if (state.songLimit >= list.length) button.parentElement.remove();
+      else button.textContent = `加载更多（已显示 ${state.songLimit} / ${list.length}）`;
+    });
     view.querySelectorAll('[data-fmt]').forEach(b => b.addEventListener('click', () => {
       state.songFmt = b.dataset.fmt;
       state.songLimit = 80;
@@ -295,7 +320,14 @@
     </section>`;
 
     $('kobo-albums-multi')?.addEventListener('click', () => window.CelesteTrackMenu?.enterMultiSelect?.($('kobo-albums-grid')));
-    $('kobo-albums-more')?.addEventListener('click', () => { state.albumLimit += 80; renderAlbums(view); });
+    $('kobo-albums-more')?.addEventListener('click', event => {
+      const previous = state.albumLimit;
+      state.albumLimit += 80;
+      $('kobo-albums-grid').insertAdjacentHTML('beforeend', list.slice(previous, state.albumLimit).map(albumCardHtml).join(''));
+      const button = event.currentTarget;
+      if (state.albumLimit >= list.length) button.parentElement.remove();
+      else button.textContent = `加载更多（已显示 ${state.albumLimit} / ${list.length}）`;
+    });
   }
 
   function renderOverviewStats(targetEl, data, fallbackItems) {

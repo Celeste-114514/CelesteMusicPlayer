@@ -67,6 +67,7 @@
   }
   let selectedSong = null, songQuery = '', sortAscending = true;
   let libraryTracks = [], libraryAlbums = [], pendingTracks = [], libraryRevision = -1, libraryLoading = live, libraryTotal = 0, visibleLimit = 200, rowStamp = '';
+  let libraryTrackIndexes = new Map();
   const metadataCache = new Map(), metadataRequested = new Set();
   const metadataObserver = live ? new IntersectionObserver(entries => {
     const ids=[];
@@ -98,7 +99,10 @@
   const notify = text => { $('toast').textContent = text; $('toast').classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 2600); };
   const icon = name => { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); const use = document.createElementNS(svg.namespaceURI, 'use'); use.setAttribute('href', '#i-' + name); svg.append(use); return svg; };
   const format = seconds => { seconds = Math.max(0, Math.floor(seconds)); return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'); };
-  const fill = input => input.style.setProperty('--fill', `${Number(input.value) / Math.max(1, Number(input.max)) * 100}%`);
+  function fill(input) {
+    const value = `${Number(input.value) / Math.max(1, Number(input.max)) * 100}%`;
+    if (input.style.getPropertyValue('--fill') !== value) input.style.setProperty('--fill', value);
+  }
   let pathActions=[];
   let pendingDirection='forward';   // 返回键走反方向转场
   function setPath(items){
@@ -217,8 +221,24 @@
   document.addEventListener('click', event => { const target = event.target.closest('[data-page]'); if (target) { navigate(target.dataset.page); setOrbit(false); } else if (!event.target.closest('#corner-orbit')) setOrbit(false); });
   $('back').addEventListener('click', () => {pendingDirection='back';const parent=pathActions.at(-2);if(parent?.action)parent.action();else navigate('overview');});
   document.addEventListener('keydown', event => { if (event.key === '/' && !['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) { event.preventDefault(); $('search').focus(); } });
-  $('search').addEventListener('input', event => { songQuery = event.target.value.trim(); if (currentPage === 'songs') renderSongs(); });
-  $('search').addEventListener('keydown', event => { if (event.key === 'Enter') { songQuery = event.target.value.trim(); navigate(['albums','artists','albumArtists','folders','favorites','ratings','recent','mostPlayed','playlists','queue'].includes(currentPage)?currentPage:'songs'); setOrbit(false); } });
+  let songSearchTimer = 0;
+  $('search').addEventListener('input', event => {
+    clearTimeout(songSearchTimer);
+    if (event.isComposing) return;
+    songQuery = event.target.value.trim();
+    if (currentPage === 'songs') {
+      songSearchTimer = setTimeout(() => {
+        if (currentPage === 'songs' && document.documentElement.dataset.ui !== 'kobo') renderSongs(false);
+      }, 120);
+    }
+  });
+  $('search').addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    clearTimeout(songSearchTimer);
+    songQuery = event.target.value.trim();
+    navigate(['albums','artists','albumArtists','folders','favorites','ratings','recent','mostPlayed','playlists','queue'].includes(currentPage)?currentPage:'songs');
+    setOrbit(false);
+  });
   let sourceFilter = 'all';
   const inSource = track => sourceFilter === 'all' || (sourceFilter === 'local' ? !track.remote : sourceFilter === 'network' ? track.remote : track.sourceId === sourceFilter);
   function refreshSources() {
@@ -232,7 +252,7 @@
   }
   $('library-source')?.addEventListener('change', event => {
     sourceFilter = event.target.value; visibleLimit = 200; rowStamp = '';
-    renderSongs();
+    if (currentPage === 'songs' && document.documentElement.dataset.ui !== 'kobo') renderSongs();
     document.dispatchEvent(new CustomEvent('celeste:library'));
     document.dispatchEvent(new CustomEvent('celeste:navigate', { detail: currentPage }));
   });
@@ -257,10 +277,10 @@
       if (playing) number.replaceChildren(icon('wave')); else number.textContent = button.dataset.number;
     });
   }
-  function renderSongs() {
+  function renderSongs(animate = true) {
     const tracks = visibleSongs();
     // 排序 / 换来源会让行的位置整体移动：先记位置，重建后再让新行从旧位置滑过去
-    const rowPositions = window.CelesteMotion?.captureRows($('songs-list'), { selector: '.song-row' });
+    const rowPositions = animate ? window.CelesteMotion?.captureRows($('songs-list'), { selector: '.song-row' }) : null;
     $('songs-list').replaceChildren();
     metadataObserver?.disconnect();
     rowStamp = '';
@@ -273,6 +293,7 @@
     $('songs-empty').querySelector('p').textContent = libraryLoading ? '曲库较大时请稍候。' : !source.length ? '可在文件夹页添加本地音乐，或在设置的网络页添加来源。' : '试试其他歌名、艺术家或专辑。';
     $('songs-clear').hidden = !songQuery;
     $('songs-more').hidden = tracks.length <= visibleLimit;
+    const rows = document.createDocumentFragment();
     tracks.slice(0,visibleLimit).forEach(({track,index}, order) => {
       const item = document.createElement('li'), button = document.createElement('button');
       button.className = 'song-row'; button.dataset.index = index; button.dataset.number = order + 1;
@@ -296,22 +317,35 @@
       const playFromList = () => { previewQueue=visibleSongs().map(item=>item.index); chooseTrack(index); };
       button.addEventListener('click', event => { selectedSong=index; updateSongRows(); if (event.detail === 0) playFromList(); });
       button.addEventListener('dblclick', playFromList);
-      item.append(button); $('songs-list').append(item);
+      item.append(button); rows.append(item);
       metadataObserver?.observe(button);
     });
+    $('songs-list').append(rows);
     updateSongRows();
     // 有行真的换了位置就滑过去；整批换内容（切来源、搜索）才退回一次轻淡变
-    const moved = window.CelesteMotion?.replayRows($('songs-list'), rowPositions, { selector: '.song-row' }) || 0;
-    if (!moved) window.CelesteMotion?.fadeIn($('songs-list'), 'list');
+    if (animate) {
+      const moved = window.CelesteMotion?.replayRows($('songs-list'), rowPositions, { selector: '.song-row' }) || 0;
+      if (!moved) window.CelesteMotion?.fadeIn($('songs-list'), 'list');
+    }
   }
   $('songs-more').addEventListener('click',()=>{visibleLimit+=200;renderSongs();});
   $('songs-sort').addEventListener('change', renderSongs);
   $('songs-direction').addEventListener('click', () => { sortAscending=!sortAscending; $('songs-direction').textContent=sortAscending?'升序 ↑':'降序 ↓'; $('songs-direction').setAttribute('aria-label',sortAscending?'切换为降序':'切换为升序'); renderSongs(); });
   $('songs-clear').addEventListener('click', () => { songQuery=''; $('search').value=''; renderSongs(); $('search').focus(); });
   $('songs-play-all').addEventListener('click', () => { const tracks=visibleSongs(); if(tracks.length) { if(live)send('playAll',{trackIds:tracks.map(item=>item.track.id)});else{previewQueue=tracks.map(item=>item.index);chooseTrack(previewQueue[0]);} } });
+  const orderIcons={Sequential:'#i-order-sequential',ListLoop:'#i-order-listloop',TrackLoop:'#i-order-trackloop',TrackOnce:'#i-order-once',Random:'#i-order-random'};
+  let renderedOrder;
+  function updateText(id, value) {
+    const node = $(id);
+    if (node.textContent !== value) node.textContent = value;
+  }
+  function updateAttribute(node, name, value) {
+    if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+  }
   function render() {
     if (document.documentElement.dataset.ui === 'kobo') return;
-    $('track-title').textContent = state.title; $('track-artist').textContent = state.artist;
+    updateText('track-title', state.title);
+    updateText('track-artist', state.artist);
     if (!live) {
       const cover = document.querySelector('.mini-cover');
       cover.className = 'mini-cover art-' + state.art;
@@ -319,29 +353,42 @@
     } else {
       updateCover(state.coverUrl || '');
     }
-    $('play').setAttribute('aria-pressed', String(state.playing)); $('play').setAttribute('aria-label', state.playing ? '暂停' : '播放'); $('play').querySelector('use').setAttribute('href', state.playing ? '#i-pause' : '#i-play');
-    $('progress').max = Math.max(1, state.duration);
-    if (!seeking) $('progress').value = state.position;
-    $('progress').setAttribute('aria-valuetext', `${format(state.position)} / ${format(state.duration)}`); fill($('progress'));
-    $('elapsed').textContent = format(state.position); $('duration').textContent = format(state.duration);
-    if(!volumeChanging)$('volume').value = state.volume;
-    $('volume').disabled=state.volumeEnabled===false;
-    $('volume').title=state.volumeEnabled===false?'独占 / ASIO 当前使用原音量策略，请调节设备硬件音量':'音量';fill($('volume'));
-    $('favorite').setAttribute('aria-pressed',String(state.favorite));
-    const order=orders[state.playbackOrder]||orders.ListLoop;
-    $('playback-order').setAttribute('aria-label',order);
-    $('playback-order').title=order+' · 左键切换，右键选择';
-    // Each mode now has its own glyph. Previously Sequential/TrackOnce reused the queue icon
-    // (three bars) and TrackLoop depended on a "1" badge, which read as noise at 21px.
-    const orderIcons={Sequential:'#i-order-sequential',ListLoop:'#i-order-listloop',TrackLoop:'#i-order-trackloop',TrackOnce:'#i-order-once',Random:'#i-order-random'};
-    $('playback-order').querySelector('use').setAttribute('href',orderIcons[state.playbackOrder]||'#i-order-listloop');
-    $('order-badge').textContent='';
-    document.querySelectorAll('[data-order]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.order===state.playbackOrder)));
-    $('lyrics').setAttribute('aria-pressed',String(state.desktopLyrics));
-    $('lyrics-badge').textContent=state.desktopLyrics?'on':'off';
-    const mp=$('mini-player-open'); if(mp){mp.setAttribute('aria-pressed',String(!!state.miniPlayer)); $('mini-player-badge').textContent=state.miniPlayer?'on':'off';}
-    const tp=$('taskbar-player'); const tpBadge=$('taskbar-badge');
-    if(tp){tp.setAttribute('aria-pressed',String(!!state.taskbarPlayer)); if(tpBadge)tpBadge.textContent=state.taskbarPlayer?'on':'off';}
+    const play = $('play');
+    updateAttribute(play, 'aria-pressed', String(state.playing));
+    updateAttribute(play, 'aria-label', state.playing ? '暂停' : '播放');
+    updateAttribute(play.querySelector('use'), 'href', state.playing ? '#i-pause' : '#i-play');
+    const progress = $('progress'), max = String(Math.max(1, state.duration));
+    if (progress.max !== max) progress.max = max;
+    if (!seeking && Math.abs(Number(progress.value) - state.position) >= 0.05) progress.value = state.position;
+    const elapsed = format(state.position), duration = format(state.duration);
+    updateAttribute(progress, 'aria-valuetext', `${elapsed} / ${duration}`);
+    fill(progress);
+    updateText('elapsed', elapsed);
+    updateText('duration', duration);
+    const volume = $('volume');
+    if (!volumeChanging && Number(volume.value) !== state.volume) volume.value = state.volume;
+    const volumeDisabled = state.volumeEnabled === false;
+    if (volume.disabled !== volumeDisabled) volume.disabled = volumeDisabled;
+    updateAttribute(volume, 'title', volumeDisabled ? '独占 / ASIO 当前使用原音量策略，请调节设备硬件音量' : '音量');
+    fill(volume);
+    updateAttribute($('favorite'), 'aria-pressed', String(state.favorite));
+    if (renderedOrder !== state.playbackOrder) {
+      renderedOrder = state.playbackOrder;
+      const order=orders[renderedOrder]||orders.ListLoop;
+      const orderButton = $('playback-order');
+      orderButton.setAttribute('aria-label',order);
+      orderButton.title=order+' · 左键切换，右键选择';
+      orderButton.querySelector('use').setAttribute('href',orderIcons[renderedOrder]||'#i-order-listloop');
+      updateText('order-badge', '');
+      $('order-menu').querySelectorAll('[data-order]').forEach(button =>
+        updateAttribute(button, 'aria-pressed', String(button.dataset.order === renderedOrder)));
+    }
+    updateAttribute($('lyrics'), 'aria-pressed', String(state.desktopLyrics));
+    updateText('lyrics-badge', state.desktopLyrics ? 'on' : 'off');
+    const mp=$('mini-player-open');
+    if(mp){updateAttribute(mp,'aria-pressed',String(!!state.miniPlayer));updateText('mini-player-badge',state.miniPlayer?'on':'off');}
+    const tp=$('taskbar-player');
+    if(tp){updateAttribute(tp,'aria-pressed',String(!!state.taskbarPlayer));if($('taskbar-badge'))updateText('taskbar-badge',state.taskbarPlayer?'on':'off');}
     updateSongRows();
   }
   function chooseTrack(index) { if (live) { const track=libraryTracks[index]; if(track)send('playTrack',{trackId:track.id});return; } state = { ...state, ...samples[index], index, position: 0, playing: true }; selectedSong=index; lastTick=performance.now(); render(); if (panel === 'queue') renderPanel(); }
@@ -378,6 +425,7 @@
   document.querySelectorAll('[data-window]').forEach(button=>button.addEventListener('click',()=>live?send('window',{ action:button.dataset.window }):notify('窗口操作将在 WebView2 桌面外壳中启用')));
   if (live) {
     let firstLibraryFrameQueued = false;
+    let lastHostState = null;
     const reportAfterFrame = (phase) => {
       requestAnimationFrame(() => requestAnimationFrame(() => {
         send('startupTiming', { phase, elapsedMs: Math.round(performance.now()) });
@@ -401,6 +449,12 @@
     webview.addEventListener('message', event => {
       const message=event.data;
       if(message?.version!==1)return;
+      const hostState = message.kind === 'celeste.state' ? message.state : null;
+      if (hostState && typeof hostState === 'object' && !pendingTrack && lastHostState) {
+        const keys = Object.keys(hostState);
+        if (keys.length === Object.keys(lastHostState).length &&
+            keys.every(key => Object.is(hostState[key], lastHostState[key]))) return;
+      }
       document.dispatchEvent(new CustomEvent('celeste:message',{detail:message}));
       if(message.kind==='celeste.error'){notify(String(message.message||'操作失败'));return;}
       // 宿主主动要求跳页（托盘菜单的「设置」「发现新版本」走这条）
@@ -411,7 +465,7 @@
       }
       if(message.kind==='celeste.metadata'&&typeof message.trackId==='string'&&Array.isArray(message.chips)){
         const chips=message.chips.filter(value=>typeof value==='string');metadataCache.set(message.trackId,chips);
-        const button=[...document.querySelectorAll('.song-row')].find(row=>row.dataset.trackId===message.trackId);
+        const button=$('songs-list').querySelector(`.song-row[data-track-id="${CSS.escape(message.trackId)}"]`);
         if(button){const badges=button.querySelector('.song-badges');badges.replaceChildren();chips.forEach(value=>{const badge=document.createElement('span');badge.textContent=value;badges.append(badge);});}
         return;
       }
@@ -419,11 +473,25 @@
         if(message.phase==='begin'){libraryRevision=message.revision;pendingTracks=[];libraryTotal=message.total;libraryLoading=true;}
         else if(message.revision!==libraryRevision)return;
         else if(message.phase==='batch'&&Array.isArray(message.tracks))pendingTracks.push(...message.tracks.filter(track=>typeof track.id==='string'&&typeof track.title==='string'&&typeof track.artist==='string'&&typeof track.album==='string'&&Number.isFinite(track.duration)&&Array.isArray(track.chips)));
-        else if(message.phase==='end'){libraryTracks=pendingTracks;libraryAlbums=Array.isArray(message.albums)?message.albums:[];pendingTracks=[];libraryLoading=false;refreshSources();visibleLimit=200;state.index=libraryTracks.findIndex(track=>track.id===state.trackId);selectedSong=null;document.dispatchEvent(new CustomEvent('celeste:library'));}
-        if(currentPage==='songs')renderSongs();
-        if (message.phase === 'end' && libraryTracks.length && !firstLibraryFrameQueued) {
-          firstLibraryFrameQueued = true;
-          reportAfterFrame('libraryFrame');
+        else if (message.phase === 'end') {
+          libraryTracks = pendingTracks;
+          libraryAlbums = Array.isArray(message.albums) ? message.albums : [];
+          pendingTracks = [];
+          libraryTrackIndexes = new Map();
+          libraryTracks.forEach((track, index) => {
+            if (!libraryTrackIndexes.has(track.id)) libraryTrackIndexes.set(track.id, index);
+          });
+          libraryLoading = false;
+          refreshSources();
+          visibleLimit = 200;
+          state.index = libraryTrackIndexes.get(state.trackId) ?? -1;
+          selectedSong = null;
+          document.dispatchEvent(new CustomEvent('celeste:library'));
+          if (currentPage === 'songs' && document.documentElement.dataset.ui !== 'kobo') renderSongs(false);
+          if (libraryTracks.length && !firstLibraryFrameQueued) {
+            firstLibraryFrameQueued = true;
+            reportAfterFrame('libraryFrame');
+          }
         }
         return;
       }
@@ -433,10 +501,11 @@
         if (incoming.trackId !== pendingTrack.id && incoming.busy === true && !incoming.error && performance.now() < pendingTrack.until) return;
         pendingTrack = null;
       }
+      lastHostState = incoming;
       ['title','artist','album','quality','source'].forEach(key=>{if(typeof incoming[key]==='string')state[key]=incoming[key]});
       if(typeof incoming.trackId==='string'){
         state.trackId=incoming.trackId;
-        state.index=libraryTracks.findIndex(track=>track.id===state.trackId);
+        state.index=libraryTrackIndexes.get(state.trackId) ?? -1;
         state.coverUrl=typeof incoming.coverUrl==='string'?incoming.coverUrl:(state.index>=0?libraryTracks[state.index].coverUrl:'');
       }
       ['duration','position','volume'].forEach(key=>{if(Number.isFinite(incoming[key]))state[key]=Math.max(0,incoming[key])});
@@ -445,10 +514,14 @@
       if(orders[incoming.playbackOrder])state.playbackOrder=incoming.playbackOrder;
       ['desktopLyrics','desktopLyricsLocked','taskbarPlayer','miniPlayer'].forEach(key=>{if(typeof incoming[key]==='boolean')state[key]=incoming[key]});
       if(typeof incoming.volumeEnabled==='boolean')state.volumeEnabled=incoming.volumeEnabled;
-      $('mode-label').textContent='已连接播放器';
+      const label = $('mode-label');
+      if (label.textContent !== '已连接播放器') label.textContent = '已连接播放器';
       const mode={WasapiShared:'WASAPI 共享',WasapiExclusive:'WASAPI 独占',Asio:'ASIO'}[incoming.outputMode]||'';
-      $('track-quality').textContent=[incoming.busy?'正在准备播放…':mode,incoming.quality].filter(Boolean).join(' · ')||'等待播放';
-      $('track-quality').title=[mode,incoming.outputDevice,incoming.quality].filter(Boolean).join(' · ');
+      const quality = $('track-quality');
+      const qualityText = [incoming.busy?'正在准备播放…':mode,incoming.quality].filter(Boolean).join(' · ') || '等待播放';
+      const qualityTitle = [mode,incoming.outputDevice,incoming.quality].filter(Boolean).join(' · ');
+      if (quality.textContent !== qualityText) quality.textContent = qualityText;
+      if (quality.title !== qualityTitle) quality.title = qualityTitle;
       if(incoming.error&&incoming.error!==state.lastError)notify(incoming.error);
       state.lastError=incoming.error||'';
       render();

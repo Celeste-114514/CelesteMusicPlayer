@@ -3,8 +3,11 @@
   const $=id=>document.getElementById(id),shell=window.CelesteShell,live=typeof window.chrome?.webview?.postMessage==='function';
   const collator=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'});
   let albums=[],trackMap=new Map(),opened=null,ascending=true,limit=80,randomOrder=new Map(),parentTrail=[];
+  let libraryDirty = true;
   const format=value=>`${Math.floor(value/60)}:${String(Math.floor(value%60)).padStart(2,'0')}`;
   function rebuild(){
+    if (!libraryDirty) return;
+    libraryDirty = false;
     const tracks=shell.getLibrary();trackMap=new Map(tracks.map((track,index)=>[live?track.id:String(index),track]));
     if(live)albums=shell.getAlbums();
     else{
@@ -71,8 +74,14 @@
   $('albums-direction').addEventListener('click',()=>{ascending=!ascending;$('albums-direction').textContent=ascending?'升序 ↑':'降序 ↓';renderGrid();});$('albums-more').addEventListener('click',()=>{limit+=80;renderGrid();});
   $('search').addEventListener('input',()=>{if(shell.getPage()==='albums'){opened=null;limit=80;show();}});
   document.addEventListener('celeste:navigate',event=>{if(event.detail==='albums'){rebuild();show();}});
-  document.addEventListener('celeste:library',()=>{rebuild();if(document.documentElement.dataset.ui!=='kobo'&&shell.getPage()==='albums')show();});
+  document.addEventListener('celeste:library',()=>{
+    libraryDirty = true;
+    if (document.documentElement.dataset.ui !== 'kobo' && shell.getPage() === 'albums') {
+      rebuild();
+      show();
+    }
+  });
   document.addEventListener('celeste:message',event=>{if(document.documentElement.dataset.ui!=='kobo'&&event.detail.kind==='celeste.state')requestAnimationFrame(updatePlaying);});
-  window.CelesteAlbums=Object.freeze({getAlbums:()=>albums,artwork,openById:(id,trail=[])=>{parentTrail=trail;rebuild();const album=albums.find(item=>item.id===id);if(!album)return false;opened=album;shell.navigate('albums');return true;},openForTrack:id=>{parentTrail=[];rebuild();const album=albums.find(item=>item.trackIds.includes(id));if(!album)return false;opened=album;shell.navigate('albums');return true;}});
+  window.CelesteAlbums=Object.freeze({getAlbums:()=>{rebuild();return albums;},artwork,openById:(id,trail=[])=>{parentTrail=trail;rebuild();const album=albums.find(item=>item.id===id);if(!album)return false;opened=album;shell.navigate('albums');return true;},openForTrack:id=>{parentTrail=[];rebuild();const album=albums.find(item=>item.trackIds.includes(id));if(!album)return false;opened=album;shell.navigate('albums');return true;}});
   rebuild();
 })();

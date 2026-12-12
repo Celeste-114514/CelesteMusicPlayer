@@ -1315,6 +1315,11 @@
   border: 1px solid transparent;
 }
 
+/* Rows have a fixed height, so the browser can skip their off-screen contents. */
+#kobo-songs-table > .trow {
+  content-visibility: auto;
+}
+
 #kobo-root .trow:hover {
   background: var(--surface);
 }

@@ -53,6 +53,8 @@ namespace CelesteMusicPlayer
         private OverlappedPresenter? _windowedPresenter;
         private bool _closed, _ready, _dirty = true, _sending;
         private long _navigationStarted;
+        private PlaybackSnapshot? _lastPlaybackState;
+        private int _pageGeneration;
         /// <summary>本次运行页面崩溃过几次（崩溃卡上要报"这是第几次"，也是自动重载的节流依据）。</summary>
         private int _pageCrashCount;
         /// <summary>崩过一次并已自动重载：等下一次 ready 补一张说明卡。</summary>
@@ -68,6 +70,7 @@ namespace CelesteMusicPlayer
         private int _revision;
         private int _themeRevision = -1;
         private CancellationTokenSource? _waveformCancellation;
+        private string? _waveformTrackId;
         private CancellationTokenSource? _overviewCancellation;
 
         internal WebShellWindow(IWebPlayerServices owner) : base(owner.DispatcherQueue)
@@ -86,7 +89,7 @@ namespace CelesteMusicPlayer
             SetFrameless(Handle);
             AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 960));
             _timer = DispatcherQueue.CreateTimer(); _timer.Interval = TimeSpan.FromMilliseconds(250);
-            _timer.Tick += (_, _) => { if (_ready) { TaskbarPreview?.Update(); SendState(); SendThemeIfChanged(); if (_dirty) _ = SendLibraryAsync(); } };
+            _timer.Tick += (_, _) => { if (_ready) { TaskbarPreview?.Update(); SendState(force: false); SendThemeIfChanged(); if (_dirty) _ = SendLibraryAsync(); } };
             _library = (INotifyCollectionChanged)owner.LibraryTracks;
             _library.CollectionChanged += LibraryChanged;
             NetworkLibraryService.Changed += SourcesChanged;
@@ -271,9 +274,16 @@ namespace CelesteMusicPlayer
 
         internal void PublishPlaybackState() => SendState();
 
-        private void SendState()
+        private void SendState(bool force = true)
         {
-            try { Post(new { kind = "celeste.state", version = 1, state = _owner.PlaybackStateSource.Capture() }); }
+            if (_closed || !_ready) return;
+            try
+            {
+                var snapshot = _owner.PlaybackStateSource.Capture();
+                if (!force && snapshot == _lastPlaybackState) return;
+                Post(new { kind = "celeste.state", version = 1, state = snapshot });
+                _lastPlaybackState = snapshot;
+            }
             catch (Exception ex) { StartupLog.WriteException("WebShell.State", ex); }
         }
 
@@ -336,6 +346,7 @@ namespace CelesteMusicPlayer
             _sending = true; _dirty = false;
             var timer = Stopwatch.StartNew();
             int revision = ++_revision;
+            int generation = _pageGeneration;
             try
             {
                 var snapshot = _owner.WebAllTracks();
@@ -364,23 +375,35 @@ namespace CelesteMusicPlayer
                     var builtAlbums = _owner.WebAlbums(snapshot);
                     return (rows, builtAlbums);
                 });
-                if (_closed || !_ready) return;
+                if (_closed || !_ready || generation != _pageGeneration) return;
                 long rowsReadyMs = timer.ElapsedMilliseconds;
                 const int batchSize = 600;
                 for (int offset = 0; offset < allRows.Length; offset += batchSize)
                 {
-                    if (_closed || !_ready) return;
                     int count = Math.Min(batchSize, allRows.Length - offset);
                     var slice = new ArraySegment<object>(allRows, offset, count);
-                    Post(new { kind = "celeste.library", version = 1, phase = "batch", revision, tracks = slice });
+                    if (!await PostLibraryAsync(
+                        new { kind = "celeste.library", version = 1, phase = "batch", revision, tracks = slice }, generation))
+                        return;
                 }
-                Post(new { kind = "celeste.library", version = 1, phase = "end", revision, total = copies.Length, albums });
+                if (!await PostLibraryAsync(
+                    new { kind = "celeste.library", version = 1, phase = "end", revision, total = copies.Length, albums }, generation))
+                    return;
                 StartupLog.Write("[WebShell] library sent tracks=" + copies.Length);
                 AppLog.Info(LogCategory.App,
                     $"[perf] library-send revision={revision} tracks={copies.Length} snapshotMs={snapshotMs} rowsReadyMs={rowsReadyMs} sentMs={timer.ElapsedMilliseconds}");
             }
             catch (Exception ex) { Error("曲库加载失败：" + ex.Message); StartupLog.WriteException("WebShell.Library", ex); }
             finally { _sending = false; }
+        }
+
+        private async Task<bool> PostLibraryAsync(object message, int generation)
+        {
+            // WebView2 requires the host thread for posting, but encoding the payload can run off-thread.
+            string json = await Task.Run(() => JsonSerializer.Serialize(message));
+            if (_closed || !_ready || generation != _pageGeneration) return false;
+            _web.CoreWebView2.PostWebMessageAsJson(json);
+            return true;
         }
 
         private async void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
@@ -398,6 +421,8 @@ namespace CelesteMusicPlayer
                 switch (command)
                 {
                     case "ready":
+                        _pageGeneration++;
+                        _lastPlaybackState = null;
                         if (_navigationStarted != 0)
                         {
                             AppLog.Info(LogCategory.App,
@@ -592,9 +617,11 @@ namespace CelesteMusicPlayer
 
         private async Task SendWaveformAsync(string id)
         {
+            if (_waveformCancellation is { IsCancellationRequested: false } && _waveformTrackId == id) return;
             _waveformCancellation?.Cancel();
             var cancellation = new CancellationTokenSource();
             _waveformCancellation = cancellation;
+            _waveformTrackId = id;
             try
             {
                 var peaks = await _owner.WebWaveformAsync(id, cancellation.Token);

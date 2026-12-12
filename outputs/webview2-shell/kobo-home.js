@@ -415,6 +415,7 @@
         api.playback.seek(Math.max(0, Math.min(duration, position + (e.key === 'ArrowLeft' ? -5 : 5))));
       };
       drawWave(st);
+      if (!api.getWaveform(st.trackId) && api.isLive()) api.requestWaveform(st.trackId);
     }
     updateQuality(st);
   }

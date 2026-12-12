@@ -11,6 +11,7 @@ namespace CelesteMusicPlayer
         {
             if (!DispatcherQueue.HasThreadAccess) throw new InvalidOperationException("播放状态必须在宿主 UI 队列读取。");
             var item = GetCurrentPlayingItem();
+            string trackId = item == null ? "" : WebTrackIdentity.Of(item);
             bool active = IsEngineActiveNow;
             var player = GetPlayer();
             double duration = active ? EngineDurationValue.TotalSeconds : player?.PlaybackSession.NaturalDuration.TotalSeconds ?? item?.Duration.TotalSeconds ?? 0;
@@ -25,7 +26,7 @@ namespace CelesteMusicPlayer
             }
             return new PlaybackSnapshot
             {
-                trackId = item == null ? "" : WebTrackIdentity.Of(item),
+                trackId = trackId,
                 title = item?.Title ?? "未在播放", artist = item?.Artist ?? "", album = item?.Album ?? "",
                 duration = Math.Max(0, duration), position = Math.Max(0, position),
                 playing = IsPlaybackActuallyPlaying(), volume = GetVolumePublic(),
@@ -36,7 +37,7 @@ namespace CelesteMusicPlayer
                 miniPlayer = _miniPlayerWindow != null,
                 desktopLyricsLocked = _desktopLyricsWindow?.IsLocked == true,
                 taskbarPlayer = AppSettingsStore.Load().TaskbarPlayerEnabled,
-                coverUrl = item == null ? "" : "https://celeste-cover.internal/cover/" + WebTrackIdentity.Of(item),
+                coverUrl = item == null ? "" : "https://celeste-cover.internal/cover/" + trackId,
                 quality = item?.FormatInfoLine ?? "",
                 source = item == null ? "" : item.IsRemote ? "NETWORK" : "LOCAL",
                 trackNumber = item?.Track ?? 0,
