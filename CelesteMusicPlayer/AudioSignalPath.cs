@@ -425,6 +425,7 @@ namespace CelesteMusicPlayer
 
             var chain = engine?.ChainFormat;
             bool session = chain != null && chain.HasSession;
+            bool echo = engine?.EchoActive == true;
 
             // ── DSP 各模块 Store 口径判定（与 IsBitPerfectPure 同源）────────
             var rack = DspRackStore.Load();
@@ -434,7 +435,7 @@ namespace CelesteMusicPlayer
             var rg = ReplayGainStore.Load();
             bool eqOn = eq.HasEffect();
             bool firOn = room.Enabled && !string.IsNullOrWhiteSpace(room.IrPath);
-            bool rgOn = rg.Mode != ReplayGainMode.Off;
+            bool rgOn = echo ? chain?.DspChainActive == true : rg.Mode != ReplayGainMode.Off;
             bool compOn = rack.Compressor.IsActive;
             bool crossfeedOn = extra.ChannelBalance.Enabled
                 && extra.ChannelBalance.CrossfeedEnabled
@@ -465,7 +466,7 @@ namespace CelesteMusicPlayer
             nodes.Add(new SignalNode
             {
                 Id = "decode",
-                Title = "解码（ffmpeg → PCM）",
+                Title = echo ? "解码（ECHO · libav → PCM）" : "解码（ffmpeg → PCM）",
                 State = session ? SignalNodeState.Active : SignalNodeState.Standby,
                 InFormat = chain?.SourceFile,
                 OutFormat = chain?.TranscodeWav,
@@ -483,8 +484,8 @@ namespace CelesteMusicPlayer
                 State = session ? SignalNodeState.Active : SignalNodeState.Standby,
                 InFormat = chain?.TranscodeWav,
                 OutFormat = chain?.TranscodeWav,
-                Note = session ? $"缓冲 {bufferMs}ms（设置值）" : "未播放",
-                LatencyMs = bufferMs > 0 ? bufferMs : null
+                Note = session ? (echo ? "ECHO 流式缓冲" : $"缓冲 {bufferMs}ms（设置值）") : "未播放",
+                LatencyMs = !echo && bufferMs > 0 ? bufferMs : null
             });
 
             // 3) 无缝接力：没有"下一首预载状态"的结构化值，B4 用事件佐证，此处不编

@@ -81,8 +81,8 @@ namespace CelesteMusicPlayer
         }
 
         /// <summary>
-        /// 起播前把该下发的配置全部下发。返回给界面渲染用的快照。
-        /// 顺序与原来一致：输出模式 → 设备 → EQ → DSP → FIR → ReplayGain。
+        /// 准备输出模式、设备偏好与 DSP，读取这首曲目的 ReplayGain 标签。
+        /// ReplayGain 随本次起播请求下发，避免预读下一首时更改当前曲目的响度。
         /// </summary>
         internal async Task<PlaybackPreparation> PrepareAsync(PlaylistItem item, double sharedVolume)
         {
@@ -103,20 +103,13 @@ namespace CelesteMusicPlayer
             ApplySafely("FIR", () => engine.SetRoomCorrection(RoomCorrectionStore.Load()));
 
             (double TrackGainDb, double AlbumGainDb, double Peak)? replayGain = null;
-            bool replayGainApplied = false;
             try
             {
-                ReplayGainState state = ReplayGainStore.Load();
                 replayGain = await Task.Run(() => ReplayGainReader.ReadForAudio(item.FilePath)).ConfigureAwait(true);
-                if (replayGain.HasValue)
-                    engine.SetReplayGain(state, replayGain.Value.TrackGainDb, replayGain.Value.AlbumGainDb, replayGain.Value.Peak);
-                else
-                    engine.SetReplayGain(state, 0, 0, 1.0);   // 没有标签就是 0dB，别沿用上一首的增益
-                replayGainApplied = true;
             }
             catch (Exception caught) { StartupLog.WriteException("PlaybackSession.cs", caught); }
 
-            return new PlaybackPreparation(settings, replayGain, replayGainApplied);
+            return new PlaybackPreparation(settings, replayGain);
         }
 
         /// <summary>
@@ -124,7 +117,8 @@ namespace CelesteMusicPlayer
         /// CUE 分轨在引擎眼里就是一整条流（[起点, 起点+时长] 区间转码），进度/seek/SMTC 天然按轨口径。
         /// </summary>
         /// <param name="progress">转码进度文案。会话只回调字符串，怎么写由界面决定。</param>
-        internal async Task<PlaybackStartResult> StartAsync(PlaylistItem item, Action<string>? progress = null)
+        internal async Task<PlaybackStartResult> StartAsync(PlaylistItem item, Action<string>? progress = null,
+            (double TrackGainDb, double AlbumGainDb, double Peak)? replayGain = null)
         {
             AudioPlaybackEngine engine = EnsureEngine();
             CurrentItem = item;   // 起播成功与否先按意图钉住；失败分支由调用方按结果收拾界面
@@ -132,7 +126,8 @@ namespace CelesteMusicPlayer
             double cueLength = cueStart > 0 ? Math.Max(0, item.Duration.TotalSeconds) : 0;
             bool allowEcho = echoPlaybackAllowed?.Invoke() == true
                 && !item.IsRemote && !item.IsCueSegment && cueStart == 0 && cueLength == 0;
-            bool ok = await engine.PlayMainTrackAsync(item.FilePath, progress, cueStart, cueLength, allowEcho).ConfigureAwait(true);
+            bool ok = await engine.PlayMainTrackAsync(item.FilePath, progress, cueStart, cueLength, allowEcho,
+                replayGain ?? (0, 0, 1)).ConfigureAwait(true);
             if (!ok)
             {
                 string? reason = engine.LastError;
@@ -291,8 +286,7 @@ namespace CelesteMusicPlayer
     /// <summary>起播前下发的配置结果。界面拿它渲染读数，不再自己回头读设置。</summary>
     internal sealed record PlaybackPreparation(
         AppSettingsState Settings,
-        (double TrackGainDb, double AlbumGainDb, double Peak)? ReplayGain,
-        bool ReplayGainApplied);
+        (double TrackGainDb, double AlbumGainDb, double Peak)? ReplayGain);
 
     /// <summary>
     /// 起播结果。会话只说事实：成没成、失败原因、是不是 DoP 直出、转了 PCM 没有、时长多少。

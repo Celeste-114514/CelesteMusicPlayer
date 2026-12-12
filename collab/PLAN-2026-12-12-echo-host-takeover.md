@@ -168,8 +168,7 @@ P1（`StreamingWaveReader` + `StreamingPlayback` 开关）是**独立成果，�
 | 推送事件 | 收到 `audio.firstPcm` / `audio.position` / `audio.ended` |
 | `audio.seek` / `pause` / `resume` / `stop` | 全部成功 |
 
-**下一步**：A2 播放控制映射（把 `AudioPlaybackEngine` 的语义映射到 RPC），
-A3 DSP 迁移，A4 设备与输出模式，A5 退场开关（默认仍走旧路径）。
+**A2 共享模式候选**已接入主播放器（`a6cec4f`）。2026-12-13 用户试用反馈正常。日常发布维持原默认播放链。
 
-⚠ **需要用户真机配合**：A2 之后的验收（真实出声、拖动、暂停恢复、连切）沙箱做不了。
+**A3 第一批**迁移 ReplayGain。曲目标签沿用 Celeste 读取方式，ECHO 负责执行响度调整，原播放链保留故障接续。后续批次依次验证其它 DSP 和无缝续接。构建入口和设备回采记录见 [验收记录](VERIFY-2026-12-12-audio-host-commands.md)。
 

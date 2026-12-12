@@ -304,7 +304,8 @@ namespace CelesteMusicPlayer
             => await PlayWithGateAsync(path, status, startSeconds, lengthSeconds, cancellationToken, allowEcho: false).ConfigureAwait(false);
 
         private async Task<bool> PlayWithGateAsync(string path, Action<string>? status, double startSeconds,
-            double lengthSeconds, CancellationToken cancellationToken, bool allowEcho)
+            double lengthSeconds, CancellationToken cancellationToken, bool allowEcho,
+            (double TrackGainDb, double AlbumGainDb, double Peak)? replayGainTags = null)
         {
             allowEcho = allowEcho && EchoRequested;
             int request = CancelEchoRecovery();
@@ -315,10 +316,16 @@ namespace CelesteMusicPlayer
                 if (_disposed || (allowEcho && request != Volatile.Read(ref _echoStopGeneration))) return false;
                 _startCancellation = cancellationToken;
                 CloseEcho();
-                if (allowEcho && await TryPlayEchoAsync(path, request, cancellationToken).ConfigureAwait(false))
+                if (allowEcho && replayGainTags is { } echoTags
+                    && await TryPlayEchoAsync(path, request, ReplayGainStore.Load(), echoTags, cancellationToken).ConfigureAwait(false))
                     return true;
                 cancellationToken.ThrowIfCancellationRequested();
                 if (_disposed || (allowEcho && request != Volatile.Read(ref _echoStopGeneration))) return false;
+                if (replayGainTags is { } legacyTags)
+                {
+                    try { ApplyTrackReplayGain(ReplayGainStore.Load(), legacyTags); }
+                    catch (Exception ex) { StartupLog.WriteException("AudioPlaybackEngine.PlayWithGateAsync", ex); }
+                }
                 return await PlayFileWithFfmpegCoreAsync(path, status, startSeconds, lengthSeconds).ConfigureAwait(false);
             }
             finally
@@ -1152,7 +1159,7 @@ namespace CelesteMusicPlayer
         }
 
         /// <summary>软件音量是否真正生效中（开关开 + 独占/ASIO + 非 DSD 直出 + 音量≠100%）。直通徽标提示用。</summary>
-        public bool IsSoftwareVolumeActive => _hifiOut?.IsSoftwareVolumeActive ?? false;
+        public bool IsSoftwareVolumeActive => EchoActive ? _userVolume < 1.0 : _hifiOut?.IsSoftwareVolumeActive ?? false;
 
         /// <summary>设置源音频实际时长（元数据/TagLib）。HiFi 引擎用它作为进度/播完上限，规避 DSD 转 PCM 尾部 padding 导致时长越界。</summary>
         public void SetSourceDuration(TimeSpan sourceDuration)
@@ -1244,8 +1251,13 @@ namespace CelesteMusicPlayer
         /// <summary>设置 ReplayGain（响度归一化）。播放中实时生效（10ms 平滑渐变）。</summary>
         public void SetReplayGain(ReplayGainState? state, double trackGainDb, double albumGainDb, double peak)
         {
-            _hifiOut?.SetReplayGain(state, trackGainDb, albumGainDb, peak);
-            if (state != null && state.Mode != ReplayGainMode.Off) ExitEchoForSettingChange();
+            if (!TrySetEchoReplayGain(state)) _hifiOut?.SetReplayGain(state, trackGainDb, albumGainDb, peak);
+        }
+
+        private void ApplyTrackReplayGain(ReplayGainState state, (double TrackGainDb, double AlbumGainDb, double Peak) tags)
+        {
+            if (_hifiOut == null && state.Mode != ReplayGainMode.Off) _hifiOut = _backendFactory();
+            _hifiOut?.SetReplayGain(state, tags.TrackGainDb, tags.AlbumGainDb, tags.Peak);
         }
 
         private void StopCore()

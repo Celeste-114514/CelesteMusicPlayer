@@ -81,6 +81,8 @@ try
     Console.WriteLine($"PASS 设备枚举（{list.GetArrayLength()} 台）");
     await CheckCommandAsync("ConfigureDeviceAsync", "shared");
     await CheckCommandAsync("SetVolumeAsync", 0.1f);
+    var replayGainTags = (-6.0, -3.0, 1.0);
+    await CheckCommandAsync("SetReplayGainAsync", new ReplayGainState { Mode = ReplayGainMode.Track }, replayGainTags);
 
     int beforeOpen = Volatile.Read(ref ended);
     long start = Stopwatch.GetTimestamp();
@@ -92,6 +94,9 @@ try
     Require(Volatile.Read(ref ended) == beforeOpen, "曲首播放时收到提前结束事件");
     var positionReady = positions.First(p => p.At >= start && p.Seconds > 0);
     Console.WriteLine($"PASS 起播与进度（首个正进度通知 {Stopwatch.GetElapsedTime(start, positionReady.At).TotalMilliseconds:F0} ms）");
+    await CheckCommandAsync("SetReplayGainAsync", new ReplayGainState { Mode = ReplayGainMode.Album }, replayGainTags);
+    await CheckCommandAsync("SetReplayGainAsync", new ReplayGainState { Mode = ReplayGainMode.Off, PreampDb = 6 }, replayGainTags);
+    Console.WriteLine("PASS ReplayGain 起播设置、播放中切换及关闭回显");
 
     const double seekTarget = 4.0;
     long seek = Stopwatch.GetTimestamp();

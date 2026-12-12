@@ -330,6 +330,38 @@ namespace CelesteMusicPlayer
                 && Math.Abs(target - actual) <= 0.0001f;
         }
 
+        internal async Task<bool> SetReplayGainAsync(ReplayGainState settings,
+            (double TrackGainDb, double AlbumGainDb, double Peak) tags)
+        {
+            EchoHostTransport? transport = _transport;
+            if (transport == null) return false;
+
+            int mode = settings.Mode switch
+            {
+                ReplayGainMode.Track => 1,
+                ReplayGainMode.Album => 2,
+                _ => 0
+            };
+            float peak = FiniteGain(tags.Peak);
+            JsonElement response = await transport.InvokeAsync("replayGain.setConfig", new
+            {
+                mode,
+                trackGainDb = FiniteGain(tags.TrackGainDb),
+                albumGainDb = FiniteGain(tags.AlbumGainDb),
+                peak = mode != 0 && peak > 0 ? peak : 1f,
+                preampDb = mode == 0 ? 0f : FiniteGain(settings.PreampDb),
+                preventClipping = settings.PreventClipping
+            }, 5000).ConfigureAwait(false);
+
+            return response.TryGetProperty("result", out var result)
+                && result.ValueKind == JsonValueKind.Object
+                && result.TryGetProperty("mode", out var appliedMode) && appliedMode.TryGetInt32(out int actual)
+                && actual == mode && result.TryGetProperty("active", out var active)
+                && active.ValueKind == (mode == 0 ? JsonValueKind.False : JsonValueKind.True);
+        }
+
+        private static float FiniteGain(double value) => float.IsFinite((float)value) ? (float)value : 0f;
+
         /// <summary>枚举输出设备。</summary>
         internal async Task<JsonElement> EnumerateDevicesAsync()
         {

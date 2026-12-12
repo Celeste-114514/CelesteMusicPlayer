@@ -9,10 +9,12 @@ namespace CelesteMusicPlayer;
 
 public sealed partial class AudioPlaybackEngine
 {
-    private sealed class EchoPlayback(EchoHostPlayer player, string path)
+    private sealed class EchoPlayback(EchoHostPlayer player, string path,
+        (double TrackGainDb, double AlbumGainDb, double Peak) replayGainTags)
     {
         internal readonly EchoHostPlayer Player = player;
         internal readonly string Path = path;
+        internal readonly (double TrackGainDb, double AlbumGainDb, double Peak) ReplayGainTags = replayGainTags;
         internal readonly ChainFormatState Format = new() { SharedMode = true };
         internal readonly TaskCompletionSource<bool> FirstOutput = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal volatile bool Ready;
@@ -28,8 +30,9 @@ public sealed partial class AudioPlaybackEngine
     internal bool EchoActive => Volatile.Read(ref _echo) is { Ready: true };
     private static bool EchoRequested => Environment.GetEnvironmentVariable("CELESTE_ECHO_SHARED") == "1";
 
-    internal Task<bool> PlayMainTrackAsync(string path, Action<string>? status, double startSeconds, double lengthSeconds, bool allowEcho)
-        => PlayWithGateAsync(path, status, startSeconds, lengthSeconds, CancellationToken.None, allowEcho);
+    internal Task<bool> PlayMainTrackAsync(string path, Action<string>? status, double startSeconds, double lengthSeconds,
+        bool allowEcho, (double TrackGainDb, double AlbumGainDb, double Peak) replayGainTags)
+        => PlayWithGateAsync(path, status, startSeconds, lengthSeconds, CancellationToken.None, allowEcho, replayGainTags);
 
     private static bool EchoDspCompatible(AppSettingsState settings)
     {
@@ -38,13 +41,13 @@ public sealed partial class AudioPlaybackEngine
         var extra = DspExtraStore.Load();
         var rack = DspRackStore.Load();
         return !EqCurveStore.Load().HasEffect() && !RoomCorrectionStore.Load().Enabled
-            && ReplayGainStore.Load().Mode == ReplayGainMode.Off
             && !extra.ChannelBalance.Enabled && !extra.ChannelBalance.CrossfeedEnabled
             && !extra.Safety.EnableLimiter && Math.Abs(extra.Safety.HeadroomDb) < 0.001
             && !rack.Compressor.IsActive && !rack.StereoField.IsActive && !rack.Matrix.IsActive;
     }
 
-    private async Task<bool> TryPlayEchoAsync(string path, int request, CancellationToken cancellationToken)
+    private async Task<bool> TryPlayEchoAsync(string path, int request, ReplayGainState replayGain,
+        (double TrackGainDb, double AlbumGainDb, double Peak) replayGainTags, CancellationToken cancellationToken)
     {
         if (_outputMode != HiFiOutputBackend.OutputMode.WasapiShared
             || Path.GetExtension(path).ToLowerInvariant() is not (".flac" or ".mp3" or ".m4a")
@@ -83,7 +86,7 @@ public sealed partial class AudioPlaybackEngine
             _hifiOut.Stop();
             StopCore();
             var player = new EchoHostPlayer(host);
-            session = new EchoPlayback(player, path);
+            session = new EchoPlayback(player, path, replayGainTags);
             session.Format.DeviceEndpointName = endpoint.FriendlyName;
             var owned = session;
             player.PositionChanged += seconds => EchoPosition(owned, seconds);
@@ -97,6 +100,7 @@ public sealed partial class AudioPlaybackEngine
                     player.Dispose();
                     return false;
                 }
+                ApplyTrackReplayGain(replayGain, replayGainTags);
                 Volatile.Write(ref _echo, owned);
             }
 
@@ -107,6 +111,8 @@ public sealed partial class AudioPlaybackEngine
             startup.CancelAfter(TimeSpan.FromSeconds(5));
             if (!await player.ConfigureDeviceAsync("shared").WaitAsync(startup.Token).ConfigureAwait(false)
                 || !await player.SetVolumeAsync((float)_userVolume).WaitAsync(startup.Token).ConfigureAwait(false)
+                || (replayGain.Mode != ReplayGainMode.Off
+                    && !await UpdateEchoReplayGainAsync(owned, replayGain).WaitAsync(startup.Token).ConfigureAwait(false))
                 || !await player.OpenFileAsync(path, cancellationToken: startup.Token).WaitAsync(startup.Token).ConfigureAwait(false)
                 || !await owned.FirstOutput.Task.WaitAsync(startup.Token).ConfigureAwait(false))
             {
@@ -195,6 +201,29 @@ public sealed partial class AudioPlaybackEngine
         var session = Volatile.Read(ref _echo);
         if (session == null) return false;
         _ = RunEchoCommandAsync(session, command, playing);
+        return true;
+    }
+
+    private bool TrySetEchoReplayGain(ReplayGainState? settings)
+    {
+        EchoPlayback? session;
+        ReplayGainState snapshot = settings?.Clone() ?? new ReplayGainState();
+        lock (_echoGate)
+        {
+            session = _echo;
+            if (session == null) return false;
+            // Keep the idle legacy backend ready to resume this same track if ECHO disconnects.
+            ApplyTrackReplayGain(snapshot, session.ReplayGainTags);
+        }
+
+        _ = RunEchoCommandAsync(session, _ => UpdateEchoReplayGainAsync(session, snapshot), playing: null);
+        return true;
+    }
+
+    private async Task<bool> UpdateEchoReplayGainAsync(EchoPlayback session, ReplayGainState settings)
+    {
+        if (!await session.Player.SetReplayGainAsync(settings, session.ReplayGainTags).ConfigureAwait(false)) return false;
+        session.Format.DspChainActive = settings.Mode is ReplayGainMode.Track or ReplayGainMode.Album;
         return true;
     }
 

@@ -776,6 +776,7 @@ namespace CelesteMusicPlayer
 
         private void ClearNowPlayingPanel()
         {
+            _playbackStartRequest++;
             // 保留旧波形:停止/切歌时进度条静态显示上次波形,不闪占位
             _waveformPath = null;
             _nowPlayingPath = null;
@@ -1243,8 +1244,11 @@ namespace CelesteMusicPlayer
             }
         }
 
+        private int _playbackStartRequest;
+
         private void StartPlayback(PlaylistItem item)
         {
+            int request = ++_playbackStartRequest;
             // 所有起播（手点、自动续播、无缝重建、命令行）都经过这里：
             // 在这里把"当前在播哪首"钉死，网页状态就不必再去猜队列下标还是曲库下标。
             _currentPlayingItem = item;
@@ -1288,7 +1292,7 @@ namespace CelesteMusicPlayer
                     catch (Exception caught) { global::CelesteMusicPlayer.StartupLog.WriteException("MainWindow.xaml.cs", caught); }
                 }
 
-                _ = PlayExtendedWithEngineAsync(item);
+                _ = PlayExtendedWithEngineAsync(item, request);
                 return;
             }
 
@@ -1401,7 +1405,7 @@ namespace CelesteMusicPlayer
         }
 
         /// <summary>用 FFmpeg 引擎播放扩展格式（APE/WavPack 等）。</summary>
-        private async Task PlayExtendedWithEngineAsync(PlaylistItem item)
+        private async Task PlayExtendedWithEngineAsync(PlaylistItem item, int request)
         {
             var startTimer = Stopwatch.StartNew();
             QuickPlayerCoordinator.PauseForMain();
@@ -1416,15 +1420,17 @@ namespace CelesteMusicPlayer
             // 这里只要两样：给面板用的 ReplayGain 数据，以及"能不能刷读数"。
             double volume = _volumeStartupApplied ? _volumePercent : AppSettingsStore.Load().Volume;
             PlaybackPreparation preparation = await Session.PrepareAsync(item, volume / 100.0).ConfigureAwait(true);
+            if (request != _playbackStartRequest) return;
             long prepareMs = startTimer.ElapsedMilliseconds;
             _currentRgData = preparation.ReplayGain;
-            if (preparation.ReplayGainApplied) DispatcherQueue.TryEnqueue(RefreshAudioFxRgInfo);
+            DispatcherQueue.TryEnqueue(RefreshAudioFxRgInfo);
 
             // Engine events are wired once by PlaybackSession; do not handle each transition twice.
             // CUE 分轨与起播本身也在会话里：会话只回"成没成、是不是 DoP 直出、转了 PCM 没有、多长"。
             PlaybackStartResult result = await Session
-                .StartAsync(item, s => DispatcherQueue.TryEnqueue(() => { }))
+                .StartAsync(item, s => DispatcherQueue.TryEnqueue(() => { }), preparation.ReplayGain)
                 .ConfigureAwait(true);
+            if (request != _playbackStartRequest) return;
             AppLog.Info(LogCategory.Audio,
                 $"[perf] playback format={System.IO.Path.GetExtension(item.FilePath)} remote={item.IsRemote} ok={result.Ok} kind={result.Kind} prepareMs={prepareMs} resultMs={startTimer.ElapsedMilliseconds}");
             if (result.Ok)
