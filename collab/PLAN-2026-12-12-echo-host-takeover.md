@@ -146,10 +146,32 @@ P1（`StreamingWaveReader` + `StreamingPlayback` 开关）是**独立成果，�
 
 ## 4. 当前进度与下一步
 
-**已完成**：libav 工具链配好并实测；audio-host 编译 + 启动验证通过；
-接口契约（启动参数、命令集、事件集、解码归属）全部从源码确认。
+**A1 已完成**（提交 `b161064`）：`CelesteMusicPlayer/EchoHostTransport.cs` + 验收工具
+`tools/EchoHostTransportRegression`。
 
-**下一步**：实施 A1（fd 3/4 传输层）。这是唯一的技术门槛，
-打通后 A2–A5 都是常规映射工作。
+### ⚠ 方案修正：fd 3/4 走不通，改用标准流
 
-⚠ **需要用户真机配合**：A1/A2 的验收（能出声、拖动、暂停恢复）沙箱做不了。
+原计划照抄 ECHO 的 `--rpc-stdin-fd 3 --rpc-stdout-fd 4`（Node/libuv 的
+`stdio:['pipe','pipe','pipe','pipe','pipe']`）。**实测走不通**，根因：
+
+- 宿主只做 `_get_osfhandle(fd)`，**自己不调用 `_open_osfhandle`** —— 它假定父进程已建好 fd。
+- Windows CRT 只从 `STARTUPINFO` 的三个标准句柄建立 fd 0/1/2，
+  **继承来的额外管道句柄不会自动变成 fd 3/4**。
+- libuv 能用 fd 3/4，是因为它替子进程显式做了 fd 关联。
+
+⇒ 改传 `--rpc-stdin-fd 0 --rpc-stdout-fd 1`：RPC 走标准输入/输出，日志走 fd 2。
+
+### A1 验收结果（实测，全部走通）
+| 命令 | 结果 |
+|---|---|
+| `rpc.ping` | `pong` |
+| `device.enumerate` | 列出真实声卡（Realtek / NVIDIA / FiiO KA13） |
+| `audio.openFile` | 真实解码，返回 operationId / 时长 / 采样率 / codec |
+| 推送事件 | 收到 `audio.firstPcm` / `audio.position` / `audio.ended` |
+| `audio.seek` / `pause` / `resume` / `stop` | 全部成功 |
+
+**下一步**：A2 播放控制映射（把 `AudioPlaybackEngine` 的语义映射到 RPC），
+A3 DSP 迁移，A4 设备与输出模式，A5 退场开关（默认仍走旧路径）。
+
+⚠ **需要用户真机配合**：A2 之后的验收（真实出声、拖动、暂停恢复、连切）沙箱做不了。
+
