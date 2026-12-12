@@ -1,7 +1,8 @@
-// KŌBŌ home. Album selection is independent of the playing session.
+// Celeste home. Album selection is independent of the playing session.
 (() => {
   'use strict';
   const core = window.CelesteKoboCore;
+  const layout = window.CelesteHomeLayout;
   const { $, I, esc, mmss, hm, api, toast, getAlbumMap, getTrackMap, getArtists,
     getCoverHtml, getQualityChipsHtml, observeTrackMetadata, getWaveformBars, setCrumbs } = core;
   const active = () => window.CelesteKobo.isActive() && ['home', 'overview'].includes(core.state.route);
@@ -10,7 +11,7 @@
   let selected = '', mode = 'recent', query = '', randomIds = [];
   let selectionBeforeSearch = '';
   let userPickedAlbum = false;
-  let lastTrackId, lastPlaying, lastOrder;
+  let lastTrackId, lastPlaying, lastOrder, lastBusy;
 
   function localIsoDate(d) {
     const pad = n => String(n).padStart(2, '0');
@@ -118,48 +119,55 @@
 
   function renderHome(view) {
     setCrumbs([{label: '主页'}]);
+    const tablet = layout.apply();
     query = $('kobo-search').value.trim().toLowerCase();
     view.innerHTML = `<div class="h-layout">
-      <section class="h-browser" aria-label="浏览曲库">
+      ${tablet && (getTrackMap().size || api.getState().trackId) ? '' : `
+      <section class="h-stage" aria-label="当前播放">
+        <div id="h-sleeves">
+          <div id="h-stack" aria-hidden="true"></div>
+          <button id="h-art" aria-label="打开播放详情"></button>
+        </div>
+        <div id="h-current"></div>
+        <aside id="h-queue" aria-label="播放队列"></aside>
+      </section>`}
+      <section class="h-browser" data-section="albums" aria-label="浏览曲库">
         <header class="h-heading">
           <div id="h-tabs"></div>
           <div class="h-actions">
-            ${action('shuffle', 'shuffle', '从曲库随机播放，最多 30 首', '随心听')}
-            ${action('prev', 'left', '上一组专辑')}${action('next', 'right', '下一组专辑')}
-            ${action('panel', 'queue', '展开播放队列')}
+            <button class="h-action" data-go="albums">全部专辑${I('right')}</button>
+            ${action('prev','left','上一组专辑')}${action('next','right','下一组专辑')}
           </div>
         </header>
         <div id="h-shelf" data-scope-kind="albums"></div>
-        <section id="h-album" aria-label="专辑曲目"></section>
+        <section id="h-album" hidden aria-label="专辑曲目"></section>
       </section>
-      <aside class="h-side">
-        <header class="h-heading">
-          <button data-home-action="queue" aria-pressed="true">播放队列</button>
-          <button data-home-action="history" aria-pressed="false">听歌足迹</button>
-          ${action('retry', 'refresh', '刷新队列')}
-          ${action('panel', 'close', '收起播放队列')}
-        </header>
-        <section id="h-session">
-          <div id="h-current"></div>
-          <div id="h-queue"></div>
-        </section>
-        <section id="h-history" hidden></section>
-      </aside>
+      <section id="h-history" data-section="history" aria-label="听歌足迹"></section>
     </div>`;
-    const layout = view.firstElementChild;
-    layout.onclick = onHomeClick;
-    layout.onkeydown = e => {
-      if (e.key === 'Escape' && layout.classList.contains('show-session')) {
-        layout.classList.remove('show-session');
-        layout.querySelector('.h-browser [data-home-action=panel]').focus();
-      }
-    };
+    view.firstElementChild.onclick = onHomeClick;
+    $('h-path').onclick = onHomeClick;
+    $('h-nav').onclick = onHomeClick;
+    $('kobo-scroll').onscroll = updateDock;
+    updateDock();
     randomIds = randomIds.filter(id => getAlbumMap().has(id));
+    if ($('h-current')) renderCurrent(api.getState());
     renderBrowser();
-    renderCurrent(api.getState());
-    renderQueue();
-    refreshQueue();
+    if (tablet) layout.mount(view.firstElementChild);
+    else {
+      renderQueue();
+      refreshQueue();
+      refreshPath();
+    }
+    if (!tablet || layout.visible('history')) renderHistory();
     refreshSnapshot();
+  }
+
+
+  function updateDock() {
+    if (!active()) return;
+    const stage = document.querySelector('.h-stage');
+    const docked = layout.tablet() || !!query || !stage || $('kobo-scroll').scrollTop > stage.offsetHeight * 0.72;
+    $('kobo-root').classList.toggle('h-docked', docked);
   }
 
   function syncPaging() {
@@ -178,11 +186,6 @@
 
   function renderBrowser(keepTracks = false) {
     const albums = getAlbumMap();
-    const counts = { songs: getTrackMap().size, albums: albums.size, artists: getArtists().length,
-      favorites: snapshot?.favoriteCount };
-    for (const [key, n] of Object.entries(counts)) {
-      document.querySelector(`[data-knav="${key}"] .home-count`).textContent = n?.toLocaleString('zh-CN') ?? '';
-    }
     const shelf = $('h-shelf');
     const recent = (snapshot?.recentAlbumIds || []).filter(id => albums.has(id));
     const matches = value => String(value || '').toLowerCase().includes(query);
@@ -193,13 +196,18 @@
       $('h-tabs').innerHTML = `<strong>搜索结果</strong><small>${list.length} 张专辑</small>${action('clear', 'close', '清空搜索')}`;
     } else {
       if (!randomIds.length) discover();
-      const recentOn = mode === 'recent' && recent.length > 0;
+      const recentOn = (layout.tablet() || mode === 'recent') && recent.length > 0;
       list = (recentOn ? recent : randomIds).map(id => albums.get(id));
-      $('h-tabs').innerHTML = `${recent.length ? `<button data-home-action="recent" aria-pressed="${recentOn}">最近听过</button>` : ''}
+      $('h-tabs').innerHTML = layout.tablet() ? `<strong>${recentOn ? '最近聆听' : '探索专辑'}</strong>
+        ${recentOn ? '' : action('discover','refresh','换一批专辑')}` :
+        `${recent.length ? `<button data-home-action="recent" aria-pressed="${recentOn}">最近聆听</button>` : ''}
         <button data-home-action="discover" aria-pressed="${!recentOn}">探索曲库</button>
         ${!recentOn && list.length ? action('discover', 'refresh', '换一批专辑') : ''}`;
     }
-    document.querySelector('[data-home-action="shuffle"]').disabled = !getTrackMap().size;
+    shelf.closest('.h-layout').classList.toggle('searching', !!query);
+    if (query) $('kobo-scroll').scrollTop = 0;
+    updateDock();
+    $('h-album').hidden = !!list.length && !query && !userPickedAlbum;
     shelf.hidden = !list.length;
     if (!list.length) {
       shelf.onscroll = null;
@@ -213,6 +221,7 @@
       syncPaging();
       return;
     }
+    const expanded = !$('h-album').hidden;
     const current = getTrackMap().get(api.getState().trackId || snapshot?.lastTrackId)?._koboAlbumId;
     // A temporary discovery selection must not win the race with playback history on startup.
     const preferPlaying = !userPickedAlbum && !query && mode === 'recent';
@@ -239,17 +248,22 @@
       if (start < list.length && shelf.scrollWidth - shelf.scrollLeft < shelf.clientWidth * 2) appendBatch(24);
       syncPaging();
     };
-    selectAlbum(chosen, keepTracks && chosen.id === selected && !!$('h-tracks'));
+    if (expanded) selectAlbum(chosen, keepTracks && chosen.id === selected && !!$('h-tracks'));
+    else $('h-album').replaceChildren();
     syncPaging();
   }
 
   function selectAlbum(al, keepTracks = false) {
+    $('h-album').hidden = false;
     selected = al.id;
     const shelf = $('h-shelf');
     for (const button of shelf.querySelectorAll('[data-select]')) {
       const on = button.dataset.select === selected;
       button.setAttribute('aria-pressed', on);
-      if (on) button.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+      if (on) {
+        const left = button.getBoundingClientRect().left - shelf.getBoundingClientRect().left;
+        if (left < 0 || left + button.offsetWidth > shelf.clientWidth) shelf.scrollLeft += left - 5;
+      }
     }
     if (keepTracks) return;
     const meta = [al.year || '', `${al.tracks.length} 首`, hm(al.duration)].filter(Boolean);
@@ -265,6 +279,7 @@
       </div>
       <button class="h-play" data-play-album="${esc(al.id)}">${I('play')}播放全部</button>
       ${action('append', 'plus', '将整张专辑加入队列', '<span>加入队列</span>')}
+      ${action('collapse','close','收起曲目')}
     </header>
     <div class="h-columns"><span>#</span><span>曲名</span><span>艺术家</span><span>音质</span><span>时长</span></div>
     <div id="h-tracks" data-scope-kind="tracks"></div>`;
@@ -293,7 +308,7 @@
       syncRows(api.getState());
     }
     append(Math.max(100, first + 1));
-    if (first >= 0) rows.children[first].scrollIntoView({block:'nearest'});
+    if (first >= 0) rows.scrollTop = rows.children[first].offsetTop;
     if (hit >= 0) rows.children[hit].classList.add('match');
     rows.onclick = e => { if (e.target.closest('[data-more]')) append(100); };
     rows.ondblclick = e => {
@@ -317,22 +332,80 @@
     }
   }
 
+  function startingTrack() {
+    const tracks = getTrackMap();
+    return tracks.get(snapshot?.lastTrackId) || tracks.values().next().value;
+  }
+
   function renderCurrent(st) {
-    const track = st.trackId ? st : getTrackMap().get(snapshot?.lastTrackId);
+    const track = st.trackId ? st : startingTrack();
+    const album = getAlbumMap().get(getTrackMap().get(st.trackId || track?.id)?._koboAlbumId);
+    const resume = !!track && track.id === snapshot?.lastTrackId;
+    const filtered = !track && api.sourceFilter.get() !== 'all';
+    const title = track?.title || (track ? '未命名曲目' : filtered ? '此来源暂无音乐' : '添加你的音乐');
+    const artist = track?.artist || '';
+    const cover = album?.coverUrl || track?.coverUrl;
+    const status = st.busy ? '准备播放' : st.playing ? '正在播放' : st.trackId ? '已暂停' : resume ? '上次播放' : track ? '从曲库开始' : '音乐库';
+    const primary = st.playing ? '暂停播放' : st.trackId ? '继续播放' : resume ? '播放上次歌曲' : track ? '开始播放' : filtered ? '查看全部来源' : '选择音乐文件夹';
+    const art = $('h-art');
+    art.closest('.h-layout').classList.toggle('no-library', !track);
+    const url = cover || '';
+    art.title = st.trackId ? '打开播放详情' : primary;
+    art.setAttribute('aria-label', art.title);
+    if (st.trackId) {
+      art.dataset.go = 'now';
+      delete art.dataset.homeAction;
+    } else {
+      delete art.dataset.go;
+      art.dataset.homeAction = 'toggle';
+    }
+    if (art.dataset.cover !== url || (!url && art.dataset.seed !== title)) {
+      art.dataset.cover = url;
+      art.dataset.seed = title;
+      art.innerHTML = getCoverHtml(cover, track?.album || title);
+      const glow = $('h-ambient');
+      glow.replaceChildren();
+      if (url) {
+        const img = new Image();
+        img.alt = '';
+        img.src = url;
+        glow.append(img);
+      }
+    }
     lastTrackId = st.trackId;
     lastPlaying = st.playing;
     lastOrder = st.playbackOrder;
-    const current = $('h-current');
-    if (!track) { current.replaceChildren(); return; }
-    current.innerHTML = `<button class="h-now" ${st.trackId ? 'data-go="now"' : 'data-play="' + esc(track.id) + '"'}>
-      ${getCoverHtml(track.coverUrl, track.album)}
-      <span class="h-info"><small>${st.trackId ? st.playing ? '正在播放' : '已暂停' : '继续上次播放'}</small>
-        <strong class="ell">${esc(track.title)}</strong><span class="ell">${esc(track.artist)}</span>
-      </span>${I(st.trackId ? 'up' : 'play')}
-    </button>${st.trackId ? '<div id="h-wave" role="slider" tabindex="0" title="点击波形跳转" aria-label="播放进度"></div>' : ''}`;
+    lastBusy = st.busy;
+    const titleLength = title.replace(/[^\x00-\xff]/g, 'xx').length;
+    $('h-current').innerHTML = `
+      <div class="h-status">${st.playing ? '<span class="eq"><b></b><b></b><b></b></span>' : I('disc')}
+        ${status}<span class="ell" id="h-quality"></span>
+      </div>
+      <h1 class="${titleLength > 28 ? 'long' : titleLength > 16 ? 'medium' : ''}"><button ${st.trackId ? 'data-go="now"' : 'data-home-action="toggle"'} title="${esc(title)}">${esc(title)}</button></h1>
+      <div class="h-meta">
+        ${artist ? `<button class="ell" data-go="artist/${encodeURIComponent(artist)}">${esc(artist)}</button>` : ''}
+        ${track?.album ? `<button class="ell" ${album ? `data-go="album/${encodeURIComponent(album.id)}"` : 'disabled'}>${esc(track.album)}</button>` : ''}
+        ${!track ? (filtered ? '切换来源，浏览其他位置的音乐。' : '从本地文件夹导入，或在设置中连接网络曲库。') : ''}
+      </div>
+      ${st.trackId ? `<div id="h-wave" role="slider" tabindex="0" title="拖动调整播放进度" aria-label="播放进度"></div>
+        <div class="h-times"><time id="h-pos"></time><time id="h-dur"></time></div>` : ''}
+      <div class="h-controls">
+        ${st.trackId ? action('previous','prev','上一首') : ''}
+        ${action('toggle',st.playing ? 'pause' : track ? 'play' : filtered ? 'disc' : 'plus',primary,st.trackId ? '' : primary)}
+        ${st.trackId ? action('skip','next','下一首') : ''}
+        ${st.trackId ? `<span class="h-divider"></span>
+          ${action('favorite','heart','喜欢当前歌曲')}
+          ${action('order','order-' + (st.playbackOrder || 'ListLoop'),'切换播放顺序')}
+          ${action('more','more','更多曲目操作')}` : ''}
+      </div>`;
     const wave = $('h-wave');
     if (wave) {
-      core.bindSeekBar(wave, ratio => syncWave({position:ratio,duration:1}), ratio => {
+      core.bindSeekBar(wave, ratio => {
+        wave.dragging = true;
+        const duration = api.getState().duration;
+        syncWave({ position:ratio * duration, duration });
+      }, ratio => {
+        wave.dragging = false;
         if (api.getState().duration) api.playback.seek(ratio * api.getState().duration);
       });
       wave.onkeydown = e => {
@@ -343,50 +416,119 @@
       };
       drawWave(st);
     }
+    updateQuality(st);
+  }
+
+  function updateQuality(st) {
+    const fav = $('h-current').querySelector('[data-home-action=favorite]');
+    if (fav && fav.getAttribute('aria-pressed') !== String(!!st.favorite)) {
+      fav.setAttribute('aria-pressed', String(!!st.favorite));
+      fav.title = st.favorite ? '取消喜欢' : '喜欢当前歌曲';
+      fav.setAttribute('aria-label', fav.title);
+    }
+    const quality = $('h-quality');
+    const text = st.trackId ? st.quality || '' : '';
+    if (quality.textContent !== text) quality.textContent = quality.title = text;
   }
 
   function drawWave(st) {
     const wave = $('h-wave');
     if (!wave) return;
     const peaks = api.getWaveform(st.trackId);
-    wave.hidden = !peaks?.length;
-    if (!wave.hidden) {
-      wave.innerHTML = getWaveformBars(st.trackId, 80).map(h => `<i style="height:${h}%"></i>`).join('');
-      wave.progress = -1;
-      syncWave(st);
-    }
+    wave.innerHTML = peaks?.length
+      ? getWaveformBars(st.trackId, 120).map(h => `<i style="height:${h}%"></i>`).join('')
+      : '';
+    wave.head = 0;
+    wave.removeAttribute('aria-valuenow');
+    syncWave(st);
   }
 
   function syncWave(st) {
     const wave = $('h-wave');
-    if (!wave || wave.hidden) return;
-    const count = wave.childElementCount;
-    const head = st.duration ? Math.round(count * st.position / st.duration) : 0;
-    if (head !== wave.progress) {
-      const start = Math.max(0, Math.min(head, wave.progress));
-      for (let i = start; i < Math.min(count, Math.max(head, wave.progress)); i++) {
+    if (!wave) return;
+    const ratio = st.duration ? Math.max(0, Math.min(1, st.position / st.duration)) : 0;
+    const pct = (ratio * 100).toFixed(2);
+    if (wave.getAttribute('aria-valuenow') !== pct) {
+      wave.style.setProperty('--played', pct + '%');
+      wave.setAttribute('aria-valuenow', pct);
+      const head = Math.round(ratio * wave.childElementCount);
+      const previous = wave.head || 0;
+      for (let i = Math.min(head, previous); i < Math.max(head, previous); i++) {
         wave.children[i].classList.toggle('elapsed', i < head);
       }
-      wave.progress = head;
-      wave.setAttribute('aria-valuenow', Math.round(100 * head / count));
+      wave.head = head;
+
+    }
+    for (const [id, time] of [['h-pos',st.position],['h-dur',st.duration]]) {
+      const text = mmss(time);
+      if ($(id).textContent !== text) $(id).textContent = text;
     }
   }
+
+  // A session snapshot describes the actual device path, including native DSD.
+  // Never substitute the file's quality string for the negotiated output.
+  let pathEpoch = 0, pathKey = '', lastRead = 0;
+  function pathIdentity(st) {
+    return [st.trackId, st.playing, st.busy, st.outputMode, st.outputDevice, st.quality].join('|');
+  }
+
+  function showPath(path, st) {
+    const field = label => path?.fields?.find(f => f.label === label)?.value;
+    const device = path?.dacDeviceName || field('输出设备') || st.outputDevice;
+    const output = field('实际输出');
+    const confirmed = path?.bitPerfect && path.bitPerfectConfirmed;
+    const node = (icon, label, value, target, note) => `
+      <button data-home-action="${target}" title="${esc(note || value || label)}">
+        ${I(icon)}<span><small>${label}</small><strong class="ell">${esc(value || '—')}</strong></span>
+      </button>`;
+    $('h-path').innerHTML =
+      node('music','音源',path?.sourceValue || (st.trackId ? st.quality : '等待播放'),'chain',path?.sourceNote) +
+      node('wave','处理',path?.processValue || path?.stageTitle,'dsp',path?.stageNote) +
+      node('hq','实际输出',output,'chain',path?.summaryLine) +
+      node('vol',field('输出模式') || '输出设备',device || '音频设置','audio') +
+      `<button data-home-action="chain" class="h-verdict ${confirmed ? 'confirmed' : ''}" title="${esc(path?.verdictReason || '查看音频链路')}">
+        ${confirmed ? 'Bit-perfect' : '信号路径'}${I('right')}</button>`;
+  }
+
+  async function refreshPath() {
+    const st = api.getState();
+    const token = ++pathEpoch;
+    const key = pathIdentity(st);
+    if (key !== pathKey || !$('h-path').childElementCount) showPath(null, st);
+    pathKey = key;
+    lastRead = performance.now();
+    if (!api.isLive() || !st.trackId || st.busy || document.hidden) return;
+    try {
+      const path = await api.audioChain.get();
+      if (active() && !layout.tablet() && token === pathEpoch && key === pathIdentity(api.getState())) showPath(path, st);
+    } catch {
+      if (active() && token === pathEpoch) showPath(null, st);
+    }
+  }
+
 
   function renderQueue() {
     const box = $('h-queue');
     if (!queue) {
-      box.innerHTML = '<p class="h-note">队列为空，点击曲目右侧的加号即可加入。</p>';
+      box.innerHTML = '<p class="h-note">等待队列</p>';
       return;
     }
     const {tracks, total, currentIndex, revision} = queue;
     const upcoming = tracks.filter(t => t.index > currentIndex);
     const count = Math.max(0, total - currentIndex - 1);
+    const next = queue.next;
+    const wrap = next?.kind === 'track' && next.index === 0 && currentIndex === total - 1;
+    const preview = wrap ? tracks.find(t => t.index === 0) : null;
+    if (preview) upcoming.unshift(preview);
     const order = queue.order || api.getState().playbackOrder;
     const sequential = ['ListLoop', 'Sequential'].includes(order);
-    box.innerHTML = `<div class="h-queue-head">
-        <span>${sequential ? '接下来' : core.ORDER_NAMES[order] || '队列'} · ${count} 首</span>
-        <button data-go="queue">完整队列 ${I('right')}</button>
-      </div>
+    const title = sequential ? '接下来' : '播放队列';
+    $('h-stack').innerHTML = upcoming.slice(0, 2).reverse().map(t => getCoverHtml(t.coverUrl, t.album)).join('');
+    const subtitle = wrap ? '循环回到首曲' : sequential ? '' : core.ORDER_NAMES[order];
+    box.innerHTML = `<header class="h-queue-head">
+        <strong>${title}</strong><small>${esc(subtitle)}</small>
+        <button data-go="queue" title="完整队列">${total} 首 ${I('right')}</button>
+      </header>
       <div class="h-list" data-scope-kind="queue">
         ${upcoming.map(t => `<div class="h-item" data-track-id="${esc(t.id)}" data-queue-index="${t.index}" data-queue-revision="${revision}">
           <button class="h-entry" data-jump title="播放 · ${esc(t.title)}">
@@ -396,43 +538,53 @@
           </button>
           ${t.index > currentIndex + 1 ? `<button class="h-action row-tools" data-lift title="移到当前曲目之后" aria-label="移到当前曲目之后">${I('arrow-up')}</button>` : ''}
         </div>`).join('')}
-        ${!count ? `<p class="h-note">${total ? '已到队列末尾' : '队列为空，点击曲目右侧的加号即可加入。'}</p>` : ''}
+        ${!upcoming.length ? `<div class="h-note">${I('queue')}<p>${total ? '已到队列末尾' : '队列为空'}</p>
+          ${action('shuffle','shuffle','随心听','随心听')}</div>` : ''}
         ${count > upcoming.length ? '<button class="h-more" data-go="queue">查看完整队列</button>' : ''}
-      </div>`;
+      </div>
+      `;
   }
 
   async function refreshQueue() {
-    if (!active() || !api.isLive()) return;
+    if (!active() || !api.isLive() || layout.tablet()) return;
     const token = ++queueEpoch;
     try {
       let data = await api.queue.get(0);
-      if (token !== queueEpoch || !active()) return;
+      if (token !== queueEpoch || !active() || layout.tablet()) return;
       // The host serves pages of 200. Start at the actual occurrence, even for duplicate IDs.
-      if (data.currentIndex >= 180 && data.total > data.tracks.length) {
+      if (data.currentIndex >= 180 && data.currentIndex < data.total - 1 && data.total > data.tracks.length) {
         data = await api.queue.get(data.currentIndex);
       }
-      if (token !== queueEpoch || !active()) return;
+      if (token !== queueEpoch || !active() || layout.tablet()) return;
       if (queue?.revision === data.revision && queue.currentIndex === data.currentIndex &&
           queue.order === data.order && $('h-queue').querySelector('.h-list')) return;
       queue = data;
       renderQueue();
     } catch {
-      if (active() && token === queueEpoch) $('h-queue').innerHTML = action('retry', 'refresh', '重新读取队列', '重新读取队列');
+      if (active() && !layout.tablet() && token === queueEpoch) $('h-queue').innerHTML = action('retry', 'refresh', '重新读取队列', '重新读取队列');
     }
   }
 
   function renderHistory() {
     const history = $('h-history');
-    const rank = (title, entries, artist) => !entries?.length ? '' : `<h3>${title}</h3>
+    const rank = (title, entries, artist) => !entries?.length ? '' : `<section><h3>${title}</h3>
       ${entries.map(item => `<button class="h-entry" data-go="${artist ? 'artist/' + encodeURIComponent(item.name) : 'album/' + encodeURIComponent(item.id)}">
         ${getCoverHtml(item.coverUrl, item.name || item.title)}
         <span class="ell">${esc(item.name || item.title)}</span><small>${item.count} 次</small>
-      </button>`).join('')}`;
+      </button>`).join('')}</section>`;
+    const summary = [['songs','歌曲',getTrackMap().size],['albums','专辑',getAlbumMap().size],
+      ['artists','艺术家',getArtists().length],['favorites','喜欢',snapshot?.favoriteCount]];
     homeSelectedDay = '';
-    history.innerHTML = `${snapshot && !snapshot.activityError ? buildHeatmapHtml(snapshot).html :
-      action('retry-history', 'refresh', '重新读取足迹', '重新读取足迹')}
+    history.innerHTML = `<nav aria-label="我的曲库">
+      ${summary.map(([page, label, value]) => `<button data-go="${page}"><strong>${value?.toLocaleString('zh-CN') ?? '—'}</strong>${label}</button>`).join('')}
+      ${action('add','plus','添加音乐文件夹','添加音乐')}
+    </nav>
+    <div class="h-journal">
+      <section><h3>听歌足迹</h3>${snapshot && !snapshot.activityError ? buildHeatmapHtml(snapshot).html :
+        action('retry-history', 'refresh', '重新读取足迹', '重新读取足迹')}</section>
       ${rank('常听艺术家', snapshot?.topArtists, true)}
-      ${rank('常听专辑', snapshot?.topAlbums, false)}`;
+      ${rank('常听专辑', snapshot?.topAlbums, false)}
+    </div>`;
   }
 
   async function refreshSnapshot() {
@@ -443,10 +595,9 @@
       if (!active() || libraryEpoch !== token) return;
       const changed = JSON.stringify(snapshot?.recentAlbumIds) !== JSON.stringify(next.recentAlbumIds);
       snapshot = next;
-      if (changed && !query && mode === 'recent') renderBrowser(true);
-      if (!api.getState().trackId) renderCurrent(api.getState());
-      if (!$('h-history').hidden && !homeSelectedDay) renderHistory();
-      document.querySelector('[data-knav="favorites"] .home-count').textContent = next.favoriteCount?.toLocaleString('zh-CN') ?? '';
+      if (changed && !query && (layout.tablet() || mode === 'recent')) renderBrowser(true);
+      if ($('h-current') && !api.getState().trackId) renderCurrent(api.getState());
+      if (!homeSelectedDay && (!layout.tablet() || layout.visible('history'))) renderHistory();
     } catch (err) {
       if (active() && libraryEpoch === token) toast(err.message || '读取听歌足迹失败');
     }
@@ -459,27 +610,39 @@
     if (select) {
       userPickedAlbum = true;
       selectAlbum(getAlbumMap().get(select));
+      $('h-album').scrollIntoView({block:'nearest'});
       return;
     }
-    if (homeAction === 'panel') {
-      const layout = btn.closest('.h-layout');
-      const open = layout.classList.toggle('show-session');
-      layout.querySelector((open ? '.h-side' : '.h-browser') + ' [data-home-action=panel]').focus();
+    if (homeAction === 'collapse') {
+      if (query) { $('kobo-search').value = ''; query = ''; }
+      userPickedAlbum = false;
+      renderBrowser();
+      return;
+    }
+    if (homeAction === 'home') {
+      $('kobo-search').value = '';
+      renderHome.search('');
+      $('kobo-scroll').scrollTop = 0;
+      return;
+    }
+    if (homeAction === 'favorite') return api.playback.favoriteCurrent();
+    if (homeAction === 'previous') return api.playback.previous();
+    if (homeAction === 'skip') return api.playback.next();
+    if (homeAction === 'more') return window.CelesteTransport.open('more', btn);
+    if (homeAction === 'chain') return api.overlays.openAudioChain();
+    if (homeAction === 'audio') return api.overlays.openAudioSettings(btn);
+    if (homeAction === 'dsp') return core.go('dsp');
+    if (homeAction === 'order') return api.playback.cycleOrder();
+    if (homeAction === 'toggle') {
+      const st = api.getState();
+      if (st.trackId || st.playing) return api.playback.togglePlay();
+      const track = startingTrack();
+      if (track) return api.playback.playTrack(track.id);
+      if (api.sourceFilter.get() !== 'all') return api.sourceFilter.set('all');
+      try { await api.folders.add(); } catch (err) { toast(err.message); }
       return;
     }
     if (heatDay) { loadHomeDayHistory(heatDay, btn); return; }
-    if (homeAction === 'queue' || homeAction === 'history') {
-      const history = homeAction === 'history';
-      $('h-history').hidden = !history;
-      $('h-session').hidden = history;
-      for (const tab of document.querySelectorAll('.h-side [data-home-action="queue"],.h-side [data-home-action="history"]')) {
-        tab.setAttribute('aria-pressed', tab === btn);
-      }
-      document.querySelector('.h-side .h-heading [data-home-action=retry]').hidden = history;
-      if (history) renderHistory();
-      else refreshQueue();
-      return;
-    }
     if (homeAction === 'recent' || homeAction === 'discover') {
       mode = homeAction;
       userPickedAlbum = false;
@@ -529,17 +692,24 @@
     query = next;
     renderBrowser();
   };
-  document.querySelector('#kobo-root .home-tools').onclick = onHomeClick;
   core.onStateSync((st, meta) => {
-    if (!active() || !$('h-session')) return;
-    if (lastTrackId !== st.trackId || lastPlaying !== st.playing || lastOrder !== st.playbackOrder) {
-      // The shell first sends an optimistic state, then posts the play command.
-      // Read the queue after that command has reached the host.
+    if (!active()) return;
+    if (layout.tablet()) {
+      if (layout.sync(st)) syncRows(st);
+      return;
+    }
+    if (!$('h-current')) return;
+    if (lastTrackId !== st.trackId || lastPlaying !== st.playing || lastOrder !== st.playbackOrder || lastBusy !== st.busy) {
       queueMicrotask(refreshQueue);
       syncRows(st);
       renderCurrent(st);
     } else if (meta?.waveformUpdated) drawWave(st);
-    else syncWave(st);
+    else if (!$('h-wave')?.dragging) syncWave(st);
+    updateQuality(st);
+    if (!document.hidden && !core.state.nowOpen &&
+        (pathIdentity(st) !== pathKey || (st.playing && performance.now() - lastRead > 12000))) {
+      refreshPath();
+    }
   });
   api.on('tracksChanged', refreshQueue);
   api.on('homeChanged', () => { refreshSnapshot(); refreshQueue(); });

@@ -192,7 +192,7 @@
 
 <div class="app">
   <aside class="k-rail">
-    <button class="logo" data-go="home" title="Celeste · 主页"><svg class="i"><use href="#ki-disc"/></svg><span class="home-brand">${I('wave')}Celeste</span></button>
+    <button class="logo" data-go="home" title="Celeste · 主页"><svg class="i"><use href="#ki-disc"/></svg></button>
     <nav class="rail-nav" aria-label="音乐分类导航">
       <button class="rbtn" data-knav="home" data-go="home" data-tip="主页"><svg class="i"><use href="#ki-home"/></svg></button>
       <button class="rbtn" data-knav="songs" data-go="songs" data-tip="歌曲"><svg class="i"><use href="#ki-music"/></svg></button>
@@ -209,14 +209,42 @@
       <button class="rbtn" data-knav="queue" data-go="queue" data-tip="播放队列"><svg class="i"><use href="#ki-queue"/></svg></button>
     </nav>
     <span class="rail-spacer" style="height:2px"></span>
-    <div class="home-tools">
-      <button data-home-action="room" title="唱片室">${I('disc')}唱片室</button>
-      <button data-home-action="add" title="添加音乐">${I('plus')}添加音乐</button>
-    </div>
   </aside>
 
   <div class="k-workspace">
+    <div id="h-ambient" aria-hidden="true"></div>
     <header class="topbar" id="kobo-topbar">
+      <nav id="h-nav" aria-label="主导航">
+        <button class="h-brand" data-home-action="home">
+          <svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+            ${Array.from({length:16}, (_, i) => `<path d="M20 2 Q15 12 20 16" transform="rotate(${i*22.5} 20 20)" stroke="currentColor" stroke-width="2.35" stroke-linecap="round"/>`).join('')}
+          </svg>Celeste
+        </button>
+        <button data-home-action="home" aria-current="page"><span class="m-icon">${I('home')}</span>主页</button>
+        <button popovertarget="h-library"><span class="m-icon">${I('music')}</span>音乐库${I('down')}</button>
+        <button class="h-pl" data-go="playlists"><span class="m-icon">${I('playlist')}</span>歌单</button>
+        <button class="h-favs" data-go="favorites"><span class="m-icon">${I('heart')}</span>喜欢</button>
+        <button class="m-only" data-go="queue"><span class="m-icon">${I('queue')}</span>队列</button>
+        <button class="h-room" data-home-action="room"><span class="m-icon">${I('disc')}</span>唱片室</button>
+        <button class="m-only m-settings" data-hosted="settings"><span class="m-icon">
+          <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M10 2h4l.6 2.5 2 .9L19 4.2l2.2 3.6L19.4 10v4l1.8 2.2-2.2 3.6-2.4-1.2-2 .9L14 22h-4l-.6-2.5-2-.9L5 19.8l-2.2-3.6L4.6 14v-4L2.8 7.8 5 4.2l2.4 1.2 2-.9Z"/></svg>
+        </span>设置</button>
+        <div id="h-library" popover>
+          ${[['songs','music','歌曲'],['albums','disc','专辑'],['artists','user','艺术家'],['albumArtists','users','专辑艺人'],
+             ['folders','folder','文件夹'],['playlists','playlist','歌单'],['favorites','heart','喜欢'],['ratings','star','评分'],
+             ['recent','clock','最近播放'],['mostPlayed','chart','播放最多'],['queue','queue','播放队列']]
+            .map(([route,icon,label]) => `<button data-go="${route}">${I(icon)}${label}</button>`).join('')}
+          <button data-home-action="room">${I('disc')}唱片室</button>
+          <button data-hosted="tags">${I('tag')}标签编辑器</button>
+          <button data-home-action="add">${I('plus')}添加音乐</button>
+          <button data-home-action="classic">${I('taskbar')}经典界面</button>
+        </div>
+      </nav>
+      <strong class="m-only m-wordmark">Celeste</strong>
+      <button id="m-custom" title="自定义主页" aria-label="自定义主页">
+        <svg class="i" viewBox="0 0 24 24"><path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></svg>
+        <span>自定义主页</span>
+      </button>
       <div class="top-left">
         <div class="top-tools" aria-label="应用工具">
           <button class="ib" id="kobo-chain-btn" title="音频链路 · 信号路径"><svg class="i"><use href="#ki-chain"/></svg></button>
@@ -258,6 +286,7 @@
     </main>
 
     <footer class="transport" id="kobo-transport">
+      <div id="h-path" aria-label="音频链路"></div>
       <div class="tp-left">
         <div class="tp-art" id="kobo-tp-art" title="打开正在播放详情"><div class="cv" id="kobo-tp-cover"></div><span class="up-hint"><svg class="i"><use href="#ki-up"/></svg></span></div>
         <div class="ell">
@@ -318,9 +347,19 @@
   document.body.appendChild(koboRoot);
   koboRoot.querySelectorAll('[data-knav]').forEach(btn => {
     btn.setAttribute('aria-label', btn.dataset.tip);
-    const count = document.createElement('small');
-    count.className = 'home-count';
-    btn.append(count);
+  });
+
+  const libraryMenu = $('h-library');
+  libraryMenu.addEventListener('click', e => {
+    if (e.target.closest('button')) libraryMenu.hidePopover();
+    if (e.target.closest('[data-home-action=classic]')) setUiMode('classic');
+  });
+  libraryMenu.addEventListener('beforetoggle', e => {
+    if (e.newState !== 'open') return;
+    const anchor = $('h-nav').querySelector('[popovertarget]').getBoundingClientRect();
+    const rail = koboRoot.classList.contains('tablet');
+    libraryMenu.style.left = (rail ? anchor.right + 8 : anchor.left) + 'px';
+    libraryMenu.style.top = (rail ? Math.max(8, Math.min(anchor.top, innerHeight - 360)) : anchor.bottom + 8) + 'px';
   });
 
   // ---- Classic Return Pill (injected into the REAL .shell .header-actions) ----
@@ -943,6 +982,14 @@
       clearTimeout(searchTimer);
       $('kobo-search').value = state.query = '';
       koboRoot.classList.toggle('is-home', home);
+      if (!home) {
+        koboRoot.classList.remove('tablet');
+        $('m-editor')?.close();
+        $('h-ambient').replaceChildren();
+        $('kobo-scroll').onscroll = null;
+        koboRoot.classList.remove('h-docked');
+        libraryMenu.hidePopover();
+      }
     }
     // Reset hosted page when moving to a KŌBŌ native route
     if (HOSTED_PAGES[base]) {
