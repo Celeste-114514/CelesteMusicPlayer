@@ -29,17 +29,26 @@ namespace CelesteMusicPlayer
         /// <summary>DSD 整轨预加载缓存文件扩展名（DoP24 紧凑容器 WAV）。</summary>
         public const string DopCacheExtension = ".dop24.wav";
 
-        /// <summary>
-        /// 缓存根目录快照。用原子引用而非锁：AppSettingsStore.Changed 在设置保存持锁期内回调，
-        /// 若这里也用锁，会和「算根目录 → 读设置」形成锁序交叉，有死锁风险。
-        /// 竞态下最坏只是重复算一次，无害。
-        /// </summary>
-        private static List<string>? _cachedRoots;
+        // 每次设置变更换一份快照。旧扫描即使稍后才读完，也不会覆盖新配置。
+        private sealed record RootSet(string[] Internal, string WebDav);
+        private static Lazy<RootSet> _roots = new(ReadRoots);
+        private static RootSet Roots => Volatile.Read(ref _roots).Value;
 
         static LibraryPathGuard()
         {
-            // 设置变更（用户改了缓存目录）后立即失效重算
-            AppSettingsStore.Changed += () => Volatile.Write(ref _cachedRoots, null);
+            AppSettingsStore.Changed += () => Volatile.Write(ref _roots, new Lazy<RootSet>(ReadRoots));
+        }
+
+        private static RootSet ReadRoots()
+        {
+            var settings = AppSettingsStore.Load();
+            string dsd = Normalize(string.IsNullOrWhiteSpace(settings.DsdCachePath)
+                ? AppCachePaths.DsdDefaultCacheRoot : settings.DsdCachePath);
+            string transcode = Normalize(AppCachePaths.TranscodeCacheDir);
+            string webDav = Normalize(string.IsNullOrWhiteSpace(settings.WebDavCacheDir)
+                ? AppCachePaths.WebDavCacheDefaultRoot : settings.WebDavCacheDir);
+            return new RootSet(string.Equals(dsd, transcode, StringComparison.OrdinalIgnoreCase)
+                ? [transcode] : [dsd, transcode], webDav);
         }
 
         private static string Normalize(string? path)
@@ -62,70 +71,16 @@ namespace CelesteMusicPlayer
             return Path.TrimEndingDirectorySeparator(trimmed);
         }
 
-        /// <summary>DSD DoP 缓存实际根目录（设置里为空就用默认）。
-        /// 原取自 DsdPreloadService.CacheRoot，为切断对音频引擎的依赖在此等价内联。</summary>
-        private static string DsdCacheRoot
-        {
-            get
-            {
-                string? custom = AppSettingsStore.Load().DsdCachePath ?? string.Empty;
-                custom = custom.Trim();
-                return string.IsNullOrEmpty(custom) ? AppCachePaths.DsdDefaultCacheRoot : custom;
-            }
-        }
-
-        /// <summary>WebDAV 下载缓存实际根目录（设置里为空就用默认）。</summary>
-        private static string WebDavRoot
-        {
-            get
-            {
-                string? custom = AppSettingsStore.Load().WebDavCacheDir;
-                return Normalize(string.IsNullOrWhiteSpace(custom) ? AppCachePaths.WebDavCacheDefaultRoot : custom);
-            }
-        }
-
-        /// <summary>纯内部缓存根目录：DSD DoP 缓存 + FFmpeg 转码缓存。</summary>
-        public static IReadOnlyList<string> CacheRoots
-        {
-            get
-            {
-                List<string>? cached = Volatile.Read(ref _cachedRoots);
-                if (cached != null)
-                {
-                    return cached;
-                }
-
-                var roots = new List<string>();
-
-                void Add(string? p)
-                {
-                    string n = Normalize(p);
-                    if (n.Length > 0 && !roots.Any(r => string.Equals(r, n, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        roots.Add(n);
-                    }
-                }
-
-                // DSD 整轨 DoP WAV 缓存（默认 D:\CelesteDsdCache，设置里可改）
-                // 路径真值走 AppCachePaths —— 不引用 DsdPreloadService/FfmpegDecoderBackend，
-                // 否则曲库层会被拖进整个音频引擎（W6 迁出）。
-                Add(DsdCacheRoot);
-
-                // FFmpeg 转码缓存（%LOCALAPPDATA%\CelesteMusicPlayer\TranscodeCache）
-                Add(AppCachePaths.TranscodeCacheDir);
-
-                Volatile.Write(ref _cachedRoots, roots);
-                return roots;
-            }
-        }
+        public static IReadOnlyList<string> CacheRoots => Roots.Internal;
 
         /// <summary>应被挡在媒体库之外的缓存根目录全集（DSD / 转码 / WebDAV）。</summary>
         public static IReadOnlyList<string> LibraryExcludedRoots
         {
             get
             {
-                var all = new List<string>(CacheRoots);
-                string webdav = WebDavRoot;
+                var roots = Roots;
+                var all = new List<string>(roots.Internal);
+                string webdav = roots.WebDav;
                 if (webdav.Length > 0 && !all.Any(r => string.Equals(r, webdav, StringComparison.OrdinalIgnoreCase)))
                 {
                     all.Add(webdav);
@@ -135,90 +90,48 @@ namespace CelesteMusicPlayer
             }
         }
 
-        private static bool IsUnderAnyRoot(string normalized)
-        {
-            foreach (string root in CacheRoots)
-            {
-                if (string.Equals(normalized, root, StringComparison.OrdinalIgnoreCase)
-                    || normalized.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
+        // 比较目录边界，避免为每首歌反复拼接分隔符，也不能把同名前缀的相邻目录当作缓存。
+        private static bool Under(string path, string root) =>
+            root.Length > 0 && path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+            && (path.Length == root.Length || Path.EndsInDirectorySeparator(root)
+                || path[root.Length] == Path.DirectorySeparatorChar);
 
+        private static bool IsInternal(string path, RootSet roots)
+        {
+            foreach (string root in roots.Internal)
+                if (Under(path, root)) return true;
             return false;
         }
 
-        /// <summary>该目录是否是（或位于）内部缓存目录（DSD / 转码 / WebDAV 缓存）。</summary>
-        public static bool IsInternalCacheDir(string? dir)
+        private static bool IsExcludedPath(string path)
         {
-            string n = Normalize(dir);
-            if (n.Length == 0)
-            {
-                return false;
-            }
-
-            if (IsUnderAnyRoot(n))
-            {
-                return true;
-            }
-
-            string webdav = WebDavRoot;
-            return webdav.Length > 0
-                && (string.Equals(n, webdav, StringComparison.OrdinalIgnoreCase)
-                    || n.StartsWith(webdav + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+            if (path.Length == 0) return false;
+            var roots = Roots;
+            return IsInternal(path, roots) || Under(path, roots.WebDav);
         }
 
-        /// <summary>
-        /// 纯内部产物：DSD DoP 缓存文件 / 转码缓存 / 任何 *.dop24.wav。
-        /// 这些连播放队列都不进（用户没有理由直接播它们）。
-        /// </summary>
+        public static bool IsInternalCacheDir(string? dir) => IsExcludedPath(Normalize(dir));
+
+        // 纯内部产物连播放队列也不能进。WebDAV 文件则只从本地音乐库排除。
         public static bool IsInternalCacheFile(string? path)
         {
             string n = Normalize(path);
-            if (n.Length == 0)
-            {
-                return false;
-            }
-
-            // 名字兜底：不管缓存目录配在哪，*.dop24.wav 一律认作内部产物
-            if (n.EndsWith(DopCacheExtension, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            return IsUnderAnyRoot(n);
+            return n.Length > 0 && (n.EndsWith(DopCacheExtension, StringComparison.OrdinalIgnoreCase)
+                || IsInternal(n, Roots));
         }
 
-        /// <summary>
-        /// WebDAV 下载缓存文件（用户的网络音乐库内容，本地唯一副本）。
-        /// 不进媒体库，但允许留在播放队列。
-        /// </summary>
         public static bool IsWebDavCacheFile(string? path)
         {
             string n = Normalize(path);
-            if (n.Length == 0 || IsInternalCacheFile(n))
-            {
-                return false;
-            }
-
-            string root = WebDavRoot;
-            if (root.Length == 0)
-            {
-                return false;
-            }
-
-            return string.Equals(n, root, StringComparison.OrdinalIgnoreCase)
-                || n.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            if (n.Length == 0 || n.EndsWith(DopCacheExtension, StringComparison.OrdinalIgnoreCase)) return false;
+            var roots = Roots;
+            return Under(n, roots.WebDav) && !IsInternal(n, roots);
         }
 
-        /// <summary>
-        /// 是否应被挡在媒体库之外：纯内部产物 + WebDAV 下载缓存。
-        /// 曲库扫描、会话恢复、手动添加、标签索引，统一用这个口径。
-        /// </summary>
         public static bool IsLibraryExcludedFile(string? path)
         {
-            return IsInternalCacheFile(path) || IsWebDavCacheFile(path);
+            string n = Normalize(path);
+            return n.EndsWith(DopCacheExtension, StringComparison.OrdinalIgnoreCase) || IsExcludedPath(n);
         }
     }
 }

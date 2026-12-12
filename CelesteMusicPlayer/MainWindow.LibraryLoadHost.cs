@@ -39,138 +39,94 @@ public sealed partial class MainWindow
 
         // W13 第三十四刀：曲库加载
 
-        /// <summary>
-        /// 启动时恢复曲库：先恢复上次打开的文件夹 / 文件列表，
-        /// 再把手动加入音乐库的散装文件补进来（它们不在任何被扫描的文件夹里）。
-        /// </summary>
-        private async Task RestoreLastLibraryAsync()
+        private sealed record StartupLibrary(string? Folder, PlaylistBuildResult Tracks);
+        private sealed record LibraryRestore(Task<StartupLibrary?> Session, string[] Roots, Task<List<string>> Scan);
+        private LibraryRestore? _startupLibrary;
+
+        private static LibraryRestore BeginLibraryRestore()
         {
-            // 一次性自愈：清掉历史版本写进曲库会话/索引的内部缓存路径（DSD DoP 缓存等），
-            // 否则每次重启都会把缓存文件夹恢复进音乐库（表现为专辑艺术家页多出「未知艺术家」）。
             LibrarySessionStore.SelfHealInternalCachePaths();
-
-            await RestoreLastLibraryCoreAsync();
-            await AppendManualLibraryFilesAsync();
-            await AppendMediaFolderTracksAsync();
-
-            // 启动时「恢复播放」跑在曲库补齐之前：那一刻 _playlist 还是空的，
-            // 状态栏按钮会把刚开始放的这首判成"不在音乐库"，然后就一直挂在「添加到音乐库」上
-            // （媒体库文件夹是几秒后才补进来的，补完没人重算）。
-            // 曲库定型后在这里统一重算一次，顺便覆盖手动加入 / 媒体库文件夹两条补入路径。
-            UpdateAddToLibraryButtonVisibility();
+            string[] roots = MediaFolderRoots();
+            return new LibraryRestore(Task.Run(PrepareStartupLibraryAsync), roots, Task.Run(() => ScanMediaFolders(roots)));
         }
 
-        /// <summary>恢复上次打开的文件夹或音频文件列表。</summary>
-        private async Task RestoreLastLibraryCoreAsync()
+        // 窗口和音频设备初始化期间只准备数据。后台任务不读取窗口或改动播放列表。
+        private static async Task<StartupLibrary?> PrepareStartupLibraryAsync()
         {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            if (!AppSettingsStore.Load().RestoreLibrary) return null;
+            var state = LibrarySessionStore.TryLoad();
+            if (state == null) return null;
+
+            string? folder = Directory.Exists(state.FolderPath) ? state.FolderPath : null;
+            bool folderMode = folder != null && string.Equals(state.Mode, "folder", StringComparison.OrdinalIgnoreCase);
+            // 后续并行读取文件大小和修改时间时已检查存在性，避免再串行打开每个路径。
+            string[] paths = folderMode ? LibraryFolderScan.AudioFiles(folder!).ToArray() : state.FilePaths.ToArray();
+            long pathsMs = timer.ElapsedMilliseconds;
+            var built = await BuildPlaylistItemsAsync(paths, new HashSet<string>(StringComparer.OrdinalIgnoreCase))
+                .ConfigureAwait(false);
+            // 文件列表可能包含暂时离线的旧路径。与原先预先过滤不存在文件一样，保留其索引。
+            if (!folderMode) built.Missing.Clear();
+            if (folderMode && paths.Length > 0) LibrarySessionStore.SaveFolder(folder!, paths);
+            AppLog.Info(LogCategory.App, $"[perf] library-session paths={paths.Length} tracks={built.Items.Count} hits={built.IndexHits} pathsMs={pathsMs} elapsedMs={timer.ElapsedMilliseconds}");
+            return new StartupLibrary(folder, built);
+        }
+
+        private async Task RestoreLastLibraryAsync()
+        {
+            var pending = _startupLibrary ?? BeginLibraryRestore();
+            _startupLibrary = null;
             try
             {
-                AppSettingsState settings = AppSettingsStore.Load();
-                if (!settings.RestoreLibrary)
+                if (await pending.Session is { } library)
                 {
-                    await RestoreLastPlayingTrackAsync();
-                    ApplyStartupOverlayWindows();
-                    return;
+                    if (library.Folder != null) _browseFolderPath = library.Folder;
+                    if (library.Tracks.Items.Count > 0) ApplyStartupLibrary(library.Tracks);
                 }
-
-                LibrarySessionState? state = LibrarySessionStore.TryLoad();
-                if (state == null)
-                {
-                    await RestoreLastPlayingTrackAsync();
-                    ApplyStartupOverlayWindows();
-                    return;
-                }
-
-                // 文件夹分类根目录：只要曾选择过文件夹就恢复
-                if (!string.IsNullOrWhiteSpace(state.FolderPath) && Directory.Exists(state.FolderPath))
-                {
-                    _browseFolderPath = state.FolderPath;
-                }
-
-                string[] paths;
-                if (string.Equals(state.Mode, "folder", StringComparison.OrdinalIgnoreCase)
-                    && !string.IsNullOrWhiteSpace(state.FolderPath)
-                    && Directory.Exists(state.FolderPath))
-                {
-                    string folderPath = state.FolderPath;
-                    paths = await Task.Run(() => LibraryFolderScan.AudioFiles(folderPath).ToArray());
-                    if (paths.Length == 0)
-                    {
-                        await RestoreLastPlayingTrackAsync();
-                        ApplyStartupOverlayWindows();
-                        return;
-                    }
-
-                    await LoadLibraryFilesAsync(paths);
-                    LibrarySessionStore.SaveFolder(folderPath, paths);
-                    await RestoreLastPlayingTrackAsync();
-                    ApplyStartupOverlayWindows();
-                    return;
-                }
-
-                paths = (state.FilePaths ?? new List<string>())
-                    .Where(p => !string.IsNullOrWhiteSpace(p) && System.IO.File.Exists(p))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-
-                if (paths.Length == 0)
-                {
-                    await RestoreLastPlayingTrackAsync();
-                    ApplyStartupOverlayWindows();
-                    return;
-                }
-
-                await LoadLibraryFilesAsync(paths);
-                await RestoreLastPlayingTrackAsync();
-                ApplyStartupOverlayWindows();
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"恢复曲库失败: {ex.Message}");
-                try
-                {
-                    ApplyStartupOverlayWindows();
-                }
-                catch (Exception caught) { global::CelesteMusicPlayer.StartupLog.WriteException("MainWindow.xaml.cs", caught); }
+                StartupLog.WriteException("MainWindow.RestoreLibrary", ex);
             }
+
+            // 先恢复队列和当前曲目。等待封面、歌词时可继续补库，外部文件仍等两边完成才播放。
+            Task playback = RestorePlaybackAndOverlaysAsync();
+            await AppendManualLibraryFilesAsync();
+            await AppendMediaFolderTracksAsync(pending);
+            await playback;
+            UpdateAddToLibraryButtonVisibility();
         }
 
-        /// <summary>
-        /// 把「媒体库」里配的每个文件夹的音频补进音乐库。
-        /// 之前只有「选择文件夹」那条路会把歌收进库，往媒体库里加文件夹只是记了个路径：
-        /// 于是文件夹在媒体库页面看得见，里面的歌却一首都不在「我的音乐库」里。
-        /// 这里每次都按设置重扫一遍（文件夹列表本身存在设置里，不用往曲库会话里塞路径），
-        /// 只补库里还没有的，已经在库的原样不动。
-        /// </summary>
-        private async Task AppendMediaFolderTracksAsync()
+        private async Task RestorePlaybackAndOverlaysAsync()
+        {
+            await RestoreLastPlayingTrackAsync();
+            try { ApplyStartupOverlayWindows(); }
+            catch (Exception ex) { StartupLog.WriteException("MainWindow.StartupOverlay", ex); }
+        }
+
+        private static string[] MediaFolderRoots() =>
+            (AppSettingsStore.Load().LibraryWatchFolders ?? new List<string>())
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+        private static List<string> ScanMediaFolders(string[] roots)
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            // AudioFiles 已跳过内部缓存。缺失文件由构建条目的指纹检查剔除。
+            var scanned = roots.SelectMany(LibraryFolderScan.AudioFiles).ToList();
+            AppLog.Info(LogCategory.App, $"[perf] library-folders paths={scanned.Count} elapsedMs={timer.ElapsedMilliseconds}");
+            return scanned;
+        }
+
+        private async Task AppendMediaFolderTracksAsync(LibraryRestore? pending = null)
         {
             try
             {
-                List<string> roots = (AppSettingsStore.Load().LibraryWatchFolders ?? new List<string>())
-                    .Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-
-                if (roots.Count == 0)
-                {
-                    return;
-                }
-
-                List<string> scanned = await System.Threading.Tasks.Task.Run(() =>
-                {
-                    var list = new List<string>();
-                    foreach (string root in roots)
-                    {
-                        list.AddRange(FilterLibraryPaths(LibraryFolderScan.AudioFiles(root)));
-                    }
-
-                    return list;
-                });
-
-                if (scanned.Count == 0)
-                {
-                    return;
-                }
+                // 启动监听时可能把上次打开的文件夹加入设置。此时以更新后的根目录为准。
+                var scanned = pending == null ? await Task.Run(() => ScanMediaFolders(MediaFolderRoots())) : await pending.Scan;
+                if (pending != null && !pending.Roots.SequenceEqual(MediaFolderRoots(), StringComparer.OrdinalIgnoreCase))
+                    scanned = await Task.Run(() => ScanMediaFolders(MediaFolderRoots()));
+                if (scanned.Count == 0) return;
 
                 var known = new HashSet<string>(_playlist.Select(i => i.FilePath), StringComparer.OrdinalIgnoreCase);
                 string[] missing = scanned
@@ -180,7 +136,7 @@ public sealed partial class MainWindow
 
                 if (missing.Length == 0)
                 {
-                    StartupLog.Write($"[library] 媒体库文件夹 {roots.Count} 个根，扫到 {scanned.Count} 首，都在库里了");
+                    StartupLog.Write($"[library] 媒体库文件夹扫到 {scanned.Count} 首，都在库里了");
                     return;
                 }
 
@@ -190,11 +146,16 @@ public sealed partial class MainWindow
                 // 以前这里走 LoadAndAddFiles 的 UI 线程逐个同步解析：3609 首要卡十几秒，
                 // 而且解析结果不写索引——下次启动原样再卡一遍（2026-10-09 用户实测反馈）。
                 var sw = System.Diagnostics.Stopwatch.StartNew();
+                // 只对真正缺少的曲目应用时长筛选，避免重复打开已入库的音频。
+                var settings = AppSettingsStore.Load();
+                if (settings.IgnoreTooShortOnUpdate && settings.FileTooShortSec > 0)
+                    missing = await Task.Run(() => FilterLibraryPaths(missing));
                 PlaylistBuildResult built = await BuildPlaylistItemsAsync(missing, known);
+                if (settings.RemoveMissingOnUpdate) built.Missing.Clear();
 
                 if (built.Items.Count == 0)
                 {
-                    StartupLog.Write($"[library] 媒体库文件夹 {roots.Count} 个根，扫到 {scanned.Count} 首，无一可解析");
+                    StartupLog.Write($"[library] 媒体库文件夹扫到 {scanned.Count} 首，无一可解析");
                     return;
                 }
 
@@ -210,7 +171,7 @@ public sealed partial class MainWindow
                     _playlistViewSource = null;
                 }
 
-                foreach (PlaylistItem it in CueTrackExpansion.Expand(built.Items))
+                foreach (PlaylistItem it in built.Items)
                 {
                     _playlist.Add(it);
                 }
@@ -446,7 +407,7 @@ public sealed partial class MainWindow
         /// 后台线程批量构建播放条目：优先命中 SQLite 标签索引，只对「索引里没有、或文件被改动过」的才真正解析标签。
         /// 首次运行索引为空，行为与原来的全量解析一致；之后启动绝大多数文件可跳过 TagLib 解析。
         /// </summary>
-        private System.Threading.Tasks.Task<PlaylistBuildResult> BuildPlaylistItemsAsync(
+        private static System.Threading.Tasks.Task<PlaylistBuildResult> BuildPlaylistItemsAsync(
             string[] filePaths,
             System.Collections.Generic.ISet<string> knownPaths,
             System.Action<int, int>? onProgress = null)
@@ -603,18 +564,15 @@ public sealed partial class MainWindow
                     }
                 }
 
+                // 分轨会查同名 .cue 文件，留在后台做。写回索引的 Fresh 仍按源文件计数。
                 result.Fresh.AddRange(fresh);
+                result.Items = CueTrackExpansion.Expand(result.Items);
                 return result;
             });
         }
 
-        /// <summary>启动恢复曲库：后台读标签 + 批量写入列表（不逐条触发 UI 刷新），随后由调用方恢复上次播放。</summary>
-        private async System.Threading.Tasks.Task LoadLibraryFilesAsync(string[] paths)
+        private void ApplyStartupLibrary(PlaylistBuildResult built)
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            var known = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
-            PlaylistBuildResult built = await BuildPlaylistItemsAsync(paths, known);
-
             bool rebounded = ReferenceEquals(_playlistViewSource, _playlist);
             if (rebounded)
             {
@@ -622,8 +580,6 @@ public sealed partial class MainWindow
             }
 
             _playlist.Clear();
-            // CUE 分轨展开（设置关时原样返回）；Fresh 写索引用的是文件级元数据，不受影响
-            built.Items = CueTrackExpansion.Expand(built.Items);
             foreach (PlaylistItem it in built.Items)
             {
                 _playlist.Add(it);
@@ -634,9 +590,6 @@ public sealed partial class MainWindow
                 _playlistViewSource = _playlist;
             }
 
-            StartupLog.Write($"[library] 后台加载完成：扫描 {paths.Length} 个路径，入库 {built.Items.Count} 首"
-                + $"（索引命中 {built.IndexHits} 首，实际解析 {built.Fresh.Count} 首），"
-                + $"列表共 {_playlist.Count} 首，耗时 {sw.ElapsedMilliseconds} ms");
             ApplyCategoryView();
 
             // 索引写回放到后台：不拖慢启动，失败也不影响播放

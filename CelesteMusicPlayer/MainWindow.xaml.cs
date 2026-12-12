@@ -564,6 +564,7 @@ namespace CelesteMusicPlayer
             MiniPlayerBridge.Attach(this);
             // 启动加载遮罩：XAML 里默认就是 Visible，这里只负责上色/挂点击/起兜底定时器
             SetupStartupLoading();
+            _startupLibrary = BeginLibraryRestore();
             InitializeSrcUi();
             InitializeOutputBufferUi();
             StartAudioDeviceWatcher();
