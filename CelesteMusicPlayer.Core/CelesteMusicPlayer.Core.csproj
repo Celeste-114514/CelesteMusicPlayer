@@ -22,6 +22,7 @@
     <Compile Include="../CelesteMusicPlayer/AudioChainFormat.cs" Link="AudioChainFormat.cs" />
     <Compile Include="../CelesteMusicPlayer/AudioInfoFormatter.cs" Link="AudioInfoFormatter.cs" />
     <Compile Include="../CelesteMusicPlayer/AudioPlaybackEngine.cs" Link="AudioPlaybackEngine.cs" />
+    <Compile Include="../CelesteMusicPlayer/StreamingWaveReader.cs" Link="StreamingWaveReader.cs" />
     <Compile Include="../CelesteMusicPlayer/AudioSignalPath.cs" Link="AudioSignalPath.cs" />
     <Compile Include="../CelesteMusicPlayer/ConvolutionProcessor.cs" Link="ConvolutionProcessor.cs" />
     <Compile Include="../CelesteMusicPlayer/CoverCacheLayout.cs" Link="CoverCacheLayout.cs" />
