@@ -129,8 +129,68 @@ cmake --build /tmp/host --config Release
 
 ## 7. 现状与备注
 
-- **当前 Gyan 9.1 已装好且实测可用**（编译 + 启动都通过），所以**不阻塞 A2 推进**。
-  自编版可以并行做，做好后换 `ECHO_FFMPEG_ROOT` 指向即可。
-- 授权：FFmpeg 是 LGPL/GPL；你的配置用了 `--enable-gpl` 和若干 `lib*`（mp3lame/openmpt/vorbis/opus/cdio），
-  各自的许可要留意（libmp3lame 是 LGPL，libopus 是 BSD，libcdio 是 GPL）。
-  现有单文件版已经这么发了，保持一致即可。
+### ✅ 已完成（2026-12-13 实测）
+
+**自编成功**，产物在 `C:\celeste-ffmpeg`（源码与构建在 `C:\celeste-build\ffmpeg-8.1.4`）：
+
+| 库 | 版本 | DLL |
+|---|---|---|
+| avcodec | 62 | `avcodec-62.dll` |
+| avformat | 62 | `avformat-62.dll` |
+| avutil | 60 | `avutil-60.dll` |
+| swresample | 6 | `swresample-6.dll` |
+
+- **体积**：四个 DLL 合计 **约 3.8MB**；加上 `echo-audio-host.exe`（1.7MB）
+  **整套 5.5MB**。对比 Gyan 完整版 250MB+，缩小约 **45 倍**。
+- **ECHO 链接验证通过**：用自编库重新编出 `echo-audio-host.exe`，零编译错误，
+  启动正常（识别真实声卡、进入 JSON-RPC 守护模式、能力位独占/ASIO/原生DSP 均就绪）。
+
+### 实际用的配置（可复现）
+
+```bash
+./configure --toolchain=msvc \
+  --disable-static --enable-shared \
+  --disable-debug --disable-doc --disable-programs \
+  --disable-network --disable-swscale --disable-avfilter \
+  --disable-everything \
+  --enable-swresample \
+  --enable-decoder=ape,wavpack,tak,tta,dsd_lsbf,dsd_msbf,dsd_lsbf_planar,dsd_msbf_planar,opus,mp2,mp2float,mp3,mp3float,amrnb,amrwb,flac,alac,aac,ac3,eac3,dca,mlp,truehd,shorten,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16le_planar,pcm_f32be,pcm_s24be,pcm_mulaw,pcm_alaw,pcm_u8 \
+  --enable-demuxer=ape,wv,tta,mpc,dsf,mp3,amr,flac,aiff,wav,ogg,matroska,au,caf,mov,aac,ac3,eac3,concat,data \
+  --enable-parser=aac,ac3,flac,mpegaudio,opus,vorbis \
+  --enable-protocol=file,pipe \
+  --prefix=C:/celeste-ffmpeg
+```
+
+**与原单文件配置的差异**（都是必须的）：
+- `--disable-static --enable-shared` + `--toolchain=msvc`（要 DLL + MSVC 导入库）。
+- `--disable-everything` + 显式白名单：只做解码，不编编码器/滤镜/程序。
+- `--disable-avfilter`：ECHO 实测**不链接、不使用** avfilter（只链
+  avformat/avcodec/swresample/avutil）。
+- **去掉了** `--enable-libmp3lame/libopenmpt/libvorbis/libopus/libcdio`：
+  本机没有这些外部库，保留会导致 configure 失败。
+
+### ⚠ 踩过的三个坑（复现时注意）
+
+1. **解码器改名/移除**（8.0.git → 8.1.4）：
+   `amr_nb`/`amr_wb` → **`amrnb`/`amrwb`**；`musepack7`/`musepack8`/`optimfrog`
+   **已移除**（configure 给了就会失败或静默忽略）。
+2. **demuxer 名单**：8.1.4 里**没有独立的** `dff`/`opus`/`mp2`/`mp4`/`m4a` 解复用器
+   —— mp4/m4a 由 `mov` 覆盖；opus 在 ogg 里。**DFF（.dff）当前无解复用器**，
+   我们的 DSD 走自研 `DsdNativeReader`，不依赖 ffmpeg，但"转 PCM"路径要留意。
+3. **Windows make 的依赖跟踪会炸**：`ffbuild/config.mak` 里生成 `.d` 的 awk 表达式
+   含反斜杠，make 折叠后变成非法正则（`gsub(/\/, "/")`）→ 编译直接失败。
+   一次性构建不需要增量依赖，把 `CCDEP/CXXDEP/ASDEP/HOSTCCDEP` 四行改成
+   `=: > $(@:.o=.d)` 即可。
+
+### 工具链（都是 winget 装的）
+- `NASM.NASM` 3.02（x86 汇编，FFmpeg 必需）
+- `ezwinports.make` 4.4.1（本机原本没有 make）
+- MSVC 19.51（VS 2026 Community）+ Windows SDK 10.0.26100.0（本机原有）
+
+> 注意：`make install` **不会**安装 `.lib` 导入库（只装 `.def`），
+> 要手动从 `libavcodec/avcodec.lib` 等处拷到 `lib/`。
+
+### 授权
+FFmpeg 为 LGPL/GPL；本配置未启用任何外部 lib，保持 LGPL 即可（比原单文件版的
+`--enable-gpl` + 若干 lib 更干净）。
+
