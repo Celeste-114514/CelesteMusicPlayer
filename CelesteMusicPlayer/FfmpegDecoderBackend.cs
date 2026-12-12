@@ -182,7 +182,15 @@ namespace CelesteMusicPlayer
             string cacheDir = GetCacheDir();
             string partial = Path.Combine(cacheDir, Guid.NewGuid().ToString("N") + ".partial.wav");
             var timer = Stopwatch.StartNew();
-            string transcodeArgs = await BuildTranscodeArgsAsync(path, partial, outputMode, devicePreference);
+            bool sharedPcm = outputMode == HiFiOutputBackend.OutputMode.WasapiShared &&
+                !AudioPlaybackEngine.IsDsdFile(path);
+            Task<(int Rate, int Channels, int Bits)?>? sourceProbe = sharedPcm
+                ? Task.Run(() => ProbeSourceFormatAsync(path)) : null;
+            // The device mix format determines shared PCM output. Keep source probing
+            // alongside conversion so the signal-chain readout still shows the source format.
+            string transcodeArgs = sharedPcm
+                ? await Task.Run(() => BuildSharedPcmArgs(path, partial, devicePreference)).ConfigureAwait(false)
+                : await BuildTranscodeArgsAsync(path, partial, outputMode, devicePreference);
             long planMs = timer.ElapsedMilliseconds;
             // CUE 分轨区间注入（无区间时原样返回）；缓存键含参数指纹，自动按轨分开缓存
             transcodeArgs = InjectRangeOptions(transcodeArgs, startSeconds, lengthSeconds);
@@ -284,7 +292,20 @@ namespace CelesteMusicPlayer
                 }
             }
 
-            AppLog.Info(LogCategory.Audio, $"[perf] decode format={Path.GetExtension(path)} mode={outputMode} cacheHit={cacheHit} planMs={planMs} readyMs={timer.ElapsedMilliseconds}");
+            long wavReadyMs = timer.ElapsedMilliseconds;
+            if (sourceProbe != null)
+            {
+                var source = await sourceProbe.ConfigureAwait(false);
+                LastProbedSourceFormat = source is (int rate, int channels, int bits)
+                    ? new AudioFormat(rate, bits, channels, false) : null;
+                LastOriginalSourceDescription = source is (int sr, int ch, int width)
+                    ? $"{sr}hz / {width}bit / {ch}声道" : null;
+                LastTranscodePlan = null;
+                LastTranscodeWasFallback = false;
+                LastTranscodeTempoApplied = false;
+            }
+            AppLog.Info(LogCategory.Audio,
+                $"[perf] decode format={Path.GetExtension(path)} mode={outputMode} cacheHit={cacheHit} planMs={planMs} wavMs={wavReadyMs} readyMs={timer.ElapsedMilliseconds}");
             ScheduleCacheTrim(cacheDir);
             return targetWav;
         }
@@ -300,7 +321,9 @@ namespace CelesteMusicPlayer
 
                 string cacheDir = GetCacheDir();
                 string partial = Path.Combine(cacheDir, Guid.NewGuid().ToString("N") + ".partial.wav");
-                string transcodeArgs = await BuildTranscodeArgsAsync(path, partial, outputMode, devicePreference);
+                string transcodeArgs = outputMode == HiFiOutputBackend.OutputMode.WasapiShared && !AudioPlaybackEngine.IsDsdFile(path)
+                    ? await Task.Run(() => BuildSharedPcmArgs(path, partial, devicePreference)).ConfigureAwait(false)
+                    : await BuildTranscodeArgsAsync(path, partial, outputMode, devicePreference);
                 // CUE 分轨区间注入（无区间时原样返回）；缓存键含参数指纹，自动按轨分开缓存
                 transcodeArgs = InjectRangeOptions(transcodeArgs, startSeconds, lengthSeconds);
                 string key = GetCacheKey(path, transcodeArgs);
@@ -455,6 +478,13 @@ namespace CelesteMusicPlayer
 
         // ---- 以下为原 AudioPlaybackEngine 的私有纯函数，整段迁移，逻辑不变 ----
 
+        private static string BuildSharedPcmArgs(string path, string outputPath, string? devicePreference)
+        {
+            var mix = HiFiOutputBackend.GetDeviceMixFormat(devicePreference);
+            int rate = mix is (int deviceRate, _, _, _) && deviceRate > 0 ? deviceRate : 48000;
+            return $"-y -i \"{path}\" -vn -c:a pcm_f32le -ar {rate} -ac 2 \"{outputPath}\"";
+        }
+
         /// <summary>构建 ffmpeg 转码参数：按源位深输出原生 PCM（16bit→s16le / 24bit→s24le / 32bit→s32le），
         /// 保留源采样率与声道，供 WaveFileReader 原样直通（严格 bit-perfect）。探测失败回退 16/44.1/2。</summary>
         private async Task<string> BuildTranscodeArgsAsync(string srcPath, string dstPath, HiFiOutputBackend.OutputMode outputMode, string? devicePreference)
@@ -499,23 +529,6 @@ namespace CelesteMusicPlayer
                 LastOriginalSourceDescription = rate + "hz / " + bits + "bit / " + ch + "声道";
                 LastProbedSourceFormat = new AudioFormat(rate, bits, ch, false);
                 StartupLog.Write($"[转码] 源探测 {System.IO.Path.GetFileName(srcPath)} → {rate}hz/{bits}bit/{ch}ch");
-
-                // 共享模式：采样率对齐设备 MixFormat，声道固定 2（立体声），输出统一用 pcm_f32le（IEEE float）。
-                // 声道不再跟随设备 MixFormat：部分设备（HDMI/DP 外接显示器）会报告 6/8 声道，
-                // 转出的多声道 WAV 在立体声设备的共享模式下会被 IAudioClient::Initialize 拒绝
-                // （E_INVALIDARG / "Value does not fall within the expected range"），整首歌播放失败；
-                // 且多声道缓存体积是立体声的数倍。音乐源本身是立体声，共享模式下由系统混音器处理即可。
-                if (outputMode == HiFiOutputBackend.OutputMode.WasapiShared)
-                {
-                    var mix = HiFiOutputBackend.GetDeviceMixFormat(devicePreference);
-                    if (mix is (int mr, _, _, _) && mr > 0)
-                    {
-                        return string.Format("-y -i \"{0}\" -vn -c:a pcm_f32le -ar {1} -ac 2 \"{2}\"", srcPath, mr, dstPath);
-                    }
-
-                    // 设备 MixFormat 探测失败兜底：固定 48k/2ch float32（系统共享普遍支持）
-                    return string.Format("-y -i \"{0}\" -vn -c:a pcm_f32le -ar 48000 -ac 2 \"{1}\"", srcPath, dstPath);
-                }
 
                 // 严格按源位深输出（bit-perfect）：16→s16le、24→s24le、32→s32le。
                 string enc = bits switch { <= 16 => "pcm_s16le", <= 24 => "pcm_s24le", _ => "pcm_s32le" };

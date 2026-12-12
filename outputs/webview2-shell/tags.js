@@ -440,7 +440,7 @@
     if (!ids.length) return;
     ids.forEach(id => enriched.add(id));
     try {
-      const result = await req('read', { ids });
+      const result = await req('read', { ids, listOnly: true });
       if (generation !== state.generation) return;
       (result.tracks || []).forEach(fields => {
         if (!fields.ok) return;

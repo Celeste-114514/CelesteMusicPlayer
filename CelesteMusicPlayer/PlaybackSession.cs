@@ -84,12 +84,13 @@ namespace CelesteMusicPlayer
         /// 起播前把该下发的配置全部下发。返回给界面渲染用的快照。
         /// 顺序与原来一致：输出模式 → 设备 → EQ → DSP → FIR → ReplayGain。
         /// </summary>
-        internal async Task<PlaybackPreparation> PrepareAsync(PlaylistItem item)
+        internal async Task<PlaybackPreparation> PrepareAsync(PlaylistItem item, double sharedVolume)
         {
             AppSettingsState settings = AppSettingsStore.Load();
             AudioPlaybackEngine engine = EnsureEngine();
 
             outputMode.Apply(settings);
+            engine.SetSharedStartVolume(sharedVolume);
             engine.SetOutputDevicePreference(string.IsNullOrWhiteSpace(settings.OutputDeviceId) ? null : settings.OutputDeviceId);
 
             ApplySafely("EQ", () => engine.SetEqCurve(EqCurveStore.Load()));

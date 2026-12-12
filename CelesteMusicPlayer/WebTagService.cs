@@ -164,7 +164,13 @@ internal sealed class WebTagService(IWebTagHost host)
         }
 
         var filtered = items.ToArray();
-        var rows = WebTagSortRules.Sort(filtered, msg, (id, path) => WebTagFileService.ReadOne(id, path, false))
+        var indexed = WebTagSortRules.NeedsIndexedFields(msg)
+            ? WebTagFileService.ReadIndexedList(filtered.Where(pair => !pair.Value.IsRemote).Select(pair => pair.Value.FilePath))
+            : null;
+        var rows = WebTagSortRules.Sort(filtered, msg, (id, path) =>
+                indexed != null && indexed.TryGetValue(path, out var entry)
+                    ? WebTagFileService.CreateListRow(id, entry.Fields, entry.Size)
+                    : new { id, ok = false })
             .Skip(offset)
             .Take(limit)
             .Select(pair => new
@@ -197,6 +203,7 @@ internal sealed class WebTagService(IWebTagHost host)
     private static async Task<object> ReadAsync(JsonElement msg, IReadOnlyDictionary<string, PlaylistItem> tracks)
     {
         bool wantCover = msg.TryGetProperty("cover", out var coverElement) && coverElement.ValueKind == JsonValueKind.True;
+        bool listOnly = !wantCover && msg.TryGetProperty("listOnly", out var listElement) && listElement.ValueKind == JsonValueKind.True;
 
         var jobs = new List<(string Id, string? Path, bool Cover)>();
         if (msg.TryGetProperty("ids", out var idsElement) && idsElement.ValueKind == JsonValueKind.Array)
@@ -215,13 +222,21 @@ internal sealed class WebTagService(IWebTagHost host)
             return new { tracks = Array.Empty<object>() };
 
         var timer = Stopwatch.StartNew();
-        var rows = await Task.Run(() => jobs
-            .Select(job => job.Path == null
-                ? (object)new { id = job.Id, ok = false, error = "网络曲目暂不支持标签编辑。" }
-                : WebTagFileService.ReadOne(job.Id, job.Path, job.Cover))
-            .ToArray()).ConfigureAwait(true);
+        var rows = await Task.Run(() =>
+        {
+            var indexed = listOnly ? WebTagFileService.ReadIndexedList(jobs.Select(job => job.Path).OfType<string>()) : null;
+            return jobs.Select(job =>
+            {
+                if (job.Path == null)
+                    return (object)new { id = job.Id, ok = false, error = "网络曲目暂不支持标签编辑。" };
+                if (indexed == null) return WebTagFileService.ReadOne(job.Id, job.Path, job.Cover);
+                return indexed.TryGetValue(job.Path, out var entry)
+                    ? WebTagFileService.CreateListRow(job.Id, entry.Fields, entry.Size)
+                    : new { id = job.Id, ok = false, error = "无法读取标签。" };
+            }).ToArray();
+        }).ConfigureAwait(true);
         AppLog.Info(LogCategory.Lib,
-            $"[perf] tag-read files={jobs.Count} cover={wantCover} elapsedMs={timer.ElapsedMilliseconds}");
+            $"[perf] tag-read files={jobs.Count} cover={wantCover} listOnly={listOnly} elapsedMs={timer.ElapsedMilliseconds}");
 
         return new { tracks = rows };
     }

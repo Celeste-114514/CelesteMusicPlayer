@@ -144,6 +144,18 @@ namespace CelesteMusicPlayer
                     played_seconds REAL NOT NULL DEFAULT 0,
                     completed     INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS tag_list_index (
+                    file_path TEXT PRIMARY KEY COLLATE NOCASE,
+                    mtime_utc INTEGER NOT NULL,
+                    size INTEGER NOT NULL,
+                    bits INTEGER NOT NULL,
+                    rate INTEGER NOT NULL,
+                    bitrate INTEGER NOT NULL,
+                    composer TEXT NOT NULL,
+                    track_count INTEGER NOT NULL,
+                    bpm TEXT NOT NULL,
+                    comment TEXT NOT NULL
+                );
                 CREATE INDEX IF NOT EXISTS idx_playback_history_time
                     ON playback_history (played_at_utc DESC);
             ";
@@ -854,6 +866,90 @@ namespace CelesteMusicPlayer
             }
 
             return result;
+        }
+
+        internal readonly record struct TagFileStamp(long MtimeUtc, long Size);
+        internal sealed record TagListFields(int Bits, int Rate, int Bitrate, string Composer,
+            uint TrackCount, string Bpm, string Comment);
+
+        internal static Dictionary<string, TagListFields> LoadTagListIndex(
+            IReadOnlyDictionary<string, TagFileStamp> stamps)
+        {
+            var results = new Dictionary<string, TagListFields>(StringComparer.OrdinalIgnoreCase);
+            if (stamps.Count == 0) return results;
+            EnsureMigrated();
+            try
+            {
+                using var conn = Open(GetDbFilePath());
+                foreach (List<string> paths in Chunk(stamps.Keys, SqlChunkSize))
+                {
+                    using var cmd = conn.CreateCommand();
+                    var slots = new string[paths.Count];
+                    for (int i = 0; i < paths.Count; i++)
+                    {
+                        slots[i] = "$p" + i;
+                        cmd.Parameters.AddWithValue(slots[i], paths[i]);
+                    }
+                    cmd.CommandText =
+                        "SELECT file_path, mtime_utc, size, bits, rate, bitrate, composer, track_count, bpm, comment " +
+                        "FROM tag_list_index WHERE file_path IN (" + string.Join(',', slots) + ")";
+                    using var reader = cmd.ExecuteReader();
+                    while (reader.Read())
+                    {
+                        string path = reader.GetString(0);
+                        var stamp = new TagFileStamp(reader.GetInt64(1), reader.GetInt64(2));
+                        if (!stamps.TryGetValue(path, out var current) || current != stamp) continue;
+                        results[path] = new TagListFields(reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5),
+                            reader.GetString(6), (uint)reader.GetInt64(7), reader.GetString(8), reader.GetString(9));
+                    }
+                }
+            }
+            catch (Exception error) { AppLog.Warn(LogCategory.Lib, "标签列表索引无法读取：" + error.Message); }
+            return results;
+        }
+
+        internal static void StoreTagListIndex(List<(string Path, TagFileStamp Stamp, TagListFields Fields)> entries)
+        {
+            if (entries.Count == 0) return;
+            EnsureMigrated();
+            try
+            {
+                using var conn = Open(GetDbFilePath());
+                foreach (var batch in Chunk(entries, SqlChunkSize))
+                {
+                    using var transaction = conn.BeginTransaction();
+                    using var cmd = conn.CreateCommand();
+                    cmd.Transaction = transaction;
+                    cmd.CommandText = """
+                        INSERT INTO tag_list_index VALUES($path,$mtime,$size,$bits,$rate,$bitrate,$composer,$count,$bpm,$comment)
+                        ON CONFLICT(file_path) DO UPDATE SET
+                            mtime_utc=excluded.mtime_utc,size=excluded.size,bits=excluded.bits,rate=excluded.rate,
+                            bitrate=excluded.bitrate,composer=excluded.composer,track_count=excluded.track_count,
+                            bpm=excluded.bpm,comment=excluded.comment
+                        """;
+                    foreach (string name in new[] { "$path", "$composer", "$bpm", "$comment" })
+                        cmd.Parameters.Add(name, SqliteType.Text);
+                    foreach (string name in new[] { "$mtime", "$size", "$bits", "$rate", "$bitrate", "$count" })
+                        cmd.Parameters.Add(name, SqliteType.Integer);
+                    cmd.Prepare();
+                    foreach (var (path, stamp, fields) in batch)
+                    {
+                        cmd.Parameters["$path"].Value = path;
+                        cmd.Parameters["$mtime"].Value = stamp.MtimeUtc;
+                        cmd.Parameters["$size"].Value = stamp.Size;
+                        cmd.Parameters["$bits"].Value = fields.Bits;
+                        cmd.Parameters["$rate"].Value = fields.Rate;
+                        cmd.Parameters["$bitrate"].Value = fields.Bitrate;
+                        cmd.Parameters["$composer"].Value = fields.Composer;
+                        cmd.Parameters["$count"].Value = (long)fields.TrackCount;
+                        cmd.Parameters["$bpm"].Value = fields.Bpm;
+                        cmd.Parameters["$comment"].Value = fields.Comment;
+                        cmd.ExecuteNonQuery();
+                    }
+                    transaction.Commit();
+                }
+            }
+            catch (Exception error) { AppLog.Warn(LogCategory.Lib, "标签列表索引无法更新：" + error.Message); }
         }
 
         /// <summary>批量写入/更新标签索引。失败静默（索引只是加速手段，不是数据源）。</summary>

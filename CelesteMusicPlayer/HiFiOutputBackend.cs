@@ -1403,12 +1403,15 @@ namespace CelesteMusicPlayer
         /// 但**允许输出器协商容器**（如 24bit→PCM24-in-32，样本值逐位一致，DoP 标记不受影响）。
         /// 2026-09-24 实测：native2 原生内核拒绝 requireExact（"暂不支持 DSD/DoP 精确直出"），
         /// 而"允许协商容器 + 绕过 DSP"正是把缓存 WAV 导入媒体库播放那条已验证绿灯不卡的路。</summary>
-        public bool PlayWavAsync(string wavPath, OutputMode mode, string? deviceIdentifier = null, TimeSpan? seekTo = null, bool requireExact = false, bool sourceIsDsd = false, bool dopPayload = false, bool tempoShifted = false)
+        public bool PlayWavAsync(string wavPath, OutputMode mode, string? deviceIdentifier = null, TimeSpan? seekTo = null, bool requireExact = false, bool sourceIsDsd = false, bool dopPayload = false, bool tempoShifted = false,
+            float? initialSharedGain = null)
         {
             try
             {
                 LastNativeStartRc = 0; // 每次尝试归零；仅 native2 Init 失败时被写成真实 start 返回码
                 StopCore();
+                if (mode == OutputMode.WasapiShared && initialSharedGain.HasValue)
+                    _resumeVolume = Math.Clamp(initialSharedGain.Value, 0f, 1f);
 
                 // 2026-10-07 内存回收：切歌瞬间是安全窗口（StopCore 已把旧 reader 全部 Dispose，
                 // 旧数据无人引用）。共享模式下 GC 是「按需回收」，不会主动把内存还给系统，
@@ -2168,9 +2171,6 @@ namespace CelesteMusicPlayer
                 return;
             }
 
-            // 恢复前先把设备主音量压到很低，使重建起播就以低音量输出，避免恢复瞬间的全音量爆音；
-            // （独占下音量完全由 Windows 托盘/DAC 物理键控制，程序不写设备主音量，避免多次 select/暂停音量跳变到 0/100。）
-
             // 用缓存的激活参数完全重建输出，并在启动缓冲前定位到暂停点
             TimeSpan resumeAt = _pausedPosition;
             bool ok;
@@ -2196,9 +2196,6 @@ namespace CelesteMusicPlayer
             {
                 return;
             }
-
-            // 恢复用户音量的渐变由上层（MainWindow.FadeInEngineAfterResumeAsync）完成；
-            // 此处不直接 SetVolume(_resumeVolume)（否则会立刻回到全音量重新造成爆音）。
 
             _isPlaying = true;
             _positionTimer.Start();

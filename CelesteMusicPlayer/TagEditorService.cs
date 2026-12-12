@@ -616,6 +616,22 @@ namespace CelesteMusicPlayer
             model.Bpm = ReadBpm(file);
         }
 
+        internal static LibraryDb.TagListFields ReadTagListFields(string path)
+        {
+            if (TtaTagAccess.IsTtaPath(path))
+            {
+                var model = TtaTagAccess.Read(path);
+                return new LibraryDb.TagListFields(0, 0, 0, model.Composer, model.TrackCount, model.Bpm, model.Comment);
+            }
+
+            using var file = TagLib.File.Create(path);
+            var properties = file.Properties;
+            var tag = file.Tag;
+            return new LibraryDb.TagListFields(properties?.BitsPerSample ?? 0, properties?.AudioSampleRate ?? 0,
+                properties?.AudioBitrate ?? 0, TagEditModel.Join(CleanArray(tag.Composers)),
+                tag.TrackCount, ReadBpm(file), tag.Comment ?? "");
+        }
+
         // =====================================================================
         // 两个"没有统一属性"的字段：BPM 和同步歌词
         //

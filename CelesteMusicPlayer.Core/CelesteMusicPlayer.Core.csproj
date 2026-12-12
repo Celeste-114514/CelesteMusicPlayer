@@ -89,6 +89,7 @@
     <Compile Include="../CelesteMusicPlayer/FormatHelper.cs" Link="FormatHelper.cs" />
     <Compile Include="../CelesteMusicPlayer/HttpClients.cs" Link="HttpClients.cs" />
     <InternalsVisibleTo Include="CoreBoundaryRegression" />
+    <InternalsVisibleTo Include="TagEditTests" />
     <Compile Include="../CelesteMusicPlayer/PlaybackCommandRouter.cs" Link="PlaybackCommandRouter.cs" />
     <Compile Include="../CelesteMusicPlayer/MainWindowCoordinator.cs" Link="MainWindowCoordinator.cs" />
     <Compile Include="../CelesteMusicPlayer/LibraryDb.cs" Link="LibraryDb.cs" />

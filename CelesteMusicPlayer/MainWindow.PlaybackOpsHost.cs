@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -148,32 +148,6 @@ public sealed partial class MainWindow
                 return;
             }
 
-        }
-
-        /// <summary>引擎开播淡入（约 320ms 渐入到当前音量）。</summary>
-        private async Task FadeInEngineAsync()
-        {
-            try
-            {
-                // 独占/ASIO（bit-perfect）：设备主音量由用户拖动音量条设置，切歌不重置（避免拉回 100%）。
-                if (IsHiFiModeSelected())
-                {
-                    return;
-                }
-
-                // 共享用「用户持久化的真实音量」（防切模式后滑块被独占锁成 100% 导致巨声）。
-                // 共享引擎音量 = NAudio 软件增益 0..1。
-                double target = Math.Clamp(AppSettingsStore.Load().Volume, 0, 100) / 100.0;
-                const int steps = 8;
-                for (int i = 1; i <= steps; i++)
-                {
-                    _audioEngine?.SetVolume(target * i / steps);
-                    await Task.Delay(40);
-                }
-
-                _audioEngine?.SetVolume(target);
-            }
-            catch (Exception caught) { global::CelesteMusicPlayer.StartupLog.WriteException("MainWindow.xaml.cs", caught); }
         }
 
         private async Task MaybeAutoDownloadExtrasAsync(PlaylistItem item, List<LyricLine> existingLyrics, byte[]? coverBytes)

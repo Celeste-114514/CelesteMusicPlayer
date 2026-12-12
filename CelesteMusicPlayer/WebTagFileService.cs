@@ -138,6 +138,70 @@ namespace CelesteMusicPlayer
 
         public static string SniffImageMime(byte[] bytes) => TagEditorService.SniffImageMime(bytes);
 
+        internal static Dictionary<string, (LibraryDb.TagListFields Fields, long Size)> ReadIndexedList(
+            IEnumerable<string> paths)
+        {
+            var stamps = new Dictionary<string, LibraryDb.TagFileStamp>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+                if (TryReadStamp(path, out var stamp)) stamps[path] = stamp;
+
+            var cached = LibraryDb.LoadTagListIndex(stamps);
+            var result = new Dictionary<string, (LibraryDb.TagListFields, long)>(StringComparer.OrdinalIgnoreCase);
+            var fresh = new List<(string Path, LibraryDb.TagFileStamp Stamp, LibraryDb.TagListFields Fields)>();
+            foreach (var (path, stamp) in stamps)
+            {
+                if (cached.TryGetValue(path, out var fields))
+                {
+                    result[path] = (fields, stamp.Size);
+                    continue;
+                }
+                try
+                {
+                    fields = TagEditorService.ReadTagListFields(path);
+                    if (!TryReadStamp(path, out var current) || current != stamp) continue;
+                    result[path] = (fields, stamp.Size);
+                    // The legacy TTA reader can return empty fields on a transient read failure.
+                    if (!TtaTagAccess.IsTtaPath(path)) fresh.Add((path, stamp, fields));
+                }
+                catch (Exception error)
+                {
+                    AppLog.Warn(LogCategory.Lib, "无法读取标签表格字段：" + error.Message);
+                }
+            }
+            LibraryDb.StoreTagListIndex(fresh);
+            AppLog.Info(LogCategory.Lib, $"[perf] tag-index files={stamps.Count} hit={cached.Count} added={fresh.Count}");
+            return result;
+        }
+
+        internal static object CreateListRow(string id, LibraryDb.TagListFields fields, long size) => new
+        {
+            id,
+            ok = true,
+            bitDepth = fields.Bits > 0 ? fields.Bits + " bit" : "",
+            sampleRate = fields.Rate > 0 ? (fields.Rate / 1000.0).ToString("0.###", CultureInfo.InvariantCulture) + " kHz" : "",
+            bitrate = fields.Bitrate > 0 ? fields.Bitrate + " kbps" : "",
+            fileSize = Math.Round(size / 1048576.0, 2),
+            composer = fields.Composer,
+            trackCount = fields.TrackCount == 0 ? "" : fields.TrackCount.ToString(CultureInfo.InvariantCulture),
+            bpm = fields.Bpm,
+            comment = fields.Comment
+        };
+
+        internal static bool TryReadStamp(string path, out LibraryDb.TagFileStamp stamp)
+        {
+            stamp = default;
+            try
+            {
+                var file = new FileInfo(path);
+                if (!file.Exists) return false;
+                stamp = new LibraryDb.TagFileStamp(file.LastWriteTimeUtc.Ticks, file.Length);
+                return true;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+            catch (ArgumentException) { return false; }
+        }
+
         public static string? ResolvePath(IReadOnlyDictionary<string, PlaylistItem> tracks, string id)
         {
             if (!tracks.TryGetValue(id, out var item) || item.IsRemote)

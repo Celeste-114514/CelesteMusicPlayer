@@ -533,7 +533,8 @@ namespace CelesteMusicPlayer
                 _hifiOut.SetSrcQuality(st.SrcQuality);
                 _hifiOut.SetSrcDither(st.SrcDither);
                 if (_disposed || _startCancellation.IsCancellationRequested) return false;
-                bool ok = _hifiOut.PlayWavAsync(wavPath, _outputMode, _devicePreference, requireExact: requireExact, sourceIsDsd: sourceIsDsd, dopPayload: dopPayload, tempoShifted: tempoShifted);
+                bool ok = _hifiOut.PlayWavAsync(wavPath, _outputMode, _devicePreference, requireExact: requireExact, sourceIsDsd: sourceIsDsd, dopPayload: dopPayload, tempoShifted: tempoShifted,
+                    initialSharedGain: (float)_userVolume);
                 StartupLog.Write("HiFi播放 mode=" + _outputMode + " 设备=" + (_hifiOut.OutputDeviceName ?? "?") + " (pref=" + (_devicePreference ?? "默认") + ") ok=" + ok + (ok ? "" : " err=" + (_hifiOut.LastError ?? "")));
                 if (!ok)
                 {
@@ -923,6 +924,13 @@ namespace CelesteMusicPlayer
         }
 
         private double _userVolume = 1.0;
+
+        // Save the software gain without touching the previous output or the device master volume.
+        internal void SetSharedStartVolume(double volume)
+        {
+            if (_outputMode == HiFiOutputBackend.OutputMode.WasapiShared)
+                _userVolume = Math.Clamp(volume, 0.0, 1.0);
+        }
 
         /// <summary>音量 0..1：HiFi 输出走后端音量（软音量=DSP 采样级增益；否则端点音量）。</summary>
         public void SetVolume(double volume)

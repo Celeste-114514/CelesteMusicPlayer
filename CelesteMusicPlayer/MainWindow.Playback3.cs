@@ -76,14 +76,6 @@ namespace CelesteMusicPlayer
                 // 任务栏缩略图按钮：播放中 → 显示"暂停"图标（提示用户点暂停）
                 _taskbarButtons?.UpdatePlayPause(true);
 
-                // 独占下音量完全由 Windows 托盘/DAC 物理键控制，程序不写设备主音量(避免多次 select/暂停音量跳变到 0/100)；
-                // 仅共享模式在恢复时做软件增益淡入。
-                if (!IsHiFiModeSelected())
-                {
-                    double resumeTarget = _volumePercent / 100.0;
-                    _ = FadeInEngineAfterResumeAsync(resumeTarget);
-                }
-
                 return;
             }
 
@@ -1422,7 +1414,8 @@ namespace CelesteMusicPlayer
 
             // 引擎接线（建引擎 / 输出模式 / 设备 / EQ / DSP / 房间校正 / ReplayGain）全部在会话里。
             // 这里只要两样：给面板用的 ReplayGain 数据，以及"能不能刷读数"。
-            PlaybackPreparation preparation = await Session.PrepareAsync(item).ConfigureAwait(true);
+            double volume = _volumeStartupApplied ? _volumePercent : AppSettingsStore.Load().Volume;
+            PlaybackPreparation preparation = await Session.PrepareAsync(item, volume / 100.0).ConfigureAwait(true);
             long prepareMs = startTimer.ElapsedMilliseconds;
             _currentRgData = preparation.ReplayGain;
             if (preparation.ReplayGainApplied) DispatcherQueue.TryEnqueue(RefreshAudioFxRgInfo);
@@ -1472,7 +1465,6 @@ namespace CelesteMusicPlayer
                 // （放在淡入之前，避免先出声再跳造成爆音）
                 ApplyPendingStartPosition(item.FilePath);
 
-                _ = FadeInEngineAsync();
                 MediaSession.ConfigureTrack(item, playing: true);
                 _ = Session.PreloadNextAsync();
                 _startPlaybackInFlight = false;
@@ -1492,35 +1484,6 @@ namespace CelesteMusicPlayer
                         "无法播放该格式",
                         "内置 FFmpeg 解码器未找到。\n\n这通常是被杀毒软件（如火绒/360）拦截删除。\n请将程序目录下 Assets\\ffmpeg 文件夹加入杀毒软件信任区，然后重新打开程序。");
                 }
-            }
-        }
-
-        private async Task FadeInEngineAfterResumeAsync(double target)
-        {
-            // 防御：若读到的暂停音量异常(<=1%≈静音误判)，回退全音量，避免恢复后设备音量停在约 0 造成"系统托盘音量归0"。
-            if (target <= 0.01 || double.IsNaN(target))
-            {
-                target = 1.0;
-            }
-
-            target = Math.Clamp(target, 0.0, 1.0);
-            try
-            {
-                // 暂停恢复后独占会话重建，瞬时全音量可达造成爆音/音量暴增：
-                // 从较低音量极短渐变到目标，缓解瞬态。（仅暂停恢复路径调用，不影响常规切歌的 bit-perfect 直通。）
-                _audioEngine?.SetVolume(target * 0.18);
-                const int steps = 5;
-                for (int i = 1; i <= steps; i++)
-                {
-                    _audioEngine?.SetVolume(target * (0.18 + 0.82 * i / (double)steps));
-                    await Task.Delay(30);
-                }
-            }
-            catch (Exception caught) { global::CelesteMusicPlayer.StartupLog.WriteException("MainWindow.xaml.cs", caught); }
-            finally
-            {
-                // 无论 Fade 是否中断/异常，最终都恢复目标设备音量，避免停在 0.02 静音值
-                try { _audioEngine?.SetVolume(target); } catch (Exception caught) { global::CelesteMusicPlayer.StartupLog.WriteException("MainWindow.xaml.cs", caught); }
             }
         }
 
