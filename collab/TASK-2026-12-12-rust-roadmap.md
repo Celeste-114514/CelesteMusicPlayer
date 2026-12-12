@@ -52,20 +52,28 @@
 
 **本提交只新增文件，未接入起播路径，现有行为不变。**
 
-### P1-2 接入设计（待做）
+### 2026-12-12 P1-2：已接入引擎（开关默认关）
 
-约束：起播路径 `HiFiOutputBackend.PlayWavAsync` 目前以 `wavPath` 为入口
-（`OpenWaveSource(wavPath)` → `new SeamlessWaveProvider(_waveFile, wavPath)`）。
-流式源没有 WAV 路径，而 `Resume()` 依赖 `_activeWavPath` 重建输出，
-因此接入需要：
+提交 `a3334d1`（ECHO 加固）、`50df0a9`（输出后端接流式源）、`93550d9`（引擎入口+设置项）。
 
-1. 新增"源工厂"概念：`Func<TimeSpan, Task<WaveFileReader>>`，
-   起播与 Resume 共用；Resume 时按暂停点重开管道。
-2. 把 `PlayWavAsync` 里"打开源之后"的 200+ 行（BuildSrcChain / DSP 链 /
-   输出初始化）抽成不依赖 wavPath 的公共段，流式与整轨共用，避免复制两份。
-3. 开关控制（默认关），失败一律回退整轨 WAV 路径。
-4. 下一首无缝预载先继续走 WAV 路径（与流式当前曲混用即可，
-   `SeamlessWaveProvider.PrepareNext` 只要求同格式）。
-5. DSD 原生 / DoP 路径不动。
-6. ⚠ 实机验证（能出声、拖动、暂停恢复、连切）需要用户在真机确认，
-   沙箱内无法验证音频输出。
+**借鉴 ECHO 的两点**（`native/audio-host/src`）：
+- 起播预缓冲改为「攒够即播 + 超时放行」（`PcmRingAudioSource::shouldHoldForStartupPrebuffer`）。
+  旧写法硬超时抛异常，慢盘/高规格源会起播失败；现在超时也放行，缺口走欠载补静音。
+- 生产端加 generation 闸（`CachePcmProducer` 的 operationId+generation）。
+  seek/切歌重开后，旧管道的迟到失败不再算到新会话头上。
+
+**接入方式**：
+- `HiFiOutputBackend.PlayStreamSource(source, reopen, ...)`：流式源入口，
+  与整轨共用同一段建链逻辑（不复制第二份）。`PlayWavAsync` 增加可选 `preopenedSource`。
+- 流式源背后没有缓存 WAV，用哨兵值作会话身份；Resume 见到它改走"按暂停点重开管道"。
+- ⚠ **顺序坑**：`PlayWavAsync` 第一行就是 `StopCore()`，而 StopCore 会清流式工厂
+  → 工厂必须在起播成功**之后**回填；`Pause()` 走的也是 StopCore，工厂需跨它保存。
+- Seek 无需另开分支：流式源 `Position` setter 本身就是重开管道。
+- 设置项 `StreamingPlayback`（默认 false），Clone 已同步。
+
+**安全边界**：只覆盖共享模式；独占（采样率协商 + bit-perfect 判定）与 ASIO 未放开。
+任何失败（开关未开/非共享/DSD/探测不到时长/开管道失败/输出失败/意外异常）
+一律回退整轨 WAV 路径。解码参数与整轨共享模式同口径。
+
+**验证状态**：主工程构建 0 错误；流式源自测全绿。
+⚠ **尚未实机验证**（能否出声、拖动、暂停恢复、连切）—— 需用户在真机开开关确认。
