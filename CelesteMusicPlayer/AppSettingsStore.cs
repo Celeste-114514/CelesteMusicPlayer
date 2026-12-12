@@ -45,6 +45,13 @@ namespace CelesteMusicPlayer
         /// 仅对自动连续播放的自然换曲生效，手动切歌不淡化。</summary>
         public int CrossfadeMs { get; set; }
 
+        /// <summary>
+        /// 流式解码起播（P1）：普通格式不等整首转成 WAV，直接用 FFmpeg 管道出声。
+        /// **默认关闭** —— 打开后任何异常都回退到原有整轨 WAV 路径。
+        /// 只影响经 FFmpeg 的普通格式；DSD 原生 / DoP 路径不受此开关影响。
+        /// </summary>
+        public bool StreamingPlayback { get; set; }
+
         /// <summary>采样率升频目标（Hz）。0 = 关闭（源采样率原样输出）。
         /// 仅 WASAPI 独占模式生效；设备不支持目标采样率时自动退回不升频。</summary>
         public int SrcTargetHz { get; set; }
@@ -839,6 +846,7 @@ public Dictionary<string, string> CustomHotkeys { get; set; } = new();
             EnableSmtc = s.EnableSmtc,
             EnableGlobalHotkeys = s.EnableGlobalHotkeys,
             CrossfadeMs = s.CrossfadeMs,
+            StreamingPlayback = s.StreamingPlayback,
             PlaybackRate = s.PlaybackRate,
             PlaybackRatePreservePitch = s.PlaybackRatePreservePitch,
             StopWhenError = s.StopWhenError,

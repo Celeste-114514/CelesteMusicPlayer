@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -378,6 +379,15 @@ namespace CelesteMusicPlayer
                 status?.Invoke("DoP 直出不可用，转 PCM…");
             }
 
+            // ── 流式解码起播（P1）──────────────────────────────
+            // 普通格式不等整首转成 WAV，直接用 FFmpeg 管道出声。
+            // 开关默认关；任何一步失败都**回退到下面的整轨 WAV 路径**，绝不静默没声。
+            // DSD 路径在上面已各自返回/降级，不会走到这里。
+            if (TryStartStreamingPlayback(path, startSeconds, lengthSeconds, status))
+            {
+                return true;
+            }
+
             string? targetWav = await _decoder.TranscodeToWavAsync(path, _outputMode, _devicePreference, status, startSeconds, lengthSeconds).ConfigureAwait(false);
             if (string.IsNullOrEmpty(targetWav))
             {
@@ -506,6 +516,161 @@ namespace CelesteMusicPlayer
 
             // IsHiFiMode 恒为 true：旧 AudioGraph 输出路径已移除，HiFi 失败即最终失败。
             return false;
+        }
+
+        /// <summary>
+        /// 流式解码起播（P1）。成功返回 true；**任何失败都返回 false**，由调用方回退整轨 WAV 路径。
+        ///
+        /// 当前只覆盖「共享模式」这一条最安全的链路：共享模式本来就按设备混音格式重采样，
+        /// 不涉及独占的采样率协商与 bit-perfect 判定，出错面最小。
+        /// 独占 / ASIO 仍走整轨路径（等真机验证后再放开）。
+        /// </summary>
+        private bool TryStartStreamingPlayback(string path, double startSeconds, double lengthSeconds, Action<string>? status)
+        {
+            try
+            {
+                if (_disposed || _startCancellation.IsCancellationRequested) return false;
+
+                AppSettingsState settings = AppSettingsStore.Load();
+                if (!settings.StreamingPlayback)
+                {
+                    return false; // 开关默认关
+                }
+
+                // 只做共享模式：独占要采样率协商 + bit-perfect 判定，ASIO 驱动格式固定，
+                // 这两条留到实机验证过共享模式之后再放开。
+                if (_outputMode != HiFiOutputBackend.OutputMode.WasapiShared)
+                {
+                    return false;
+                }
+
+                if (IsDsdFile(path))
+                {
+                    return false; // DSD 走自己的原生 / DoP / PCM 路径
+                }
+
+                string? ffmpeg = FindFfmpeg();
+                if (string.IsNullOrWhiteSpace(ffmpeg) || !File.Exists(path))
+                {
+                    return false;
+                }
+
+                // 流式源必须知道总长才能给出 Length / "已读尽"判定；探测不到就回退整轨。
+                TimeSpan probed = _decoder.ProbeSourceDurationAsync(path).GetAwaiter().GetResult();
+                if (probed <= TimeSpan.Zero)
+                {
+                    StartupLog.Write("[流式] 探测不到源时长，回退整轨路径：" + Path.GetFileName(path));
+                    return false;
+                }
+
+                // 共享模式按设备混音格式出 PCM（与整轨 BuildSharedPcmArgs 同一口径）
+                var mix = HiFiOutputBackend.GetDeviceMixFormat(_devicePreference);
+                int rate = mix is (int deviceRate, _, _, _) && deviceRate > 0 ? deviceRate : 48000;
+                var format = NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(rate, 2);
+                long probedLength = (long)(probed.TotalSeconds * format.AverageBytesPerSecond);
+                if (probedLength <= 0)
+                {
+                    return false;
+                }
+
+                Func<TimeSpan, IEnumerable<string>> argsFactory = start => StreamingDecoderArguments(path, start, lengthSeconds, rate);
+                NAudio.Wave.WaveFileReader source;
+                try
+                {
+                    source = StreamingWaveReader.OpenAsync(ffmpeg, argsFactory, format, probedLength, TimeSpan.FromSeconds(startSeconds))
+                        .GetAwaiter().GetResult();
+                }
+                catch (Exception openError)
+                {
+                    StartupLog.Write("[流式] 打开管道失败，回退整轨路径：" + openError.Message);
+                    return false;
+                }
+
+                StopCore();
+                _hifiOut ??= _backendFactory();
+                _hifiOut.PlaybackStopped -= Hifi_PlaybackStopped;
+                _hifiOut.PlaybackStopped += Hifi_PlaybackStopped;
+                _hifiOut.SeamlessTrackChanged -= Hifi_SeamlessTrackChanged;
+                _hifiOut.SeamlessTrackChanged += Hifi_SeamlessTrackChanged;
+                _hifiOut.PositionChanged -= Hifi_PositionChanged;
+                _hifiOut.PositionChanged += Hifi_PositionChanged;
+                _hifiOut.SetCrossfade(settings.CrossfadeMs);
+                _hifiOut.SetResampleTargetRate(settings.SrcTargetHz);
+                _hifiOut.SetSrcQuality(settings.SrcQuality);
+                _hifiOut.SetSrcDither(settings.SrcDither);
+
+                // 重开工厂：Resume / seek 时按新位置重开管道（管道不能随机定位）。
+                // 同步等待首批数据，与整轨"起播前准备好"的时序一致。
+                Func<TimeSpan, NAudio.Wave.WaveFileReader?> reopen = at =>
+                {
+                    try
+                    {
+                        return StreamingWaveReader.OpenAsync(ffmpeg, argsFactory, format, probedLength, at)
+                            .GetAwaiter().GetResult();
+                    }
+                    catch (Exception reopenError)
+                    {
+                        StartupLog.Write("[流式] 重开管道失败：" + reopenError.Message);
+                        return null;
+                    }
+                };
+
+                bool ok = _hifiOut.PlayStreamSource(
+                    source,
+                    reopen,
+                    _outputMode,
+                    _devicePreference,
+                    seekTo: startSeconds > 0 ? TimeSpan.FromSeconds(startSeconds) : null,
+                    initialSharedGain: (float)_userVolume);
+
+                if (!ok)
+                {
+                    StartupLog.Write("[流式] 输出启动失败，回退整轨路径：" + (_hifiOut.LastError ?? "未知"));
+                    try { source.Dispose(); } catch (Exception caught) { StartupLog.WriteException("AudioPlaybackEngine.cs", caught); }
+                    return false;
+                }
+
+                _lastNativeStartRc = 0;
+                Duration = _hifiOut.Duration;
+                Position = TimeSpan.Zero;
+                _isPlaying = true;
+                StartupLog.Write($"[流式] 起播成功 mode={_outputMode} 源={Path.GetFileName(path)} 格式={rate}Hz/32bit float/2ch 探测时长={probed.TotalSeconds:F1}s");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // 流式是可选加速路径：任何意外都不许影响正常播放
+                StartupLog.Write("[流式] 意外异常，回退整轨路径：" + ex.Message);
+                return false;
+            }
+        }
+
+        /// <summary>流式解码参数：与整轨共享模式同口径（设备混音格式、float32、立体声），
+        /// 输出改走管道（pipe:1）而不是 WAV 文件。startSeconds>0 时带 -ss 重开。</summary>
+        private static IEnumerable<string> StreamingDecoderArguments(string path, TimeSpan start, double lengthSeconds, int rate)
+        {
+            yield return "-hide_banner";
+            yield return "-nostdin";
+            yield return "-loglevel";
+            yield return "error";
+            if (start > TimeSpan.Zero)
+            {
+                yield return "-ss";
+                yield return start.TotalSeconds.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            yield return "-i";
+            yield return path;
+            if (lengthSeconds > 0)
+            {
+                yield return "-t";
+                yield return lengthSeconds.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            foreach (string arg in new[] { "-map", "0:a:0", "-vn", "-c:a", "pcm_f32le", "-ar", rate.ToString(System.Globalization.CultureInfo.InvariantCulture), "-ac", "2", "-f", "f32le", "pipe:1" })
+            {
+                yield return arg;
+            }
         }
 
         /// <summary>用 HiFiOutputBackend 播放转码后的 PCM WAV（WASAPI 独占 / ASIO）。
