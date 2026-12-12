@@ -1213,7 +1213,7 @@ namespace CelesteMusicPlayer
         public void SetEqCurve(EqCurveState? curve)
         {
             _hifiOut?.SetEqCurve(curve);
-            if (curve?.HasEffect() == true) ExitEchoForSettingChange();
+            QueueEchoEq(curve);
         }
 
         /// <summary>设置声道平衡（HiFi 输出的统一 DSP 链；独占/共享/ASIO 均生效，非 bit-perfect）。</summary>
@@ -1238,7 +1238,7 @@ namespace CelesteMusicPlayer
         public void SetSafety(DspSafetyState? state)
         {
             _hifiOut?.SetSafety(state);
-            if (state != null && (state.EnableLimiter || state.AffectsBits)) ExitEchoForSettingChange();
+            QueueEchoSafety(state);
         }
 
         /// <summary>设置房间校正（卷积 FIR）。播放中实时生效。</summary>

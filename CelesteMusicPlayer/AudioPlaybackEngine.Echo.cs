@@ -20,6 +20,9 @@ public sealed partial class AudioPlaybackEngine
         internal volatile bool Ready;
         internal bool Ended;
         internal string? Fault;
+        internal bool EqActive;
+        internal bool ReplayGainActive;
+        internal bool HeadroomActive;
     }
 
     private readonly object _echoGate = new();
@@ -28,6 +31,8 @@ public sealed partial class AudioPlaybackEngine
     private CancellationTokenSource? _echoRecovery;
     private int _echoStopGeneration;
     internal bool EchoActive => Volatile.Read(ref _echo) is { Ready: true };
+    internal bool EchoEqActive => Volatile.Read(ref _echo)?.EqActive == true;
+    internal bool EchoReplayGainActive => Volatile.Read(ref _echo)?.ReplayGainActive == true;
     private static bool EchoRequested => Environment.GetEnvironmentVariable("CELESTE_ECHO_SHARED") == "1";
 
     internal Task<bool> PlayMainTrackAsync(string path, Action<string>? status, double startSeconds, double lengthSeconds,
@@ -40,9 +45,8 @@ public sealed partial class AudioPlaybackEngine
             return false;
         var extra = DspExtraStore.Load();
         var rack = DspRackStore.Load();
-        return !EqCurveStore.Load().HasEffect() && !RoomCorrectionStore.Load().Enabled
+        return !RoomCorrectionStore.Load().Enabled
             && !extra.ChannelBalance.Enabled && !extra.ChannelBalance.CrossfeedEnabled
-            && !extra.Safety.EnableLimiter && Math.Abs(extra.Safety.HeadroomDb) < 0.001
             && !rack.Compressor.IsActive && !rack.StereoField.IsActive && !rack.Matrix.IsActive;
     }
 
@@ -106,11 +110,17 @@ public sealed partial class AudioPlaybackEngine
 
             var timer = Stopwatch.StartNew();
             player.EnsureStarted();
+            var curve = EqCurveStore.Load();
+            var safety = DspExtraStore.Load().Safety;
+            _hifiOut.SetEqCurve(curve);
+            _hifiOut.SetSafety(safety);
             // Apply attenuation before opening the device and before the first PCM is submitted.
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             startup.CancelAfter(TimeSpan.FromSeconds(5));
             if (!await player.ConfigureDeviceAsync("shared").WaitAsync(startup.Token).ConfigureAwait(false)
                 || !await player.SetVolumeAsync((float)_userVolume).WaitAsync(startup.Token).ConfigureAwait(false)
+                || !await UpdateEchoEqAsync(owned, curve).WaitAsync(startup.Token).ConfigureAwait(false)
+                || !await UpdateEchoSafetyAsync(owned, safety).WaitAsync(startup.Token).ConfigureAwait(false)
                 || (replayGain.Mode != ReplayGainMode.Off
                     && !await UpdateEchoReplayGainAsync(owned, replayGain).WaitAsync(startup.Token).ConfigureAwait(false))
                 || !await player.OpenFileAsync(path, cancellationToken: startup.Token).WaitAsync(startup.Token).ConfigureAwait(false)
@@ -223,8 +233,44 @@ public sealed partial class AudioPlaybackEngine
     private async Task<bool> UpdateEchoReplayGainAsync(EchoPlayback session, ReplayGainState settings)
     {
         if (!await session.Player.SetReplayGainAsync(settings, session.ReplayGainTags).ConfigureAwait(false)) return false;
-        session.Format.DspChainActive = settings.Mode is ReplayGainMode.Track or ReplayGainMode.Album;
+        session.ReplayGainActive = settings.Mode is ReplayGainMode.Track or ReplayGainMode.Album;
+        RefreshEchoDspState(session);
         return true;
+    }
+
+    private static void RefreshEchoDspState(EchoPlayback session)
+        => session.Format.DspChainActive = session.EqActive || session.ReplayGainActive || session.HeadroomActive;
+
+    private async Task<bool> UpdateEchoEqAsync(EchoPlayback session, EqCurveState curve)
+    {
+        if (!await session.Player.SetEqAsync(curve).ConfigureAwait(false)) return false;
+        session.EqActive = curve.HasEffect();
+        RefreshEchoDspState(session);
+        return true;
+    }
+
+    private async Task<bool> UpdateEchoSafetyAsync(EchoPlayback session, DspSafetyState safety)
+    {
+        if (!await session.Player.SetSafetyAsync(safety).ConfigureAwait(false)) return false;
+        session.HeadroomActive = safety.AffectsBits;
+        RefreshEchoDspState(session);
+        return true;
+    }
+
+    private void QueueEchoEq(EqCurveState? curve)
+    {
+        var session = Volatile.Read(ref _echo);
+        if (session == null) return;
+        var snapshot = curve?.Clone() ?? new EqCurveState();
+        _ = RunEchoCommandAsync(session, _ => UpdateEchoEqAsync(session, snapshot), null);
+    }
+
+    private void QueueEchoSafety(DspSafetyState? safety)
+    {
+        var session = Volatile.Read(ref _echo);
+        if (session == null) return;
+        var snapshot = safety?.Clone() ?? DspSafetyState.Default();
+        _ = RunEchoCommandAsync(session, _ => UpdateEchoSafetyAsync(session, snapshot), null);
     }
 
     private async Task RunEchoCommandAsync(EchoPlayback session, Func<EchoHostPlayer, Task<bool>> command, bool? playing)

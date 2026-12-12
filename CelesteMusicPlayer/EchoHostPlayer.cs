@@ -362,6 +362,50 @@ namespace CelesteMusicPlayer
 
         private static float FiniteGain(double value) => float.IsFinite((float)value) ? (float)value : 0f;
 
+        internal async Task<bool> SetEqAsync(EqCurveState curve)
+        {
+            var transport = _transport;
+            if (transport == null) return false;
+            var bands = new object[DspCoreInterop.EqBandCount];
+            string[] filterTypes = { "peaking", "lowShelf", "highShelf", "lowPass", "highPass", "notch" };
+            for (int i = 0; i < bands.Length; i++)
+            {
+                var band = i < curve.Bands.Count ? curve.Bands[i] : null;
+                bands[i] = new
+                {
+                    enabled = band?.Enabled ?? false,
+                    frequencyHz = Math.Clamp(band?.FrequencyHz ?? 1000, 20, 20000),
+                    gainDb = Math.Clamp(band?.GainDb ?? 0, -12, 12),
+                    q = Math.Clamp(band?.Q ?? 1, 0.1, 12),
+                    filterType = filterTypes[Math.Clamp((int)(band?.FilterType ?? EqFilterType.Peaking), 0, 5)]
+                };
+            }
+            bool enabled = curve.HasEffect();
+            var response = await transport.InvokeAsync("eq.setState", new
+            {
+                enabled,
+                preampDb = ManagedDspSourceProvider.GetEqPreampDb(curve),
+                bands
+            }, 5000).ConfigureAwait(false);
+            return response.TryGetProperty("result", out var result)
+                && result.TryGetProperty("enabled", out var actual) && actual.GetBoolean() == enabled;
+        }
+
+        internal async Task<bool> SetSafetyAsync(DspSafetyState settings)
+        {
+            var transport = _transport;
+            if (transport == null) return false;
+            double headroom = Math.Clamp(settings.HeadroomDb, -12, 0);
+            var response = await transport.InvokeAsync("dsp.setHeadroom", headroom, 5000).ConfigureAwait(false);
+            if (!response.TryGetProperty("result", out var result)
+                || !result.TryGetProperty("headroomDb", out var actual)
+                || Math.Abs(actual.GetDouble() - headroom) > 0.001) return false;
+            response = await transport.InvokeAsync("dsp.setSafetyLimiter", settings.EnableLimiter, 5000).ConfigureAwait(false);
+            return response.TryGetProperty("result", out result)
+                && result.TryGetProperty("safetyLimiterEnabled", out actual)
+                && actual.GetBoolean() == settings.EnableLimiter;
+        }
+
         /// <summary>枚举输出设备。</summary>
         internal async Task<JsonElement> EnumerateDevicesAsync()
         {

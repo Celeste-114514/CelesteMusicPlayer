@@ -235,22 +235,11 @@ namespace CelesteMusicPlayer
             //    算过削波余量，直接采信、不再叠加。旧逻辑对两类曲线都叠 autoComp，导入曲线
             //    被双重衰减且多数钳到 -12dB 上限——实测连切 5 条 OPRA 曲线总增益
             //    -7.8/-8.4/-10.4/-10.7/-10.7dB 逐条递减，用户听感「用一个再用一个越来越低」。
-            double peakDb = EstimateEqPeakDb(curve!);
-            double userPreDb = Math.Abs(curve!.PreampDb) > 0.01 ? curve.PreampDb : 0.0;
-            double preampDb;
-            if (Math.Abs(userPreDb) > 0.01)
-            {
-                preampDb = Math.Clamp(userPreDb, DspCoreInteropMinPreamp, DspCoreInteropMaxPreamp);
-            }
-            else
-            {
-                double autoCompDb = Math.Clamp(-Math.Max(0, peakDb), -12, 0);
-                preampDb = Math.Clamp(autoCompDb, DspCoreInteropMinPreamp, DspCoreInteropMaxPreamp);
-            }
+            double preampDb = GetEqPreampDb(curve!);
 
             if (Math.Abs(preampDb - curve!.PreampDb) > 0.05)
             {
-                StartupLog.Write($"[DSP] EQ 预增益: 曲线={curve!.PreampDb:0.##}dB → 生效={preampDb:0.##}dB（峰值估算 {peakDb:0.##}dB）");
+                StartupLog.Write($"[DSP] EQ 预增益: 曲线={curve!.PreampDb:0.##}dB → 生效={preampDb:0.##}dB");
             }
 
             // 31 槽映射：curve.Bands 按顺序填前 N 槽（N ≤ 31），其余增益 0 / 关闭。
@@ -288,6 +277,11 @@ namespace CelesteMusicPlayer
         // 内核 EQ preamp 合法范围（echo::eqMinPreampDb / eqMaxPreampDb）
         private const double DspCoreInteropMinPreamp = -12.0;
         private const double DspCoreInteropMaxPreamp = 6.0;
+
+        internal static double GetEqPreampDb(EqCurveState curve)
+            => Math.Abs(curve.PreampDb) > 0.01
+                ? Math.Clamp(curve.PreampDb, DspCoreInteropMinPreamp, DspCoreInteropMaxPreamp)
+                : Math.Clamp(-Math.Max(0, EstimateEqPeakDb(curve)), DspCoreInteropMinPreamp, 0);
 
         /// <summary>估算一组 EQ band 在频域的最大叠加增益（dB）。保守起见对 peak 用带宽高斯近似、架/滤子做简化求和。</summary>
         private static double EstimateEqPeakDb(EqCurveState curve)

@@ -97,6 +97,11 @@ try
     await CheckCommandAsync("SetReplayGainAsync", new ReplayGainState { Mode = ReplayGainMode.Album }, replayGainTags);
     await CheckCommandAsync("SetReplayGainAsync", new ReplayGainState { Mode = ReplayGainMode.Off, PreampDb = 6 }, replayGainTags);
     Console.WriteLine("PASS ReplayGain 起播设置、播放中切换及关闭回显");
+    await CheckCommandAsync("SetEqAsync", new EqCurveState { Enabled = true, PreampDb = -6 });
+    await CheckCommandAsync("SetEqAsync", new EqCurveState());
+    await CheckCommandAsync("SetSafetyAsync", new DspSafetyState { HeadroomDb = -6, EnableLimiter = true });
+    await CheckCommandAsync("SetSafetyAsync", DspSafetyState.Default());
+    Console.WriteLine("PASS EQ、输入余量和限幅设置及关闭回显");
 
     const double seekTarget = 4.0;
     long seek = Stopwatch.GetTimestamp();
