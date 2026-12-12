@@ -25,4 +25,47 @@
 
 ## 记录
 
-（各阶段完成后在此追加结果、提交号与回退位置）
+### 2026-12-12 P1-1：流式源类已落地（提交 `2a9b007`）
+
+**关键发现**：P1 的技术关口原本被判定为"源被 NAudio 具体类锁死"——
+`SeamlessWaveProvider` 19 处 + `HiFiOutputBackend` 31 处 + `AsioFeederProvider` 1 处
+直接依赖 `WaveFileReader`（Position/Length/CurrentTime/Read/Dispose）。
+实测推翻了这个判断：反射验证 `WaveFileReader` **非 sealed**，且
+`Read/Position/Length/WaveFormat/Dispose` **全部 virtual**；用合成 WAV 头喂基类构造器
+可被正确解析（Length/TotalTime/WaveFormat 都对）。
+
+⇒ 流式源做成子类即可，**上层 50 处调用点一行都不用改**。P1 从"抽接口改 50 处"
+降级为"加一个类"，风险大幅下降。
+
+新增 `CelesteMusicPlayer/StreamingWaveReader.cs`：
+- FFmpeg 管道 + 有界缓冲，直接供 PCM，不等整首转 WAV。
+- Read 只有源真到头才返回 0；数据没到时补静音并计欠载
+  （否则会被上层当成"当前曲读尽"而误切歌）。
+- Length 到源尽后才收敛为真实值，之前取探测值且不小于已读位置
+  （防 `Position >= Length - 8` 的"已读尽"判定提前触发）。
+- seek = 杀旧 FFmpeg + 带 `-ss` 重开（管道不能随机定位，属固有成本）。
+- ⚠ 坑：基类构造器内部就会写 Position、读 Length/WaveFormat/HasData，
+  那时字段未初始化 → 这些重写在 `_sync == null` 时必须回退 base，否则 NRE。
+
+自测 `tools/StreamingSourceRegression` 全绿：完整解码与参考解码器 SHA256 逐字节一致、
+起点定位、短音频结束、运行中 seek、连续切换、释放后 FFmpeg 已退出。
+
+**本提交只新增文件，未接入起播路径，现有行为不变。**
+
+### P1-2 接入设计（待做）
+
+约束：起播路径 `HiFiOutputBackend.PlayWavAsync` 目前以 `wavPath` 为入口
+（`OpenWaveSource(wavPath)` → `new SeamlessWaveProvider(_waveFile, wavPath)`）。
+流式源没有 WAV 路径，而 `Resume()` 依赖 `_activeWavPath` 重建输出，
+因此接入需要：
+
+1. 新增"源工厂"概念：`Func<TimeSpan, Task<WaveFileReader>>`，
+   起播与 Resume 共用；Resume 时按暂停点重开管道。
+2. 把 `PlayWavAsync` 里"打开源之后"的 200+ 行（BuildSrcChain / DSP 链 /
+   输出初始化）抽成不依赖 wavPath 的公共段，流式与整轨共用，避免复制两份。
+3. 开关控制（默认关），失败一律回退整轨 WAV 路径。
+4. 下一首无缝预载先继续走 WAV 路径（与流式当前曲混用即可，
+   `SeamlessWaveProvider.PrepareNext` 只要求同格式）。
+5. DSD 原生 / DoP 路径不动。
+6. ⚠ 实机验证（能出声、拖动、暂停恢复、连切）需要用户在真机确认，
+   沙箱内无法验证音频输出。
