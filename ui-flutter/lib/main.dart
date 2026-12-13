@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'widgets/album_context_menu.dart';
 
 import 'bridge/pipe_client.dart';
 import 'models/library_models.dart';
@@ -44,7 +46,8 @@ class _CelesteFlutterAppState extends State<CelesteFlutterApp> {
       home: SymfoniumShell(
         isDark: _themeMode == ThemeMode.dark,
         onToggleTheme: () => setState(() {
-          _themeMode = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+          _themeMode =
+              _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
         }),
       ),
     );
@@ -80,6 +83,18 @@ class _TrackSubsetRoute extends _NavPage {
   final String title;
   final List<TrackItem> tracks;
   const _TrackSubsetRoute(this.title, this.tracks);
+}
+
+class _AlbumSubsetRoute extends _NavPage {
+  final String title;
+  final List<AlbumGroup> albums;
+  const _AlbumSubsetRoute(this.title, this.albums);
+}
+
+class _ArtistSubsetRoute extends _NavPage {
+  final String title;
+  final List<ArtistGroup> artists;
+  const _ArtistSubsetRoute(this.title, this.artists);
 }
 
 class SymfoniumShell extends StatefulWidget {
@@ -139,7 +154,12 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   @override
   void initState() {
     super.initState();
+    AlbumViewState.instance.addListener(_albumViewsChanged);
     _initConnection();
+  }
+
+  void _albumViewsChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _initConnection() async {
@@ -162,7 +182,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     _eventSub = _client.events.listen((event) {
       if (!mounted) return;
       if (event['kind'] == 'celeste.state' && event['state'] is Map) {
-        final next = LivePlaybackState.fromSnapshot(Map<String, dynamic>.from(event['state'] as Map));
+        final next = LivePlaybackState.fromSnapshot(
+            Map<String, dynamic>.from(event['state'] as Map));
         setState(() => _playback = next);
         if (next.trackId.isNotEmpty && next.trackId != _lastColorTrackId) {
           _lastColorTrackId = next.trackId;
@@ -178,6 +199,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     }
     await Future.wait([
       _refreshHomeStats(),
+      _refreshBrowseStats(),
       _refreshAudioReadout(),
     ]);
     if (!mounted) return;
@@ -189,7 +211,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
 
   Future<void> _refreshHomeStats() async {
     final now = DateTime.now();
-    final today = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final today =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     final res = await _client.sendCommand('home', {
       'operation': 'get',
       'today': today,
@@ -204,7 +227,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     }
 
     // 用后端真实 recentAlbumIds 映射「最后播放的专辑」
-    final recentIds = (data['recentAlbumIds'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
+    final recentIds =
+        (data['recentAlbumIds'] as List?)?.map((e) => e.toString()).toList() ??
+            const <String>[];
     final realLastPlayed = <AlbumGroup>[];
     for (final id in recentIds) {
       final title = _backendAlbumIdToTitle[id];
@@ -229,21 +254,58 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
 
     if (realLastPlayed.isNotEmpty || realTopAlbums.isNotEmpty) {
       setState(() {
-        if (realLastPlayed.isNotEmpty) {
-          _homeLastPlayed = realLastPlayed.take(6).toList();
+        if (realLastPlayed.isNotEmpty && _homeLastPlayed.isEmpty) {
+          _homeLastPlayed = realLastPlayed;
         }
         if (realTopAlbums.isNotEmpty) {
-          final merged = [...realTopAlbums, ..._homeRediscover.where((a) => !realTopAlbums.contains(a))];
-          _homeRediscover = merged.take(10).toList();
+          final merged = [
+            ...realTopAlbums,
+            ..._homeRediscover.where((a) => !realTopAlbums.contains(a))
+          ];
+          _homeRediscover = merged;
         }
       });
     }
   }
 
+  Future<void> _refreshBrowseStats() async {
+    final response = await _client.sendCommand('browse', {'operation': 'get'});
+    if (!mounted || response['ok'] != true) return;
+    final rows = ((response['data'] as Map?)?['tracks'] as List?) ?? [];
+    final counts = {
+      for (final row in rows.whereType<Map>())
+        row['id'].toString(): (row['playCount'] as num?)?.toInt() ?? 0
+    };
+    final ranked = _tracks.where((t) => (counts[t.id] ?? 0) > 0).toList()
+      ..sort((a, b) => counts[b.id]!.compareTo(counts[a.id]!));
+    final lastPlayed = {
+      for (final row in rows.whereType<Map>())
+        row['id'].toString():
+            DateTime.tryParse((row['lastPlayed'] ?? '').toString())
+    };
+    final albumLastPlayed = <AlbumGroup, DateTime>{};
+    for (final album in _albums) {
+      for (final track in album.tracks) {
+        final date = lastPlayed[track.id];
+        if (date != null &&
+            (albumLastPlayed[album] == null ||
+                date.isAfter(albumLastPlayed[album]!)))
+          albumLastPlayed[album] = date;
+      }
+    }
+    final recent = albumLastPlayed.keys.toList()
+      ..sort((a, b) => albumLastPlayed[b]!.compareTo(albumLastPlayed[a]!));
+    setState(() {
+      _homeMostPlayed = ranked;
+      _homeLastPlayed = recent;
+    });
+  }
+
   Future<void> _refreshAudioReadout() async {
     final readout = await _client.sendCommand('audioReadout');
     if (mounted && readout['ok'] == true && readout['data'] is Map) {
-      setState(() => _audioReadout = Map<String, dynamic>.from(readout['data'] as Map));
+      setState(() =>
+          _audioReadout = Map<String, dynamic>.from(readout['data'] as Map));
     }
   }
 
@@ -272,7 +334,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       albumMap.putIfAbsent(key, () => []).add(t);
     }
     final albums = albumMap.entries.map((e) {
-      final list = e.value..sort((a, b) => a.trackNumber.compareTo(b.trackNumber));
+      final list = e.value
+        ..sort((a, b) => a.trackNumber.compareTo(b.trackNumber));
       final first = list.first;
       return AlbumGroup(
         name: e.key,
@@ -335,7 +398,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         }
       }
       if (coverIds.isEmpty && ts.isNotEmpty) coverIds.add(ts.first.id);
-      return GenreGroup(name: e.key, coverTrackIds: coverIds, albums: gAlbums, tracks: ts);
+      return GenreGroup(
+          name: e.key, coverTrackIds: coverIds, albums: gAlbums, tracks: ts);
     }).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
@@ -350,7 +414,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       final ts = e.value;
       final names = ts.map((t) => t.album).toSet();
       final yAlbums = albums.where((a) => names.contains(a.name)).toList();
-      return YearGroup(year: e.key, coverTrackId: ts.first.id, albums: yAlbums, tracks: ts);
+      return YearGroup(
+          year: e.key, coverTrackId: ts.first.id, albums: yAlbums, tracks: ts);
     }).toList()
       ..sort((a, b) => b.year.compareTo(a.year));
 
@@ -362,11 +427,24 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     final folders = folderMap.entries.map((e) {
       final parts = e.key.split('\\');
       final name = parts.isNotEmpty ? parts.last : e.key;
-      return FolderGroup(path: e.key, displayName: name, coverTrackId: e.value.first.id, tracks: e.value);
+      return FolderGroup(
+          path: e.key,
+          displayName: name,
+          coverTrackId: e.value.first.id,
+          tracks: e.value);
     }).toList()
-      ..sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
+      ..sort((a, b) =>
+          a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
 
     // 6. 主页稳定区块抽样
+    // Follow the backend's library insertion index rather than alphabetic order.
+    final addedByTitle = {
+      for (final a in rawAlbums.whereType<Map>())
+        (a['title'] ?? '').toString(): (a['added'] as num?)?.toInt() ?? 0
+    };
+    final recentAlbums = List<AlbumGroup>.of(albums)
+      ..sort((a, b) =>
+          (addedByTitle[b.name] ?? 0).compareTo(addedByTitle[a.name] ?? 0));
     final rng = Random(42);
     final shuffledAlbums = List<AlbumGroup>.from(albums)..shuffle(rng);
     final shuffledArtists = List<ArtistGroup>.from(albumArtists)..shuffle(rng);
@@ -380,12 +458,12 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       _years = years;
       _folders = folders;
 
-      _homeRecent = albums.reversed.take(16).toList();
-      _homeRediscover = shuffledAlbums.take(10).toList();
-      _homeLastPlayed = albums.take(6).toList();
-      _homeRandomArtists = shuffledArtists.take(12).toList();
-      _homeRandomAlbums = shuffledAlbums.skip(10).take(12).toList();
-      _homeMostPlayed = tracks.take(8).toList();
+      _homeRecent = recentAlbums;
+      _homeRediscover = shuffledAlbums;
+      _homeLastPlayed = [];
+      _homeRandomArtists = shuffledArtists;
+      _homeRandomAlbums = List<AlbumGroup>.from(albums)..shuffle(rng);
+      _homeMostPlayed = [];
     });
   }
 
@@ -432,8 +510,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
 
   void _openArtistByName(String name) {
     final lower = name.trim().toLowerCase();
-    final found = _albumArtists.where((a) => a.name.toLowerCase() == lower).firstOrNull ??
-        _allArtists.where((a) => a.name.toLowerCase() == lower).firstOrNull;
+    final found =
+        _albumArtists.where((a) => a.name.toLowerCase() == lower).firstOrNull ??
+            _allArtists.where((a) => a.name.toLowerCase() == lower).firstOrNull;
     if (found != null) {
       _pushPage(_ArtistDetailRoute(found));
     }
@@ -441,7 +520,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
 
   Future<void> _playTracks(List<TrackItem> list) async {
     if (list.isEmpty) return;
-    await _client.sendCommand('playAll', {'trackIds': list.map((t) => t.id).toList()});
+    await _client
+        .sendCommand('playAll', {'trackIds': list.map((t) => t.id).toList()});
   }
 
   Future<void> _playTrack(TrackItem track) async {
@@ -467,12 +547,16 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       return;
     }
     final chosenYear = withYear[Random().nextInt(withYear.length)].year;
-    final pool = withYear.where((t) => (t.year - chosenYear).abs() <= 5).toList()..shuffle(Random());
+    final pool = withYear
+        .where((t) => (t.year - chosenYear).abs() <= 5)
+        .toList()
+      ..shuffle(Random());
     await _playTracks(pool.take(150).toList());
   }
 
   @override
   void dispose() {
+    AlbumViewState.instance.removeListener(_albumViewsChanged);
     _eventSub?.cancel();
     _client.dispose();
     super.dispose();
@@ -483,148 +567,189 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     final p = widget.isDark ? SymfoniumPalette.dark : SymfoniumPalette.light;
     return Scaffold(
       backgroundColor: p.bg,
-      body: Stack(
-        children: [
-          Row(
-            children: [
-              _buildLeftRail(p),
-              Expanded(
-                child: Column(
-                  children: [
-                    CelesteTitleBar(
-                      iconColor: p.onBg.withValues(alpha: 0.78),
-                      hoverBg: p.surfaceHigh,
-                      height: 34,
-                    ),
-                    Expanded(
-                      child: CelestePageSwitcher(
-                        kind: _transitionKind,
-                        child: KeyedSubtree(
-                          key: ValueKey<String>(_currentRouteKey()),
-                          child: _buildBody(p),
+      body: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): () {
+              setState(() {
+                _showNowPlaying = false;
+                _showQueueDrawer = false;
+              });
+            }
+          },
+          child: Focus(
+              autofocus: true,
+              child: Stack(
+                children: [
+                  Row(
+                    children: [
+                      _buildLeftRail(p),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            CelesteTitleBar(
+                              iconColor: p.onBg.withValues(alpha: 0.78),
+                              hoverBg: p.surfaceHigh,
+                              height: 34,
+                            ),
+                            Expanded(
+                              child: CelestePageSwitcher(
+                                kind: _transitionKind,
+                                child: KeyedSubtree(
+                                  key: ValueKey<String>(_currentRouteKey()),
+                                  child: _buildBody(p),
+                                ),
+                              ),
+                            ),
+                            SymfoniumFloatingBar(
+                              palette: p,
+                              client: _client,
+                              playback: _playback,
+                              dynamicBarFill: _dynamicBarFill,
+                              dynamicBarAccent: _dynamicBarAccent,
+                              onTogglePlay: () =>
+                                  _client.sendCommand('togglePlay'),
+                              onPrevious: () => _client.sendCommand('previous'),
+                              onNext: () => _client.sendCommand('next'),
+                              onToggleFavorite: () =>
+                                  _client.sendCommand('favorite'),
+                              onOpenQueue: () => setState(
+                                  () => _showQueueDrawer = !_showQueueDrawer),
+                              onOpenNowPlaying: () =>
+                                  setState(() => _showNowPlaying = true),
+                              onSeekSeconds: (sec) =>
+                                  _client.sendCommand('seek', {'seconds': sec}),
+                              onVolumeChanged: (v) {
+                                setState(() {
+                                  _playback = LivePlaybackState(
+                                    isPlaying: _playback.isPlaying,
+                                    title: _playback.title,
+                                    artist: _playback.artist,
+                                    album: _playback.album,
+                                    trackId: _playback.trackId,
+                                    positionSeconds: _playback.positionSeconds,
+                                    durationSeconds: _playback.durationSeconds,
+                                    volume: v,
+                                    isFavorite: _playback.isFavorite,
+                                  );
+                                });
+                                _client.sendCommand(
+                                    'setVolume', {'volume': v.round()});
+                              },
+                            ),
+                          ],
                         ),
                       ),
+                    ],
+                  ),
+                  // 全屏「正在播放」沉浸页（底部平滑上拉展开）
+                  Positioned.fill(
+                      child: IgnorePointer(
+                          ignoring: !_showNowPlaying,
+                          child: AnimatedSwitcher(
+                            duration: CelesteMotion.emphasized,
+                            reverseDuration: CelesteMotion.standard,
+                            switchInCurve: CelesteMotion.emphasizedDecel,
+                            switchOutCurve: CelesteMotion.emphasizedAccel,
+                            transitionBuilder: (child, anim) {
+                              if (CelesteMotion.reduced) {
+                                return FadeTransition(
+                                    opacity: anim, child: child);
+                              }
+                              return FadeTransition(
+                                opacity: anim,
+                                child: SlideTransition(
+                                  position: Tween<Offset>(
+                                          begin: const Offset(0, 0.08),
+                                          end: Offset.zero)
+                                      .animate(anim),
+                                  child: child,
+                                ),
+                              );
+                            },
+                            child: _showNowPlaying
+                                ? NowPlayingOverlay(
+                                    key: const ValueKey<String>(
+                                        'now_playing_overlay'),
+                                    palette: p,
+                                    client: _client,
+                                    playback: _playback,
+                                    dynamicFill: _dynamicBarFill,
+                                    dynamicAccent: _dynamicBarAccent,
+                                    onClose: () =>
+                                        setState(() => _showNowPlaying = false),
+                                    onTogglePlay: () =>
+                                        _client.sendCommand('togglePlay'),
+                                    onPrevious: () =>
+                                        _client.sendCommand('previous'),
+                                    onNext: () => _client.sendCommand('next'),
+                                    onToggleFavorite: () =>
+                                        _client.sendCommand('favorite'),
+                                    onOpenQueue: () =>
+                                        setState(() => _showQueueDrawer = true),
+                                    onOpenAudioSettings: () =>
+                                        _switchTab(3, settingsSub: 'playback'),
+                                    onSeekSeconds: (sec) => _client
+                                        .sendCommand('seek', {'seconds': sec}),
+                                    onVolumeChanged: (v) {
+                                      setState(() {
+                                        _playback = LivePlaybackState(
+                                          isPlaying: _playback.isPlaying,
+                                          title: _playback.title,
+                                          artist: _playback.artist,
+                                          album: _playback.album,
+                                          trackId: _playback.trackId,
+                                          positionSeconds:
+                                              _playback.positionSeconds,
+                                          durationSeconds:
+                                              _playback.durationSeconds,
+                                          volume: v,
+                                          isFavorite: _playback.isFavorite,
+                                        );
+                                      });
+                                      _client.sendCommand(
+                                          'setVolume', {'volume': v.round()});
+                                    },
+                                    onCycleOrder: (order) => _client
+                                        .sendCommand('setPlaybackOrder',
+                                            {'order': order}),
+                                  )
+                                : const SizedBox.shrink(
+                                    key:
+                                        ValueKey<String>('now_playing_closed')),
+                          ))),
+                  // 右侧「播放队列」抽屉 + 半透明遮罩
+                  IgnorePointer(
+                    ignoring: !_showQueueDrawer,
+                    child: AnimatedOpacity(
+                      opacity: _showQueueDrawer ? 1.0 : 0.0,
+                      duration: CelesteMotion.fast,
+                      child: GestureDetector(
+                        onTap: () => setState(() => _showQueueDrawer = false),
+                        child: Container(
+                            color: Colors.black.withValues(alpha: 0.44)),
+                      ),
                     ),
-                    SymfoniumFloatingBar(
-                      palette: p,
-                      client: _client,
-                      playback: _playback,
-                      dynamicBarFill: _dynamicBarFill,
-                      dynamicBarAccent: _dynamicBarAccent,
-                      onTogglePlay: () => _client.sendCommand('togglePlay'),
-                      onPrevious: () => _client.sendCommand('previous'),
-                      onNext: () => _client.sendCommand('next'),
-                      onToggleFavorite: () => _client.sendCommand('favorite'),
-                      onOpenQueue: () => setState(() => _showQueueDrawer = !_showQueueDrawer),
-                      onOpenNowPlaying: () => setState(() => _showNowPlaying = true),
-                      onSeekSeconds: (sec) => _client.sendCommand('seek', {'seconds': sec}),
-                      onVolumeChanged: (v) {
-                        setState(() {
-                          _playback = LivePlaybackState(
-                            isPlaying: _playback.isPlaying,
-                            title: _playback.title,
-                            artist: _playback.artist,
-                            album: _playback.album,
-                            trackId: _playback.trackId,
-                            positionSeconds: _playback.positionSeconds,
-                            durationSeconds: _playback.durationSeconds,
-                            volume: v,
-                            isFavorite: _playback.isFavorite,
-                          );
-                        });
-                        _client.sendCommand('setVolume', {'volume': v.round()});
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          // 全屏「正在播放」沉浸页（底部平滑上拉展开）
-          AnimatedSwitcher(
-            duration: CelesteMotion.emphasized,
-            reverseDuration: CelesteMotion.standard,
-            switchInCurve: CelesteMotion.emphasizedDecel,
-            switchOutCurve: CelesteMotion.emphasizedAccel,
-            transitionBuilder: (child, anim) {
-              if (CelesteMotion.reduced) {
-                return FadeTransition(opacity: anim, child: child);
-              }
-              return FadeTransition(
-                opacity: anim,
-                child: SlideTransition(
-                  position: Tween<Offset>(begin: const Offset(0, 0.08), end: Offset.zero).animate(anim),
-                  child: child,
-                ),
-              );
-            },
-            child: _showNowPlaying
-                ? Positioned.fill(
-                    key: const ValueKey<String>('now_playing_overlay'),
-                    child: NowPlayingOverlay(
-                      palette: p,
-                      client: _client,
-                      playback: _playback,
-                      dynamicFill: _dynamicBarFill,
-                      dynamicAccent: _dynamicBarAccent,
-                      onClose: () => setState(() => _showNowPlaying = false),
-                      onTogglePlay: () => _client.sendCommand('togglePlay'),
-                      onPrevious: () => _client.sendCommand('previous'),
-                      onNext: () => _client.sendCommand('next'),
-                      onToggleFavorite: () => _client.sendCommand('favorite'),
-                      onOpenQueue: () => setState(() => _showQueueDrawer = true),
-                      onOpenAudioSettings: () => _switchTab(3, settingsSub: 'playback'),
-                      onSeekSeconds: (sec) => _client.sendCommand('seek', {'seconds': sec}),
-                      onVolumeChanged: (v) {
-                        setState(() {
-                          _playback = LivePlaybackState(
-                            isPlaying: _playback.isPlaying,
-                            title: _playback.title,
-                            artist: _playback.artist,
-                            album: _playback.album,
-                            trackId: _playback.trackId,
-                            positionSeconds: _playback.positionSeconds,
-                            durationSeconds: _playback.durationSeconds,
-                            volume: v,
-                            isFavorite: _playback.isFavorite,
-                          );
-                        });
-                        _client.sendCommand('setVolume', {'volume': v.round()});
-                      },
-                      onCycleOrder: (order) => _client.sendCommand('setPlaybackOrder', {'order': order}),
-                    ),
-                  )
-                : const SizedBox.shrink(key: ValueKey<String>('now_playing_closed')),
-          ),
-          // 右侧「播放队列」抽屉 + 半透明遮罩
-          IgnorePointer(
-            ignoring: !_showQueueDrawer,
-            child: AnimatedOpacity(
-              opacity: _showQueueDrawer ? 1.0 : 0.0,
-              duration: CelesteMotion.fast,
-              child: GestureDetector(
-                onTap: () => setState(() => _showQueueDrawer = false),
-                child: Container(color: Colors.black.withValues(alpha: 0.44)),
-              ),
-            ),
-          ),
-          AnimatedPositioned(
-            duration: CelesteMotion.standard,
-            curve: _showQueueDrawer ? CelesteMotion.emphasizedDecel : CelesteMotion.emphasizedAccel,
-            top: 34,
-            bottom: 0,
-            right: _showQueueDrawer ? 0 : -410,
-            child: _showQueueDrawer
-                ? QueueDrawerPanel(
-                    palette: p,
-                    client: _client,
-                    currentTrackId: _playback.trackId,
-                    onClose: () => setState(() => _showQueueDrawer = false),
-                  )
-                : const SizedBox(width: 390),
-          ),
-        ],
-      ),
+                  ),
+                  AnimatedPositioned(
+                    duration: CelesteMotion.standard,
+                    curve: _showQueueDrawer
+                        ? CelesteMotion.emphasizedDecel
+                        : CelesteMotion.emphasizedAccel,
+                    top: 34,
+                    bottom: 0,
+                    right: _showQueueDrawer ? 0 : -410,
+                    child: _showQueueDrawer
+                        ? QueueDrawerPanel(
+                            palette: p,
+                            client: _client,
+                            currentTrackId: _playback.trackId,
+                            onClose: () =>
+                                setState(() => _showQueueDrawer = false),
+                          )
+                        : const SizedBox(width: 390),
+                  ),
+                ],
+              ))),
     );
   }
 
@@ -634,17 +759,25 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     if (_pageStack.isEmpty) return 'tab_$_navIndex';
     final top = _pageStack.last;
     return switch (top) {
-      _CategoryPage(:final category) => 'cat_${category.name}_${_pageStack.length}',
-      _AlbumDetailRoute(:final album) => 'album_${album.name}_${_pageStack.length}',
-      _ArtistDetailRoute(:final artist) => 'artist_${artist.name}_${_pageStack.length}',
-      _GenreDetailRoute(:final genre) => 'genre_${genre.name}_${_pageStack.length}',
+      _CategoryPage(:final category) =>
+        'cat_${category.name}_${_pageStack.length}',
+      _AlbumDetailRoute(:final album) =>
+        'album_${album.name}_${_pageStack.length}',
+      _ArtistDetailRoute(:final artist) =>
+        'artist_${artist.name}_${_pageStack.length}',
+      _GenreDetailRoute(:final genre) =>
+        'genre_${genre.name}_${_pageStack.length}',
+      _AlbumSubsetRoute(:final title) => 'albums_${title}_${_pageStack.length}',
+      _ArtistSubsetRoute(:final title) =>
+        'artists_${title}_${_pageStack.length}',
       _TrackSubsetRoute(:final title) => 'subset_${title}_${_pageStack.length}',
     };
   }
 
   /// 严格对齐 Symfonium 左侧 64px 4 图标导航轨（顶部：主页 / 媒体库 / 搜索；底部：设置）。
   Widget _buildLeftRail(SymfoniumPalette p) {
-    Widget railBtn(int idx, IconData icon, IconData activeIcon, String tooltip) {
+    Widget railBtn(
+        int idx, IconData icon, IconData activeIcon, String tooltip) {
       final selected = _navIndex == idx;
       return Tooltip(
         message: tooltip,
@@ -657,7 +790,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: selected ? p.tonal.withValues(alpha: 0.58) : Colors.transparent,
+              color: selected
+                  ? p.tonal.withValues(alpha: 0.58)
+                  : Colors.transparent,
               shape: BoxShape.circle,
             ),
             child: AnimatedSwitcher(
@@ -692,9 +827,11 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
               const SizedBox(height: 10),
               railBtn(0, Icons.home_outlined, Icons.home_rounded, '主页'),
               const SizedBox(height: 28),
-              railBtn(1, Icons.library_music_outlined, Icons.library_music_rounded, '媒体库'),
+              railBtn(1, Icons.library_music_outlined,
+                  Icons.library_music_rounded, '媒体库'),
               const SizedBox(height: 28),
-              railBtn(2, Icons.search_rounded, Icons.saved_search_rounded, '搜索'),
+              railBtn(
+                  2, Icons.search_rounded, Icons.saved_search_rounded, '搜索'),
             ],
           ),
           railBtn(3, Icons.settings_outlined, Icons.settings_rounded, '设置'),
@@ -726,7 +863,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
             const SizedBox(height: 12),
             Text(_statusText, style: TextStyle(color: p.onBg, fontSize: 14)),
             const SizedBox(height: 16),
-            FilledButton.tonal(onPressed: _initConnection, child: const Text('重新连接 C# 后台')),
+            FilledButton.tonal(
+                onPressed: _initConnection, child: const Text('重新连接 C# 后台')),
           ],
         ),
       );
@@ -742,22 +880,53 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           palette: p,
           client: _client,
           config: _homeConfig,
-          recentAlbums: _homeRecent,
-          rediscoverAlbums: _homeRediscover,
-          lastPlayedAlbums: _homeLastPlayed,
+          recentAlbums: AlbumViewState.instance.visible(_homeRecent),
+          rediscoverAlbums: AlbumViewState.instance.visible(_homeRediscover),
+          lastPlayedAlbums: AlbumViewState.instance.visible(_homeLastPlayed),
           randomArtists: _homeRandomArtists,
-          randomAlbums: _homeRandomAlbums,
+          randomAlbums: AlbumViewState.instance.visible(_homeRandomAlbums),
           mostPlayedTracks: _homeMostPlayed,
+          playback: _playback,
+          heroTrack:
+              _tracks.where((t) => t.id == _playback.trackId).firstOrNull ??
+                  _homeLastPlayed.firstOrNull?.tracks.firstOrNull ??
+                  _tracks.firstOrNull,
+          artistCount: _allArtists.length,
+          albumCount: _albums.length,
+          trackCount: _tracks.length,
+          folderCount: _folders.length,
+          onOpenFolders: () =>
+              _pushPage(const _CategoryPage(LibraryCategory.files)),
+          onOpenNowPlaying: () => setState(() => _showNowPlaying = true),
+          onResume: () {
+            if (_playback.trackId.isNotEmpty) {
+              _client.sendCommand('togglePlay');
+            } else if (_homeLastPlayed.isNotEmpty) {
+              _playTracks(_homeLastPlayed.first.tracks);
+            } else if (_tracks.isNotEmpty) {
+              _playTrack(_tracks.first);
+            }
+          },
+          onAlbumSubset: (title, albums) =>
+              _pushPage(_AlbumSubsetRoute(title, albums)),
+          onArtistSubset: (title, artists) =>
+              _pushPage(_ArtistSubsetRoute(title, artists)),
+          onTrackSubset: (title, tracks) =>
+              _pushPage(_TrackSubsetRoute(title, tracks)),
           currentTrackId: _playback.trackId,
           onOpenLibrary: () => _switchTab(1),
           onOpenAudioSettings: () => _switchTab(3, settingsSub: 'playback'),
-          onOpenInterfaceSettings: () => _switchTab(3, settingsSub: 'interface'),
+          onOpenInterfaceSettings: () =>
+              _switchTab(3, settingsSub: 'interface'),
           onShuffleTracks: _playShuffleTracks,
           onShuffleAlbum: _playShuffleAlbum,
           onYearMix: _playYearMix,
-          onOpenAllAlbums: () => _pushPage(const _CategoryPage(LibraryCategory.albums)),
-          onOpenAllArtists: () => _pushPage(const _CategoryPage(LibraryCategory.albumArtists)),
-          onOpenAllTracks: () => _pushPage(const _CategoryPage(LibraryCategory.tracks)),
+          onOpenAllAlbums: () =>
+              _pushPage(const _CategoryPage(LibraryCategory.albums)),
+          onOpenAllArtists: () =>
+              _pushPage(const _CategoryPage(LibraryCategory.allArtists)),
+          onOpenAllTracks: () =>
+              _pushPage(const _CategoryPage(LibraryCategory.tracks)),
           onOpenAlbum: (al) => _pushPage(_AlbumDetailRoute(al)),
           onPlayAlbum: (al) => _playTracks(al.tracks),
           onOpenArtist: (ar) => _pushPage(_ArtistDetailRoute(ar)),
@@ -804,7 +973,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           client: _client,
           album: album,
           moreByArtist: _albums
-              .where((a) => a.artist.toLowerCase() == album.artist.toLowerCase() && a.name != album.name)
+              .where((a) =>
+                  a.artist.toLowerCase() == album.artist.toLowerCase() &&
+                  a.name != album.name)
               .take(12)
               .toList(),
           currentTrackId: _playback.trackId,
@@ -834,7 +1005,27 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           onPlayAlbum: (al) => _playTracks(al.tracks),
           onPlayTracks: _playTracks,
         ),
+      _AlbumSubsetRoute(:final title, :final albums) => AlbumsGridPage(
+          palette: p,
+          client: _client,
+          albums: albums,
+          title: title,
+          preserveOrder: true,
+          onBack: _popPage,
+          onOpenAlbum: (a) => _pushPage(_AlbumDetailRoute(a)),
+          onPlayAlbum: (a) => _playTracks(a.tracks),
+          onPlayTracks: _playTracks),
+      _ArtistSubsetRoute(:final title, :final artists) => ArtistsGridPage(
+          preserveOrder: true,
+          palette: p,
+          client: _client,
+          artists: artists,
+          title: title,
+          onBack: _popPage,
+          onOpenArtist: (a) => _pushPage(_ArtistDetailRoute(a)),
+          onPlayTracks: _playTracks),
       _TrackSubsetRoute(:final title, :final tracks) => TracksListPage(
+          preserveOrder: true,
           palette: p,
           client: _client,
           tracks: tracks,
@@ -910,7 +1101,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           subLabelOf: (y) => '${y.albums.length} 张专辑 · ${y.tracks.length} 首曲目',
           coverIdOf: (y) => y.coverTrackId,
           onBack: _popPage,
-          onOpenItem: (y) => _pushPage(_TrackSubsetRoute('${y.year} 年曲目', y.tracks)),
+          onOpenItem: (y) =>
+              _pushPage(_TrackSubsetRoute('${y.year} 年曲目', y.tracks)),
         );
       case LibraryCategory.files:
         return SimpleGroupGridPage<FolderGroup>(
@@ -923,17 +1115,25 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           subLabelOf: (f) => '${f.tracks.length} 首曲目 · ${f.path}',
           coverIdOf: (f) => f.coverTrackId,
           onBack: _popPage,
-          onOpenItem: (f) => _pushPage(_TrackSubsetRoute(f.displayName, f.tracks)),
+          onOpenItem: (f) =>
+              _pushPage(_TrackSubsetRoute(f.displayName, f.tracks)),
         );
       case LibraryCategory.compilations:
         final comp = _albums.where((a) {
           final lower = a.artist.toLowerCase();
-          return lower.contains('various') || lower.contains('群星') || lower.contains('合辑');
+          return lower.contains('various') ||
+              lower.contains('群星') ||
+              lower.contains('合辑');
         }).toList();
         return AlbumsGridPage(
           palette: p,
           client: _client,
-          albums: comp.isNotEmpty ? comp : _albums.where((a) => a.tracks.map((t) => t.artist).toSet().length > 2).toList(),
+          albums: comp.isNotEmpty
+              ? comp
+              : _albums
+                  .where(
+                      (a) => a.tracks.map((t) => t.artist).toSet().length > 2)
+                  .toList(),
           title: '合辑',
           onBack: _popPage,
           onOpenAlbum: (al) => _pushPage(_AlbumDetailRoute(al)),

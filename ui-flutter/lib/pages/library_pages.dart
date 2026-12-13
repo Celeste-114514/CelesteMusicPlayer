@@ -6,6 +6,7 @@ import '../bridge/pipe_client.dart';
 import '../models/library_models.dart';
 import '../theme/symfonium_theme.dart';
 import '../widgets/symfonium_widgets.dart';
+import '../widgets/album_context_menu.dart';
 
 enum LibraryCategory {
   albums,
@@ -54,7 +55,8 @@ class LibraryHubPage extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SymfoniumSubHeader(palette: p, title: '媒体库', icon: Icons.library_music_outlined),
+        SymfoniumSubHeader(
+            palette: p, title: '媒体库', icon: Icons.library_music_outlined),
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(18, 6, 18, 20),
@@ -78,7 +80,11 @@ class LibraryHubPage extends StatelessWidget {
                     children: [
                       Icon(icon, color: p.accent, size: 42),
                       const SizedBox(height: 12),
-                      Text(label, style: TextStyle(color: p.onBg, fontSize: 13.5, fontWeight: FontWeight.w500)),
+                      Text(label,
+                          style: TextStyle(
+                              color: p.onBg,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500)),
                     ],
                   ),
                 ),
@@ -97,6 +103,7 @@ class AlbumsGridPage extends StatefulWidget {
   final CelestePipeClient client;
   final List<AlbumGroup> albums;
   final String title;
+  final bool preserveOrder;
   final VoidCallback onBack;
   final ValueChanged<AlbumGroup> onOpenAlbum;
   final ValueChanged<AlbumGroup> onPlayAlbum;
@@ -108,6 +115,7 @@ class AlbumsGridPage extends StatefulWidget {
     required this.client,
     required this.albums,
     this.title = '专辑',
+    this.preserveOrder = false,
     required this.onBack,
     required this.onOpenAlbum,
     required this.onPlayAlbum,
@@ -119,14 +127,25 @@ class AlbumsGridPage extends StatefulWidget {
 }
 
 class _AlbumsGridPageState extends State<AlbumsGridPage> {
+  @override
+  void initState() {
+    super.initState();
+    AlbumViewState.instance.addListener(_changed);
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
   final TextEditingController _searchCtrl = TextEditingController();
   bool _showSearch = false;
   String _filter = '';
-  int _sortMode = 0; // 0=短标题, 1=艺术家, 2=年份
+  int _sortMode = -1; // 0=短标题, 1=艺术家, 2=年份
   bool _asc = true;
 
   @override
   void dispose() {
+    AlbumViewState.instance.removeListener(_changed);
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -136,8 +155,12 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
     final list = q.isEmpty
         ? List<AlbumGroup>.from(widget.albums)
         : widget.albums
-            .where((a) => a.name.toLowerCase().contains(q) || a.artist.toLowerCase().contains(q))
+            .where((a) =>
+                a.name.toLowerCase().contains(q) ||
+                a.artist.toLowerCase().contains(q))
             .toList();
+    if (widget.preserveOrder && _sortMode == -1)
+      return _asc ? list : list.reversed.toList();
     list.sort((a, b) {
       int cmp;
       if (_sortMode == 1) {
@@ -155,12 +178,16 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final list = _sorted;
+    final list = AlbumViewState.instance.visible(_sorted);
     const labels = ['短标题', '艺术家', '年份'];
 
     return Column(
       children: [
-        SymfoniumSubHeader(palette: p, title: widget.title, icon: Icons.album_outlined, onBack: widget.onBack),
+        SymfoniumSubHeader(
+            palette: p,
+            title: widget.title,
+            icon: Icons.album_outlined,
+            onBack: widget.onBack),
         SymfoniumActionBar(
           palette: p,
           onPlay: () {
@@ -168,16 +195,20 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
             if (all.isNotEmpty) widget.onPlayTracks(all);
           },
           onShuffle: () {
-            final all = list.expand((a) => a.tracks).toList()..shuffle(Random());
+            final all = list.expand((a) => a.tracks).toList()
+              ..shuffle(Random());
             if (all.isNotEmpty) widget.onPlayTracks(all.take(200).toList());
           },
         ),
         SymfoniumSortBar(
           palette: p,
-          sortLabel: labels[_sortMode],
+          sortLabel: _sortMode == -1
+              ? (widget.preserveOrder ? widget.title : labels[0])
+              : labels[_sortMode],
           ascending: _asc,
           onToggleSort: () => setState(() => _asc = !_asc),
-          onSwitchSortField: () => setState(() => _sortMode = (_sortMode + 1) % labels.length),
+          onSwitchSortField: () =>
+              setState(() => _sortMode = (_sortMode + 1) % labels.length),
           rightCountText: '${list.length} 张专辑',
           searchController: _searchCtrl,
           showSearch: _showSearch,
@@ -204,6 +235,12 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
               final album = list[index];
               return AlbumCoverTile(
                 album: album,
+                onSecondaryTapDown: (d) => showAlbumContextMenu(context,
+                    position: d.globalPosition,
+                    album: album,
+                    client: widget.client,
+                    palette: p,
+                    onPlay: widget.onPlayAlbum),
                 client: widget.client,
                 palette: p,
                 centerText: true,
@@ -286,7 +323,8 @@ class AlbumDetailPage extends StatelessWidget {
                   child: IconButton(
                     tooltip: '返回',
                     onPressed: onBack,
-                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 22),
+                    icon: const Icon(Icons.arrow_back_rounded,
+                        color: Colors.white, size: 22),
                   ),
                 ),
                 Positioned(
@@ -298,7 +336,10 @@ class AlbumDetailPage extends StatelessWidget {
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: p.onBg, fontSize: 26, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                        color: p.onBg,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w700),
                   ),
                 ),
               ],
@@ -310,16 +351,21 @@ class AlbumDetailPage extends StatelessWidget {
         SliverToBoxAdapter(
           child: Column(
             children: [
-              Text(album.metaSummary, style: TextStyle(color: p.muted, fontSize: 12.5)),
+              Text(album.metaSummary,
+                  style: TextStyle(color: p.muted, fontSize: 12.5)),
               const SizedBox(height: 6),
               InkWell(
                 borderRadius: BorderRadius.circular(6),
                 onTap: () => onOpenArtistName(album.artist),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                   child: Text(
                     album.artist,
-                    style: TextStyle(color: p.accent, fontSize: 13.5, fontWeight: FontWeight.w500),
+                    style: TextStyle(
+                        color: p.accent,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500),
                   ),
                 ),
               ),
@@ -329,7 +375,8 @@ class AlbumDetailPage extends StatelessWidget {
                 compactLeft: true,
                 onPlay: () => onPlayTracks(album.tracks),
                 onShuffle: () {
-                  final copy = List<TrackItem>.from(album.tracks)..shuffle(Random());
+                  final copy = List<TrackItem>.from(album.tracks)
+                    ..shuffle(Random());
                   onPlayTracks(copy);
                 },
                 rightActions: Row(
@@ -338,12 +385,14 @@ class AlbumDetailPage extends StatelessWidget {
                     IconButton(
                       tooltip: '收藏',
                       onPressed: () {},
-                      icon: Icon(Icons.favorite_border_rounded, color: p.onBg.withValues(alpha: 0.8), size: 20),
+                      icon: Icon(Icons.favorite_border_rounded,
+                          color: p.onBg.withValues(alpha: 0.8), size: 20),
                     ),
                     IconButton(
                       tooltip: '更多',
                       onPressed: () {},
-                      icon: Icon(Icons.more_vert_rounded, color: p.onBg.withValues(alpha: 0.8), size: 20),
+                      icon: Icon(Icons.more_vert_rounded,
+                          color: p.onBg.withValues(alpha: 0.8), size: 20),
                     ),
                   ],
                 ),
@@ -352,9 +401,11 @@ class AlbumDetailPage extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(22, 6, 22, 6),
                 child: Row(
                   children: [
-                    Text('曲目号 ↑', style: TextStyle(color: p.muted, fontSize: 12)),
+                    Text('曲目号 ↑',
+                        style: TextStyle(color: p.muted, fontSize: 12)),
                     const Spacer(),
-                    Text('${album.tracks.length} 首曲目', style: TextStyle(color: p.muted, fontSize: 12)),
+                    Text('${album.tracks.length} 首曲目',
+                        style: TextStyle(color: p.muted, fontSize: 12)),
                   ],
                 ),
               ),
@@ -370,7 +421,8 @@ class AlbumDetailPage extends StatelessWidget {
               final active = t.id == currentTrackId;
               return ListTile(
                 dense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 1),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 1),
                 leading: SizedBox(
                   width: 28,
                   child: Text(
@@ -394,9 +446,11 @@ class AlbumDetailPage extends StatelessWidget {
                   ),
                 ),
                 subtitle: t.qualityBadge.isNotEmpty
-                    ? Text(t.qualityBadge, style: TextStyle(color: p.muted, fontSize: 11))
+                    ? Text(t.qualityBadge,
+                        style: TextStyle(color: p.muted, fontSize: 11))
                     : null,
-                trailing: Text(fmtDuration(t.duration), style: TextStyle(color: p.muted, fontSize: 12)),
+                trailing: Text(fmtDuration(t.duration),
+                    style: TextStyle(color: p.muted, fontSize: 12)),
                 onTap: () => onPlayTrack(t),
               );
             },
@@ -412,11 +466,15 @@ class AlbumDetailPage extends StatelessWidget {
               child: Row(
                 children: [
                   Text('来自 ${album.artist} 的更多作品',
-                      style: TextStyle(color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
+                      style: TextStyle(
+                          color: p.onBg,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600)),
                   const Spacer(),
                   IconButton(
                     onPressed: () => onOpenArtistName(album.artist),
-                    icon: Icon(Icons.chevron_right_rounded, color: p.accent, size: 22),
+                    icon: Icon(Icons.chevron_right_rounded,
+                        color: p.accent, size: 22),
                   ),
                 ],
               ),
@@ -457,7 +515,11 @@ class AlbumDetailPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('关于', style: TextStyle(color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
+                Text('关于',
+                    style: TextStyle(
+                        color: p.onBg,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600)),
                 const SizedBox(height: 12),
                 if (genre.isNotEmpty) ...[
                   Text('流派', style: TextStyle(color: p.muted, fontSize: 12)),
@@ -468,7 +530,8 @@ class AlbumDetailPage extends StatelessWidget {
                 if (album.year > 0) ...[
                   Text('年份', style: TextStyle(color: p.muted, fontSize: 12)),
                   const SizedBox(height: 3),
-                  Text('${album.year}', style: TextStyle(color: p.accent, fontSize: 13)),
+                  Text('${album.year}',
+                      style: TextStyle(color: p.accent, fontSize: 13)),
                   const SizedBox(height: 12),
                 ],
                 Text('媒体源', style: TextStyle(color: p.muted, fontSize: 12)),
@@ -489,6 +552,7 @@ class ArtistsGridPage extends StatefulWidget {
   final CelestePipeClient client;
   final List<ArtistGroup> artists;
   final String title;
+  final bool preserveOrder;
   final VoidCallback onBack;
   final ValueChanged<ArtistGroup> onOpenArtist;
   final ValueChanged<List<TrackItem>> onPlayTracks;
@@ -499,6 +563,7 @@ class ArtistsGridPage extends StatefulWidget {
     required this.client,
     required this.artists,
     this.title = '专辑艺术家',
+    this.preserveOrder = false,
     required this.onBack,
     required this.onOpenArtist,
     required this.onPlayTracks,
@@ -526,15 +591,23 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
     final q = _filter.trim().toLowerCase();
     final list = q.isEmpty
         ? List<ArtistGroup>.from(widget.artists)
-        : widget.artists.where((a) => a.name.toLowerCase().contains(q)).toList();
-    list.sort((a, b) {
-      final cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      return _asc ? cmp : -cmp;
-    });
+        : widget.artists
+            .where((a) => a.name.toLowerCase().contains(q))
+            .toList();
+    if (!widget.preserveOrder)
+      list.sort((a, b) {
+        final cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        return _asc ? cmp : -cmp;
+      });
 
+    if (widget.preserveOrder && !_asc) list.setAll(0, list.reversed.toList());
     return Column(
       children: [
-        SymfoniumSubHeader(palette: p, title: widget.title, icon: Icons.groups_outlined, onBack: widget.onBack),
+        SymfoniumSubHeader(
+            palette: p,
+            title: widget.title,
+            icon: Icons.groups_outlined,
+            onBack: widget.onBack),
         SymfoniumActionBar(
           palette: p,
           onPlay: () {
@@ -542,7 +615,8 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
             if (all.isNotEmpty) widget.onPlayTracks(all);
           },
           onShuffle: () {
-            final all = list.expand((a) => a.tracks).toList()..shuffle(Random());
+            final all = list.expand((a) => a.tracks).toList()
+              ..shuffle(Random());
             if (all.isNotEmpty) widget.onPlayTracks(all.take(200).toList());
           },
         ),
@@ -600,7 +674,10 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: p.onBg, fontSize: 13, fontWeight: FontWeight.w500),
+                        style: TextStyle(
+                            color: p.onBg,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500),
                       ),
                     ],
                   ),
@@ -679,7 +756,8 @@ class ArtistDetailPage extends StatelessWidget {
                   child: IconButton(
                     tooltip: '返回',
                     onPressed: onBack,
-                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 22),
+                    icon: const Icon(Icons.arrow_back_rounded,
+                        color: Colors.white, size: 22),
                   ),
                 ),
                 Positioned(
@@ -693,7 +771,10 @@ class ArtistDetailPage extends StatelessWidget {
                         textAlign: TextAlign.center,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.onBg, fontSize: 26, fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                            color: p.onBg,
+                            fontSize: 26,
+                            fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 6),
                       Text(
@@ -713,7 +794,8 @@ class ArtistDetailPage extends StatelessWidget {
             compactLeft: true,
             onPlay: () => onPlayTracks(artist.tracks),
             onShuffle: () {
-              final copy = List<TrackItem>.from(artist.tracks)..shuffle(Random());
+              final copy = List<TrackItem>.from(artist.tracks)
+                ..shuffle(Random());
               onPlayTracks(copy);
             },
             rightActions: Row(
@@ -721,11 +803,13 @@ class ArtistDetailPage extends StatelessWidget {
               children: [
                 IconButton(
                   onPressed: () {},
-                  icon: Icon(Icons.favorite_border_rounded, color: p.onBg.withValues(alpha: 0.8), size: 20),
+                  icon: Icon(Icons.favorite_border_rounded,
+                      color: p.onBg.withValues(alpha: 0.8), size: 20),
                 ),
                 IconButton(
                   onPressed: () {},
-                  icon: Icon(Icons.more_vert_rounded, color: p.onBg.withValues(alpha: 0.8), size: 20),
+                  icon: Icon(Icons.more_vert_rounded,
+                      color: p.onBg.withValues(alpha: 0.8), size: 20),
                 ),
               ],
             ),
@@ -734,7 +818,9 @@ class ArtistDetailPage extends StatelessWidget {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(22, 14, 22, 10),
-            child: Text('专辑', style: TextStyle(color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
+            child: Text('专辑',
+                style: TextStyle(
+                    color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
           ),
         ),
         SliverPadding(
@@ -766,7 +852,9 @@ class ArtistDetailPage extends StatelessWidget {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(22, 22, 22, 8),
-            child: Text('热门曲目', style: TextStyle(color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
+            child: Text('热门曲目',
+                style: TextStyle(
+                    color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
           ),
         ),
         SliverList(
@@ -776,13 +864,20 @@ class ArtistDetailPage extends StatelessWidget {
               final active = t.id == currentTrackId;
               return ListTile(
                 dense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 1),
-                leading: CoverImage(client: client, trackId: t.id, size: 42, radius: 6, palette: p),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 22, vertical: 1),
+                leading: CoverImage(
+                    client: client,
+                    trackId: t.id,
+                    size: 42,
+                    radius: 6,
+                    palette: p),
                 title: Text(
                   t.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: active ? p.accent : p.onBg, fontSize: 13.5),
+                  style: TextStyle(
+                      color: active ? p.accent : p.onBg, fontSize: 13.5),
                 ),
                 subtitle: Text(
                   t.year > 0 ? '${t.album} · ${t.year}' : t.album,
@@ -790,7 +885,8 @@ class ArtistDetailPage extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: p.muted, fontSize: 12),
                 ),
-                trailing: Text(fmtDuration(t.duration), style: TextStyle(color: p.muted, fontSize: 12)),
+                trailing: Text(fmtDuration(t.duration),
+                    style: TextStyle(color: p.muted, fontSize: 12)),
                 onTap: () => onPlayTrack(t),
               );
             },
@@ -803,12 +899,17 @@ class ArtistDetailPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('关于', style: TextStyle(color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
+                Text('关于',
+                    style: TextStyle(
+                        color: p.onBg,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600)),
                 const SizedBox(height: 10),
                 if (genres.isNotEmpty) ...[
                   Text('流派', style: TextStyle(color: p.muted, fontSize: 12)),
                   const SizedBox(height: 3),
-                  Text(genres.join(' · '), style: TextStyle(color: p.accent, fontSize: 13)),
+                  Text(genres.join(' · '),
+                      style: TextStyle(color: p.accent, fontSize: 13)),
                   const SizedBox(height: 12),
                 ],
                 Text('媒体源', style: TextStyle(color: p.muted, fontSize: 12)),
@@ -872,7 +973,11 @@ class _GenresGridPageState extends State<GenresGridPage> {
 
     return Column(
       children: [
-        SymfoniumSubHeader(palette: p, title: '流派', icon: Icons.style_outlined, onBack: widget.onBack),
+        SymfoniumSubHeader(
+            palette: p,
+            title: '流派',
+            icon: Icons.style_outlined,
+            onBack: widget.onBack),
         SymfoniumActionBar(
           palette: p,
           onPlay: () {
@@ -880,7 +985,8 @@ class _GenresGridPageState extends State<GenresGridPage> {
             if (all.isNotEmpty) widget.onPlayTracks(all);
           },
           onShuffle: () {
-            final all = list.expand((g) => g.tracks).toList()..shuffle(Random());
+            final all = list.expand((g) => g.tracks).toList()
+              ..shuffle(Random());
             if (all.isNotEmpty) widget.onPlayTracks(all.take(200).toList());
           },
         ),
@@ -924,7 +1030,11 @@ class _GenresGridPageState extends State<GenresGridPage> {
                       fit: StackFit.expand,
                       children: [
                         if (ids.isNotEmpty)
-                          CoverImage(client: widget.client, trackId: ids.first, radius: 8, palette: p),
+                          CoverImage(
+                              client: widget.client,
+                              trackId: ids.first,
+                              radius: 8,
+                              palette: p),
                         Container(color: Colors.black.withValues(alpha: 0.66)),
                         Row(
                           children: [
@@ -938,16 +1048,36 @@ class _GenresGridPageState extends State<GenresGridPage> {
                                         Expanded(
                                           child: Row(
                                             children: [
-                                              Expanded(child: CoverImage(client: widget.client, trackId: ids[0], radius: 0, palette: p)),
-                                              Expanded(child: CoverImage(client: widget.client, trackId: ids[1], radius: 0, palette: p)),
+                                              Expanded(
+                                                  child: CoverImage(
+                                                      client: widget.client,
+                                                      trackId: ids[0],
+                                                      radius: 0,
+                                                      palette: p)),
+                                              Expanded(
+                                                  child: CoverImage(
+                                                      client: widget.client,
+                                                      trackId: ids[1],
+                                                      radius: 0,
+                                                      palette: p)),
                                             ],
                                           ),
                                         ),
                                         Expanded(
                                           child: Row(
                                             children: [
-                                              Expanded(child: CoverImage(client: widget.client, trackId: ids[2], radius: 0, palette: p)),
-                                              Expanded(child: CoverImage(client: widget.client, trackId: ids[3], radius: 0, palette: p)),
+                                              Expanded(
+                                                  child: CoverImage(
+                                                      client: widget.client,
+                                                      trackId: ids[2],
+                                                      radius: 0,
+                                                      palette: p)),
+                                              Expanded(
+                                                  child: CoverImage(
+                                                      client: widget.client,
+                                                      trackId: ids[3],
+                                                      radius: 0,
+                                                      palette: p)),
                                             ],
                                           ),
                                         ),
@@ -969,7 +1099,10 @@ class _GenresGridPageState extends State<GenresGridPage> {
                                   g.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w500),
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w500),
                                 ),
                               ),
                             ),
@@ -994,6 +1127,7 @@ class TracksListPage extends StatefulWidget {
   final CelestePipeClient client;
   final List<TrackItem> tracks;
   final String title;
+  final bool preserveOrder;
   final String currentTrackId;
   final VoidCallback onBack;
   final ValueChanged<TrackItem> onPlayTrack;
@@ -1006,6 +1140,7 @@ class TracksListPage extends StatefulWidget {
     required this.tracks,
     this.title = '曲目',
     required this.currentTrackId,
+    this.preserveOrder = false,
     required this.onBack,
     required this.onPlayTrack,
     required this.onPlayTracks,
@@ -1019,7 +1154,7 @@ class _TracksListPageState extends State<TracksListPage> {
   final TextEditingController _searchCtrl = TextEditingController();
   bool _showSearch = false;
   String _filter = '';
-  int _sortMode = 0; // 0=短标题, 1=艺术家, 2=年份, 3=时长
+  int _sortMode = -1; // 0=短标题, 1=艺术家, 2=年份, 3=时长
   bool _asc = true;
 
   @override
@@ -1040,24 +1175,31 @@ class _TracksListPageState extends State<TracksListPage> {
                 t.artist.toLowerCase().contains(q) ||
                 t.album.toLowerCase().contains(q))
             .toList();
-    list.sort((a, b) {
-      int cmp;
-      if (_sortMode == 1) {
-        cmp = a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
-      } else if (_sortMode == 2) {
-        cmp = a.year.compareTo(b.year);
-      } else if (_sortMode == 3) {
-        cmp = a.duration.compareTo(b.duration);
-      } else {
-        cmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
-      }
-      return _asc ? cmp : -cmp;
-    });
+    if (!widget.preserveOrder || _sortMode != -1)
+      list.sort((a, b) {
+        int cmp;
+        if (_sortMode == 1) {
+          cmp = a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
+        } else if (_sortMode == 2) {
+          cmp = a.year.compareTo(b.year);
+        } else if (_sortMode == 3) {
+          cmp = a.duration.compareTo(b.duration);
+        } else {
+          cmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        }
+        return _asc ? cmp : -cmp;
+      });
+    if (widget.preserveOrder && _sortMode == -1 && !_asc)
+      list.setAll(0, list.reversed.toList());
     const labels = ['短标题', '艺术家', '年份', '时长'];
 
     return Column(
       children: [
-        SymfoniumSubHeader(palette: p, title: widget.title, icon: Icons.music_note_rounded, onBack: widget.onBack),
+        SymfoniumSubHeader(
+            palette: p,
+            title: widget.title,
+            icon: Icons.music_note_rounded,
+            onBack: widget.onBack),
         SymfoniumActionBar(
           palette: p,
           onPlay: () {
@@ -1070,10 +1212,13 @@ class _TracksListPageState extends State<TracksListPage> {
         ),
         SymfoniumSortBar(
           palette: p,
-          sortLabel: labels[_sortMode],
+          sortLabel: _sortMode == -1
+              ? (widget.preserveOrder ? widget.title : labels[0])
+              : labels[_sortMode],
           ascending: _asc,
           onToggleSort: () => setState(() => _asc = !_asc),
-          onSwitchSortField: () => setState(() => _sortMode = (_sortMode + 1) % labels.length),
+          onSwitchSortField: () =>
+              setState(() => _sortMode = (_sortMode + 1) % labels.length),
           rightCountText: '${list.length} 首曲目',
           searchController: _searchCtrl,
           showSearch: _showSearch,
@@ -1097,7 +1242,12 @@ class _TracksListPageState extends State<TracksListPage> {
               return ListTile(
                 dense: true,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-                leading: CoverImage(client: widget.client, trackId: t.id, size: 42, radius: 6, palette: p),
+                leading: CoverImage(
+                    client: widget.client,
+                    trackId: t.id,
+                    size: 42,
+                    radius: 6,
+                    palette: p),
                 title: Text(
                   t.title,
                   maxLines: 1,
@@ -1114,7 +1264,8 @@ class _TracksListPageState extends State<TracksListPage> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: p.muted, fontSize: 12),
                 ),
-                trailing: Text(fmtDuration(t.duration), style: TextStyle(color: p.muted, fontSize: 12)),
+                trailing: Text(fmtDuration(t.duration),
+                    style: TextStyle(color: p.muted, fontSize: 12)),
                 onTap: () => widget.onPlayTrack(t),
               );
             },
@@ -1157,12 +1308,16 @@ class SimpleGroupGridPage<T> extends StatelessWidget {
     final p = palette;
     return Column(
       children: [
-        SymfoniumSubHeader(palette: p, title: title, icon: icon, onBack: onBack),
+        SymfoniumSubHeader(
+            palette: p, title: title, icon: icon, onBack: onBack),
         Expanded(
           child: items.isEmpty
-              ? Center(child: Text('暂无数据', style: TextStyle(color: p.muted, fontSize: 14)))
+              ? Center(
+                  child: Text('暂无数据',
+                      style: TextStyle(color: p.muted, fontSize: 14)))
               : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                   itemCount: items.length,
                   itemBuilder: (_, i) {
                     final item = items[i];
@@ -1175,9 +1330,12 @@ class SimpleGroupGridPage<T> extends StatelessWidget {
                         palette: p,
                         fallbackIcon: icon,
                       ),
-                      title: Text(labelOf(item), style: TextStyle(color: p.onBg, fontSize: 14)),
-                      subtitle: Text(subLabelOf(item), style: TextStyle(color: p.muted, fontSize: 12)),
-                      trailing: Icon(Icons.chevron_right_rounded, color: p.muted, size: 20),
+                      title: Text(labelOf(item),
+                          style: TextStyle(color: p.onBg, fontSize: 14)),
+                      subtitle: Text(subLabelOf(item),
+                          style: TextStyle(color: p.muted, fontSize: 12)),
+                      trailing: Icon(Icons.chevron_right_rounded,
+                          color: p.muted, size: 20),
                       onTap: () => onOpenItem(item),
                     );
                   },

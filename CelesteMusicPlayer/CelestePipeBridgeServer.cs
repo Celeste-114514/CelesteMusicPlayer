@@ -357,6 +357,21 @@ namespace CelesteMusicPlayer
                 case "browse":
                     return await RunOnUiAsync(() => _owner.WebBrowseAsync(msg, this)).ConfigureAwait(false);
 
+                case "trackAction":
+                    return await RunOnUiAsync(() => _owner.WebTrackActionAsync(msg, this)).ConfigureAwait(false);
+
+                case "albumPlaylist":
+                    return await RunOnUiAsync(() =>
+                    {
+                        string name = (msg.GetProperty("name").GetString() ?? "").Trim();
+                        if (!NamedPlaylistStore.List().Contains(name)) throw new InvalidOperationException("Playlist no longer exists.");
+                        var songs = msg.GetProperty("trackIds").EnumerateArray().Select(e => ResolveTrack(e.GetString())).ToArray();
+                        if (songs.Length is < 1 or > 50000) throw new ArgumentException("Select 1-50000 tracks.");
+                        NamedPlaylistStore.SaveSongs(name, NamedPlaylistStore.LoadSongs(name).Concat(songs.Select(t => t.PersistenceKey)).Distinct(StringComparer.OrdinalIgnoreCase));
+                        PlaylistLibraryService.Refresh();
+                        return new { accepted = true };
+                    }).ConfigureAwait(false);
+
                 case "queue":
                     return await RunOnUiAsync(() => _owner.WebQueue(msg)).ConfigureAwait(false);
 
