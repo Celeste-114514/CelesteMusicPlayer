@@ -212,7 +212,7 @@ class _AudioSettingsPageState extends State<AudioSettingsPage> {
                 onPressed: busy ? null : () => change('refresh'),
                 icon: const Icon(Icons.refresh),
                 label: const Text('刷新设备')),
-            preferenceToggle('EchoNativePlayback', 'ECHO 原生音频引擎'),
+            preferenceToggle('EchoNativePlayback', '原生音频引擎'),
             preferenceToggle('StreamingPlayback', '流式解码起播'),
             preferenceToggle('HiFiSoftwareVolume', 'HiFi 软件音量'),
             AudioSlider(

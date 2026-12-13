@@ -1,3 +1,4 @@
+import 'settings_subpages.dart';
 import 'audio_settings_page.dart';
 import 'dsp_page.dart';
 import '../widgets/track_context_menu.dart';
@@ -437,6 +438,18 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
   Widget build(BuildContext context) {
     final p = widget.palette;
     final Widget page = switch (_subPage) {
+      'lyrics' ||
+      'sources' ||
+      'cache' ||
+      'dsp' when widget.client == null =>
+        Column(children: [
+          SymfoniumSubHeader(
+              palette: p,
+              title: '设置',
+              icon: Icons.settings_outlined,
+              onBack: () => setState(() => _subPage = null)),
+          const Material(child: ListTile(title: Text('后台尚未连接，请连接后重试'))),
+        ]),
       'interface' => KeyedSubtree(
           key: const ValueKey('settings_interface'),
           child: _buildInterfaceSubPage(p)),
@@ -453,8 +466,24 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
           client: widget.client!,
           palette: p,
           onBack: () => setState(() => _subPage = null)),
-      'about' => KeyedSubtree(
-          key: const ValueKey('settings_about'), child: _buildAboutSubPage(p)),
+      'lyrics' => LyricsSettingsPage(
+          client: widget.client!,
+          palette: p,
+          onBack: () => setState(() => _subPage = null)),
+      'sources' => MediaSourcesPage(
+          client: widget.client!,
+          palette: p,
+          onBack: () => setState(() => _subPage = null)),
+      'cache' => CacheSystemSettingsPage(
+          client: widget.client!,
+          palette: p,
+          onBack: () => setState(() => _subPage = null)),
+      'about' || 'advanced' => widget.client == null
+          ? _buildAboutSubPage(p)
+          : AdvancedAboutPage(
+              client: widget.client!,
+              palette: p,
+              onBack: () => setState(() => _subPage = null)),
       _ => KeyedSubtree(
           key: const ValueKey('settings_root'), child: _buildSettingsRoot(p)),
     };
@@ -487,31 +516,33 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
         _groupedCard(p, [
           _SettingRowData(Icons.touch_app_outlined, '界面', '深浅主题与主页 7 大区块编排',
               () => setState(() => _subPage = 'interface')),
-          _SettingRowData(Icons.radio_outlined, '播放', 'ECHO 原生音频引擎与输出链路状态', () {
+          _SettingRowData(Icons.radio_outlined, '播放', '原生音频引擎与输出链路状态', () {
             widget.onRefreshAudioReadout();
             setState(() => _subPage = 'playback');
           }),
-          _SettingRowData(
-              Icons.graphic_eq,
-              'DSP 与参数 EQ',
-              '12 项模块、听音方案与参数均衡器',
-              widget.client == null
-                  ? null
-                  : () => setState(() => _subPage = 'dsp')),
+          _SettingRowData(Icons.graphic_eq, 'DSP 与参数 EQ', '12 项模块、听音方案与参数均衡器',
+              () => setState(() => _subPage = 'dsp')),
           _SettingRowData(Icons.arrow_circle_down_outlined, '离线、缓存和下载',
-              'P2 SQLite 统一元数据与缩略图缓存', null),
-          _SettingRowData(Icons.tune_rounded, '高级', '命名管道桥接与桌面性能选项', null),
+              '缓存、在线服务与 Windows 集成', () => setState(() => _subPage = 'cache')),
+          _SettingRowData(Icons.tune_rounded, '高级', '恢复默认、诊断与版本更新',
+              () => setState(() => _subPage = 'advanced')),
         ]),
         const SizedBox(height: 18),
+        _groupedCard(p, [
+          _SettingRowData(Icons.lyrics_outlined, '歌词与封面', '歌词、桌面歌词与封面获取',
+              () => setState(() => _subPage = 'lyrics'))
+        ]),
         _groupTitle(p, '杂项'),
         _groupedCard(p, [
           _SettingRowData(
               Icons.devices_outlined,
               '管理媒体源',
               '本地音乐库（${widget.trackCount} 首曲目 / ${widget.albumCount} 张专辑）',
-              null),
-          _SettingRowData(Icons.sync_rounded, '同步管理器', '实时监听 C# 后台曲库索引', null),
-          _SettingRowData(Icons.history_rounded, '备份与还原', '设置与歌单持久化', null),
+              () => setState(() => _subPage = 'sources')),
+          _SettingRowData(Icons.sync_rounded, '同步管理器', '实时监听 C# 后台曲库索引',
+              () => setState(() => _subPage = 'sources')),
+          _SettingRowData(Icons.history_rounded, '备份与还原', '偏好导入、导出与恢复默认',
+              () => setState(() => _subPage = 'advanced')),
         ]),
         const SizedBox(height: 18),
         _groupTitle(p, '关于'),
@@ -633,7 +664,7 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
       children: [
         SymfoniumSubHeader(
           palette: p,
-          title: '播放与 ECHO 音频链路',
+          title: '播放与 音频链路',
           onBack: () => setState(() => _subPage = null),
           trailing: FilledButton.tonalIcon(
             onPressed: widget.onRefreshAudioReadout,
@@ -647,7 +678,7 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
           Padding(
             padding: const EdgeInsets.all(16),
             child: r == null
-                ? Text('暂无实时音频读数（开始播放后将展示完整 ECHO 原生解码与输出参数）',
+                ? Text('暂无实时音频读数（开始播放后将展示完整 原生解码与输出参数）',
                     style: TextStyle(color: p.muted, fontSize: 13))
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -703,7 +734,7 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
                 const SizedBox(height: 8),
                 Text(
                   '设计语言：Symfonium Material Design 3\n'
-                  '架构：Flutter Windows 原生前端 + Win32 C++ OVERLAPPED 命名管道桥接 + C# 无窗口后台（P2 SQLite 统一元数据 + ECHO 原生音频宿主）\n'
+                  '架构：Flutter Windows 原生前端 + Win32 C++ OVERLAPPED 命名管道桥接 + C# 无窗口后台（P2 SQLite 统一元数据 + 原生音频宿主）\n'
                   '当前曲库：${widget.trackCount} 首曲目 · ${widget.albumCount} 张专辑',
                   style: TextStyle(color: p.muted, fontSize: 13, height: 1.6),
                 ),

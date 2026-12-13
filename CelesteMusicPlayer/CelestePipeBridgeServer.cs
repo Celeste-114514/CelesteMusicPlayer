@@ -383,6 +383,12 @@ namespace CelesteMusicPlayer
                 case "audioSettings":
                     return await RunOnUiAsync(() => _owner.WebAudioSettingsAsync(msg)).ConfigureAwait(false);
 
+                case "settings":
+                    return await RunOnUiAsync(() => _owner.WebSettingsAsync(msg, this)).ConfigureAwait(false);
+
+                case "sources":
+                    return await RunOnUiAsync(() => _owner.WebSourcesAsync(msg)).ConfigureAwait(false);
+
                 case "home":
                     return await RunOnUiAsync(() => _owner.WebHomeAsync(msg)).ConfigureAwait(false);
 

@@ -58,8 +58,8 @@ namespace CelesteMusicPlayer
                 case "hotkeys": return hotkeys.Handle(msg);
                 case "folders": return await WatchFoldersAsync(msg, window).ConfigureAwait(true);
                 case "clearRecent": return WebSettingsMisc.ClearRecentlyPlayed();
-                case "export": return await ExportPreferencesAsync(window).ConfigureAwait(true);
-                case "import": return await ImportPreferencesAsync(window).ConfigureAwait(true);
+                case "export": return await ExportPreferencesAsync(window, ReadString(msg, "path")).ConfigureAwait(true);
+                case "import": return await ImportPreferencesAsync(window, ReadString(msg, "path")).ConfigureAwait(true);
                 case "reset": return await ResetGroupAsync(msg).ConfigureAwait(true);
                 case "about": return WebSettingsMisc.BuildAbout();
                 case "update": return await update.HandleAsync(msg).ConfigureAwait(true);
@@ -128,7 +128,7 @@ namespace CelesteMusicPlayer
                     options = themes.Select(name => name.Length == 0 ? "|内置默认配色" : name + "|" + name).ToArray();
                 yield return new
                 {
-                    id = def.id, group = def.id.StartsWith("DesktopLyric") || def.id=="OpenDesktopLyricsOnStartup" ? "desktopLyrics" : def.id is "MiniPlayerAlwaysOnTop" or "OpenMiniPlayerOnStartup" ? "mini" : def.group, label = def.label, kind = def.kind, note = def.note,
+                    id = def.id, group = GroupOf(def), label = def.label, kind = def.kind, note = def.note,
                     scope = def.id.StartsWith("DesktopLyric") || def.id=="OpenDesktopLyricsOnStartup" ? "web" : def.id is "MiniPlayerAlwaysOnTop" or "OpenMiniPlayerOnStartup" ? "web" : def.scope, options, min = def.min, max = def.max, step = def.step,
                     unit = def.unit, advanced = def.advanced, readOnly = IsReadOnly(def.id)
                 };
@@ -136,6 +136,10 @@ namespace CelesteMusicPlayer
         }
 
         /// <summary>这些项的后端入口在别处（底栏音频面板/设备切换），这里只给读，避免两处能写同一件事。</summary>
+        private static string GroupOf(WebSettingsSchema.Def def) =>
+            def.id.StartsWith("DesktopLyric", StringComparison.Ordinal) || def.id == "OpenDesktopLyricsOnStartup"
+                ? "desktopLyrics" : def.id is "MiniPlayerAlwaysOnTop" or "OpenMiniPlayerOnStartup" ? "mini" : def.group;
+
         private static bool IsReadOnly(string id) => id == "OutputMode";
 
         /// <summary>
@@ -440,8 +444,11 @@ namespace CelesteMusicPlayer
 
             if (action == "add")
             {
-                string path = await PickFolderAsync(window).ConfigureAwait(true);
+                string path = ReadString(msg, "path").Trim();
+                if (path.Length == 0) path = await PickFolderAsync(window).ConfigureAwait(true);
                 if (path.Length == 0) return BuildFolderList(state);
+                if (!Path.IsPathFullyQualified(path) || !Directory.Exists(path))
+                    throw new ArgumentException("请输入存在的完整文件夹路径。");
                 AppSettingsStore.Update(s =>
                 {
                     s.LibraryWatchFolders.RemoveAll(existing => string.Equals(existing, path, StringComparison.OrdinalIgnoreCase));
@@ -487,43 +494,53 @@ namespace CelesteMusicPlayer
 
         // —— 备份 / 重置 ——
 
-        private static async Task<object> ExportPreferencesAsync(object window)
+        private static async Task<object> ExportPreferencesAsync(object window, string path)
         {
-            nint handle = NativeMainWebWindow.HandleOf(window);
-            var picker = new FileSavePicker();
-            picker.FileTypeChoices.Add("设置备份", new List<string> { ".json" });
-            picker.SuggestedFileName = "celeste-settings-" + DateTime.Now.ToString("yyyyMMdd-HHmm");
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, handle);
-            var file = await picker.PickSaveFileAsync();
-            if (file == null) return new { canceled = true };
+            if (path.Length == 0)
+            {
+                nint handle = NativeMainWebWindow.HandleOf(window);
+                var picker = new FileSavePicker();
+                picker.FileTypeChoices.Add("设置备份", new List<string> { ".json" });
+                picker.SuggestedFileName = "celeste-settings-" + DateTime.Now.ToString("yyyyMMdd-HHmm");
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, handle);
+                var file = await picker.PickSaveFileAsync();
+                if (file == null) return new { canceled = true };
 
-            bool ok = AppSettingsStore.ExportTo(file.Path);
+                path = file.Path;
+            }
+            if (!Path.IsPathFullyQualified(path)) throw new ArgumentException("请输入完整文件路径。");
+            bool ok = AppSettingsStore.ExportTo(path);
             return new
             {
-                canceled = false, ok, path = file.Path,
+                canceled = false, ok, path,
                 message = ok
                     ? "已导出应用偏好。里面只有主设置文件，不含主题、DSP 方案、Last.fm 账号和曲库。"
                     : "导出失败，可能是目标位置没有写权限。"
             };
         }
 
-        private async Task<object> ImportPreferencesAsync(object window)
+        private async Task<object> ImportPreferencesAsync(object window, string path)
         {
-            nint handle = NativeMainWebWindow.HandleOf(window);
-            var picker = new FileOpenPicker();
-            picker.FileTypeFilter.Add(".json");
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, handle);
-            var file = await picker.PickSingleFileAsync();
-            if (file == null) return new { canceled = true };
+            if (path.Length == 0)
+            {
+                nint handle = NativeMainWebWindow.HandleOf(window);
+                var picker = new FileOpenPicker();
+                picker.FileTypeFilter.Add(".json");
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, handle);
+                var file = await picker.PickSingleFileAsync();
+                if (file == null) return new { canceled = true };
 
+                path = file.Path;
+            }
+            if (!Path.IsPathFullyQualified(path)) throw new ArgumentException("请输入完整文件路径。");
             // 导入前先确认这是个能解析的设置文件，别把坏文件直接盖上去
-            string text = await File.ReadAllTextAsync(file.Path).ConfigureAwait(true);
+            string text = await File.ReadAllTextAsync(path).ConfigureAwait(true);
             AppSettingsState? parsed;
             try { parsed = JsonSerializer.Deserialize<AppSettingsState>(text); }
             catch (JsonException caught) { return new { canceled = false, ok = false, message = "这个文件不是有效的设置备份：" + caught.Message }; }
             if (parsed == null) return new { canceled = false, ok = false, message = "这个文件不是有效的设置备份。" };
 
-            bool ok = AppSettingsStore.ImportFrom(file.Path);
+            bool ok = AppSettingsStore.ImportFrom(path);
             string[] reload = WebSettingsSchema.Readers.Keys.ToArray();
             await host.ApplyChangesAsync(reload).ConfigureAwait(true);
             return new
@@ -543,7 +560,7 @@ namespace CelesteMusicPlayer
             if (!WebSettingsSchema.Groups.Any(candidate => candidate.id == group))
                 throw new ArgumentException("未知的设置分组：" + group);
 
-            var ids = WebSettingsSchema.Defs.Where(def => def.group == group && !IsReadOnly(def.id)).Select(def => def.id).ToArray();
+            var ids = WebSettingsSchema.Defs.Where(def => GroupOf(def) == group && !IsReadOnly(def.id)).Select(def => def.id).ToArray();
             if (ids.Length == 0) throw new ArgumentException("这个分组没有可以恢复的项。");
 
             AppSettingsState defaults = new();

@@ -891,7 +891,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
           children: [
             _bottomIcon(Icons.bedtime_outlined, '睡眠定时（即将接入）',
                 () => _showToast('睡眠定时将在设置页接入')),
-            _bottomIcon(Icons.radio_outlined, 'ECHO 音频输出链路', () {
+            _bottomIcon(Icons.radio_outlined, '音频输出链路', () {
               widget.onClose();
               widget.onOpenAudioSettings();
             }),

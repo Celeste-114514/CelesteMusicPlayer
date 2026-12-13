@@ -1,3 +1,5 @@
+import '../widgets/artist_context_menu.dart';
+import '../widgets/cascading_context_menu.dart';
 import '../widgets/track_context_menu.dart';
 import 'dart:math';
 
@@ -588,6 +590,11 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
   bool _showSearch = false;
   String _filter = '';
   bool _asc = true;
+  bool _selecting = false;
+  final Set<String> _selected = {};
+  void _toggle(ArtistGroup a) => setState(() {
+        if (!_selected.remove(a.name)) _selected.add(a.name);
+      });
 
   @override
   void dispose() {
@@ -618,6 +625,15 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
             title: widget.title,
             icon: Icons.groups_outlined,
             onBack: widget.onBack),
+        Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+                onPressed: () => setState(() {
+                      _selecting = !_selecting;
+                      _selected.clear();
+                    }),
+                icon: const Icon(Icons.checklist),
+                label: Text(_selecting ? '退出多选' : '多选'))),
         SymfoniumActionBar(
           palette: p,
           onPlay: () {
@@ -662,9 +678,28 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
               return MouseRegion(
                 cursor: SystemMouseCursors.click,
                 child: GestureDetector(
-                  onTap: () => widget.onOpenArtist(artist),
+                  onSecondaryTapDown: (d) => showArtistContextMenu(context,
+                      position: d.globalPosition,
+                      artist: artist,
+                      client: widget.client,
+                      palette: p,
+                      onSelect: () => setState(() {
+                            _selecting = true;
+                            _selected.add(artist.name);
+                          })),
+                  onTap: () => _selecting
+                      ? _toggle(artist)
+                      : widget.onOpenArtist(artist),
                   child: Column(
                     children: [
+                      if (_selecting)
+                        Align(
+                            alignment: Alignment.topLeft,
+                            child: Icon(
+                                _selected.contains(artist.name)
+                                    ? Icons.check_circle_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                                color: p.accent)),
                       Expanded(
                         child: AspectRatio(
                           aspectRatio: 1,
@@ -696,6 +731,92 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
             },
           ),
         ),
+        if (_selecting)
+          Padding(
+              padding: const EdgeInsets.all(12),
+              child: Material(
+                  elevation: 6,
+                  color: p.surfaceHigh.withValues(alpha: .94),
+                  borderRadius: BorderRadius.circular(24),
+                  child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            TextButton(
+                                onPressed: () => setState(() =>
+                                    _selected.addAll(list.map((a) => a.name))),
+                                child: const Text('全选')),
+                            TextButton(
+                                onPressed: () => setState(() {
+                                      for (final a in list) {
+                                        if (!_selected.remove(a.name))
+                                          _selected.add(a.name);
+                                      }
+                                    }),
+                                child: const Text('反选')),
+                            Text(
+                                '已选 ${_selected.length} / ${widget.artists.length}'),
+                            for (final entry in {
+                              'play': '播放',
+                              'next': '下一首播放',
+                              'queue': '加入队列',
+                              'favorite': '喜欢',
+                              'playlist': '加入歌单',
+                              'mix': '即兴混播'
+                            }.entries)
+                              TextButton(
+                                  onPressed: _selected.isEmpty
+                                      ? null
+                                      : () async {
+                                          final tracks = uniqueArtistTracks(
+                                              widget.artists.where((a) =>
+                                                  _selected.contains(a.name)));
+                                          if (entry.key == 'playlist') {
+                                            try {
+                                              final names =
+                                                  await loadPlaylistNames(
+                                                      widget.client);
+                                              if (!context.mounted) return;
+                                              final action =
+                                                  await showCascadingContextMenu<
+                                                          String>(context,
+                                                      position: const Offset(
+                                                          300, 300),
+                                                      palette: p,
+                                                      items:
+                                                          playlistMenuEntries(
+                                                              names));
+                                              if (action != null &&
+                                                  context.mounted)
+                                                await runArtistAction(
+                                                    context,
+                                                    widget.client,
+                                                    tracks,
+                                                    action);
+                                            } catch (e) {
+                                              if (context.mounted)
+                                                ScaffoldMessenger.of(context)
+                                                    .showSnackBar(SnackBar(
+                                                        content: Text('$e')));
+                                            }
+                                          } else {
+                                            await runArtistAction(
+                                                context,
+                                                widget.client,
+                                                tracks,
+                                                entry.key);
+                                          }
+                                        },
+                                  child: Text(entry.value)),
+                            IconButton(
+                                tooltip: '关闭退出多选',
+                                onPressed: () => setState(() {
+                                      _selecting = false;
+                                      _selected.clear();
+                                    }),
+                                icon: const Icon(Icons.close)),
+                          ])))),
       ],
     );
   }
@@ -811,16 +932,20 @@ class ArtistDetailPage extends StatelessWidget {
             rightActions: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  onPressed: () {},
-                  icon: Icon(Icons.favorite_border_rounded,
-                      color: p.onBg.withValues(alpha: 0.8), size: 20),
-                ),
-                IconButton(
-                  onPressed: () {},
-                  icon: Icon(Icons.more_vert_rounded,
-                      color: p.onBg.withValues(alpha: 0.8), size: 20),
-                ),
+                ArtistFavoriteButton(artist: artist, client: client),
+                Builder(
+                    builder: (c) => IconButton(
+                        tooltip: '艺术家菜单',
+                        onPressed: () {
+                          final box = c.findRenderObject()! as RenderBox;
+                          showArtistContextMenu(context,
+                              position:
+                                  box.localToGlobal(Offset(0, box.size.height)),
+                              artist: artist,
+                              client: client,
+                              palette: p);
+                        },
+                        icon: const Icon(Icons.more_vert_rounded))),
               ],
             ),
           ),
@@ -845,15 +970,22 @@ class ArtistDetailPage extends StatelessWidget {
             delegate: SliverChildBuilderDelegate(
               (context, i) {
                 final al = artist.albums[i];
-                return AlbumCoverTile(
-                  album: al,
-                  client: client,
-                  palette: p,
-                  centerText: true,
-                  showYear: true,
-                  onOpen: () => onOpenAlbum(al),
-                  onPlay: () => onPlayTracks(al.tracks),
-                );
+                return GestureDetector(
+                    onSecondaryTapDown: (d) => showAlbumContextMenu(context,
+                        position: d.globalPosition,
+                        album: al,
+                        client: client,
+                        palette: p,
+                        onPlay: (album) => onPlayTracks(album.tracks)),
+                    child: AlbumCoverTile(
+                      album: al,
+                      client: client,
+                      palette: p,
+                      centerText: true,
+                      showYear: true,
+                      onOpen: () => onOpenAlbum(al),
+                      onPlay: () => onPlayTracks(al.tracks),
+                    ));
               },
               childCount: artist.albums.length,
             ),

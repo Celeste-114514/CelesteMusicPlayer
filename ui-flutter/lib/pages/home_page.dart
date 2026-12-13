@@ -1,3 +1,4 @@
+import '../widgets/artist_context_menu.dart';
 import '../widgets/track_context_menu.dart';
 import 'package:flutter/material.dart';
 
@@ -243,6 +244,12 @@ class SymfoniumHomePage extends StatelessWidget {
                         itemBuilder: (context, index) {
                           final artist = randomArtists[index];
                           return GestureDetector(
+                            onSecondaryTapDown: (d) => showArtistContextMenu(
+                                context,
+                                position: d.globalPosition,
+                                artist: artist,
+                                client: client,
+                                palette: p),
                             onTap: () => onOpenArtist(artist),
                             child: MouseRegion(
                               cursor: SystemMouseCursors.click,

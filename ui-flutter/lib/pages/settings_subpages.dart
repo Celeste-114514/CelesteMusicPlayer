@@ -1,0 +1,650 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import '../bridge/pipe_client.dart';
+import '../theme/symfonium_theme.dart';
+import '../widgets/symfonium_widgets.dart';
+
+const networkProviders = {
+  'webdav': 'WebDAV',
+  'baidu': '百度网盘',
+  'jellyfin': 'Jellyfin',
+  'emby': 'Emby',
+  'smb': 'SMB',
+  'sshfs': 'SSHFS',
+  'subsonic': 'Subsonic'
+};
+
+class LyricsSettingsPage extends SettingsSubpage {
+  const LyricsSettingsPage(
+      {super.key,
+      required super.client,
+      required super.palette,
+      required super.onBack})
+      : super(section: 'lyrics', title: '歌词与封面');
+}
+
+class MediaSourcesPage extends SettingsSubpage {
+  const MediaSourcesPage(
+      {super.key,
+      required super.client,
+      required super.palette,
+      required super.onBack})
+      : super(section: 'sources', title: '管理媒体源');
+}
+
+class CacheSystemSettingsPage extends SettingsSubpage {
+  const CacheSystemSettingsPage(
+      {super.key,
+      required super.client,
+      required super.palette,
+      required super.onBack})
+      : super(section: 'system', title: '离线、缓存与系统集成');
+}
+
+class AdvancedAboutPage extends SettingsSubpage {
+  const AdvancedAboutPage(
+      {super.key,
+      required super.client,
+      required super.palette,
+      required super.onBack})
+      : super(section: 'advanced', title: '高级与关于');
+}
+
+/// The host schema owns labels, ranges, enum values and persistence semantics.
+class SettingsSubpage extends StatefulWidget {
+  final CelestePipeClient client;
+  final SymfoniumPalette palette;
+  final VoidCallback onBack;
+  final String section, title;
+  const SettingsSubpage(
+      {super.key,
+      required this.client,
+      required this.palette,
+      required this.onBack,
+      required this.section,
+      required this.title});
+  @override
+  State<SettingsSubpage> createState() => _SettingsSubpageState();
+}
+
+class _SettingsSubpageState extends State<SettingsSubpage> {
+  Map<String, dynamic> snapshot = {},
+      sources = {},
+      folders = {},
+      cache = {},
+      hotkeys = {},
+      associations = {},
+      about = {};
+  bool loading = true, busy = false;
+  String? error;
+  Timer? poll;
+
+  @override
+  void initState() {
+    super.initState();
+    reload();
+    if (widget.section == 'sources')
+      poll =
+          Timer.periodic(const Duration(seconds: 3), (_) => refreshSources());
+  }
+
+  @override
+  void dispose() {
+    poll?.cancel();
+    super.dispose();
+  }
+
+  Future<Map<String, dynamic>> request(
+      String command, Map<String, dynamic> args) async {
+    final r = await widget.client.sendCommand(command, args);
+    if (r['ok'] != true) throw StateError((r['error'] ?? '操作失败').toString());
+    final data = r['data'];
+    return data is Map ? Map<String, dynamic>.from(data) : {'result': data};
+  }
+
+  Future<Map<String, dynamic>> settings(String op,
+          [Map<String, dynamic> args = const {}]) =>
+      request('settings', {'operation': op, ...args});
+  Future<void> reload() async {
+    try {
+      final s = await settings('get');
+      if (widget.section == 'sources') {
+        folders = await settings('folders', {'action': 'list'});
+        sources = await request('sources', {'operation': 'list'});
+      }
+      if (widget.section == 'system') {
+        cache = await settings('cache', {'action': 'stats'});
+        hotkeys = await settings('hotkeys', {'action': 'get'});
+        associations = await settings('fileAssoc', {'action': 'get'});
+      }
+      if (widget.section == 'advanced') about = await settings('about');
+      if (mounted)
+        setState(() {
+          snapshot = s;
+          loading = false;
+          error = null;
+        });
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          loading = false;
+          error = '$e';
+        });
+    }
+  }
+
+  Future<void> refreshSources() async {
+    if (busy) return;
+    try {
+      final s = await request('sources', {'operation': 'list'});
+      if (mounted) setState(() => sources = s);
+    } catch (_) {/* Keep the last snapshot until a manual refresh. */}
+  }
+
+  Future<void> act(Future<dynamic> Function() work,
+      {bool showResult = false}) async {
+    if (busy) return;
+    setState(() => busy = true);
+    dynamic result;
+    bool ok = false;
+    try {
+      result = await work();
+      ok = true;
+      await reload();
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    if (ok && showResult && mounted)
+      await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+                  title: const Text('操作结果'),
+                  content: SingleChildScrollView(
+                      child: SelectableText(const JsonEncoder.withIndent('  ')
+                          .convert(result)
+                          .replaceAll('ECHO', '原生音频'))),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(c),
+                        child: const Text('关闭'))
+                  ]));
+  }
+
+  Future<String?> input(String title, String value,
+      {bool secret = false}) async {
+    final ctrl = TextEditingController(text: value);
+    final result = await showDialog<String>(
+        context: context,
+        builder: (c) => AlertDialog(
+                title: Text(title),
+                content: TextField(
+                    controller: ctrl, autofocus: true, obscureText: secret),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(c),
+                      child: const Text('取消')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(c, ctrl.text),
+                      child: const Text('保存'))
+                ]));
+    // The dialog's exit animation may still use its controller.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    ctrl.dispose();
+    return result;
+  }
+
+  Future<void> patch(String id, dynamic value) => act(() async {
+        final r = await settings('patch', {
+          'revision': snapshot['revision'],
+          'changes': {id: value}
+        });
+        if (r['conflict'] == true) throw StateError(r['message'].toString());
+      });
+  Widget card(String title, List<Widget> children) => Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+            padding: const EdgeInsets.all(10),
+            child: Text(title, style: TextStyle(color: widget.palette.accent))),
+        Material(
+            color: widget.palette.surfaceHigh,
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: Column(children: children))
+      ]));
+  Widget button(String label, VoidCallback callback, {String? subtitle}) =>
+      ListTile(
+          title: Text(label),
+          subtitle: subtitle == null ? null : Text(subtitle),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: busy ? null : callback);
+  String clean(dynamic s) => (s ?? '')
+      .toString()
+      .replaceAll('ECHO', '原生音频')
+      .replaceAll('（原生音频 风格）', '');
+  bool include(Map d) {
+    final id = '${d['id']}', group = '${d['group']}';
+    if (id.startsWith('Dsd') || id.startsWith('Dop')) return false;
+    return switch (widget.section) {
+      'lyrics' => group == 'lyrics' || group == 'desktopLyrics',
+      'sources' => group == 'library',
+      'system' => ['general', 'mini', 'system', 'storage'].contains(group) ||
+          [
+            'TranscodeCacheLimitMb',
+            'WebDavCacheLimitMb',
+            'OnlineSearchDefaultSource',
+            'EnableLastFm',
+            'LastFmNowPlaying',
+            'LastFmLeastSeconds',
+            'LastFmLeastPercent'
+          ].contains(id),
+      _ => false,
+    };
+  }
+
+  Widget field(Map d) {
+    final id = '${d['id']}', label = clean(d['label']);
+    final value = (snapshot['values'] as Map? ?? {})[id];
+    if (d['kind'] == 'bool')
+      return SwitchListTile(
+          title: Text(label),
+          subtitle: Text(clean(d['note'])),
+          value: value == true,
+          onChanged:
+              busy || d['readOnly'] == true ? null : (v) => patch(id, v));
+    return button(label, () async {
+      if (d['kind'] == 'select') {
+        final options = (d['options'] as List? ?? [])
+            .map((e) => e.toString().split('|'))
+            .toList();
+        final selected = await showDialog<String>(
+            context: context,
+            builder: (c) => SimpleDialog(title: Text(label), children: [
+                  for (final o in options)
+                    SimpleDialogOption(
+                        onPressed: () => Navigator.pop(c, o.first),
+                        child: Text(clean(o.last)))
+                ]));
+        if (selected != null) await patch(id, selected);
+      } else {
+        final text = await input(label, value?.toString() ?? '');
+        if (text == null || !mounted) return;
+        dynamic v = text;
+        if (d['kind'] == 'slider') {
+          final number = num.tryParse(text);
+          if (number == null ||
+              number < (d['min'] as num? ?? double.negativeInfinity) ||
+              number > (d['max'] as num? ?? double.infinity)) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(const SnackBar(content: Text('请输入范围内的数值')));
+            return;
+          }
+          v = number;
+        }
+        await patch(id, v);
+      }
+    }, subtitle: '${clean(value)} ${d['unit'] ?? ''}\n${clean(d['note'])}');
+  }
+
+  Future<void> editSource([Map? source]) async {
+    final saved = await showDialog<Map<String, dynamic>>(
+        context: context, builder: (_) => _SourceDialog(source: source));
+    if (saved != null)
+      await act(() => request('sources', {'operation': 'save', ...saved}));
+  }
+
+  Future<void> sourceAction(String operation, Map source,
+          {bool result = false}) =>
+      act(
+          () => request(
+              'sources', {'operation': operation, 'sourceId': source['id']}),
+          showResult: result);
+  List<Widget> sourceCards() => [
+        card('本地媒体源', [
+          for (final f in folders['folders'] as List? ?? [])
+            ListTile(
+                title: Text('${f['path']}'),
+                subtitle:
+                    Text(f['exists'] == false ? '目录不存在' : '${f['tracks']} 首曲目'),
+                trailing: IconButton(
+                    tooltip: '删除媒体源',
+                    icon: const Icon(Icons.remove_circle_outline),
+                    onPressed: busy
+                        ? null
+                        : () => act(() => settings('folders',
+                            {'action': 'remove', 'path': f['path']})))),
+          button('添加本地媒体源', () async {
+            final path = await input('输入完整文件夹路径', '');
+            if (path != null && path.trim().isNotEmpty)
+              await act(() =>
+                  settings('folders', {'action': 'add', 'path': path.trim()}));
+          }),
+        ]),
+        card('网络音乐源', [
+          button('刷新来源状态', reload),
+          button('新建网络源', editSource,
+              subtitle: networkProviders.values.join(' / ')),
+          for (final s in sources['sources'] as List? ?? [])
+            ExpansionTile(
+                title: Text(
+                    '${networkProviders[s['provider']] ?? s['provider']} · ${s['name']}'),
+                subtitle: Text(
+                    '${s['endpoint']}\n${(s['job'] as Map?)?['running'] == true ? s['job']['phase'] : s['error'] ?? s['lastSync'] ?? '尚未同步'}'),
+                trailing: Switch(
+                    value: s['enabled'] == true,
+                    onChanged: busy ? null : (_) => sourceAction('toggle', s)),
+                children: [
+                  button('编辑网络源', () => editSource(s)),
+                  button('测试连接', () => sourceAction('test', s, result: true)),
+                  button('浏览根目录', () => browseSource(s, '')),
+                  button('立即同步', () => sourceAction('sync', s)),
+                  button('取消同步', () => sourceAction('cancel', s)),
+                  if (s['provider'] == 'baidu') ...[
+                    button('百度网盘授权', () => sourceAction('authorize', s)),
+                    button('提交百度授权码', () async {
+                      final code = await input('授权码', '');
+                      if (code != null)
+                        await act(() => request('sources', {
+                              'operation': 'exchange',
+                              'sourceId': s['id'],
+                              'code': code
+                            }));
+                    }),
+                  ],
+                ]),
+          button(
+              '清空网络缓存',
+              () => act(() => request('sources', {'operation': 'clearCache'}),
+                  showResult: true)),
+        ]),
+      ];
+  Future<void> browseSource(Map source, String path) => act(() async {
+        final data = await request('sources',
+            {'operation': 'browse', 'sourceId': source['id'], 'path': path});
+        if (!mounted) return;
+        final next = await showDialog<String>(
+            context: context,
+            builder: (c) => SimpleDialog(
+                    title: Text(path.isEmpty ? '根目录' : path),
+                    children: [
+                      for (final f in data['folders'] as List? ?? [])
+                        SimpleDialogOption(
+                            onPressed: () => Navigator.pop(c, '${f['path']}'),
+                            child: Text('${f['name']}')),
+                      for (final t in data['tracks'] as List? ?? [])
+                        Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Text('${t['title']}')),
+                    ]));
+        if (next != null && mounted) {
+          setState(() => busy = false);
+          await browseSource(source, next);
+        }
+      });
+  List<Widget> systemCards() => [
+        card('缓存与存储', [
+          for (final entry in {'cover': '封面缓存', 'transcode': '转码缓存'}.entries)
+            button(
+                '清理${entry.value}',
+                () => act(() async {
+                      final r = await settings(
+                          'cache', {'action': 'clear', 'kind': entry.key});
+                      if (entry.key == 'cover') {
+                        widget.client.clearCoverCache(const [], all: true);
+                        PaintingBinding.instance.imageCache.clear();
+                        PaintingBinding.instance.imageCache.clearLiveImages();
+                      }
+                      return {'message': r['cleared']};
+                    }, showResult: true),
+                subtitle: '${(cache[entry.key] as Map?)?['size'] ?? '暂无统计'}'),
+          button('清理最近播放', () => act(() => settings('clearRecent'))),
+        ]),
+        card('账号凭据状态', [
+          for (final e in (snapshot['accounts'] as Map? ?? {}).entries)
+            ListTile(title: Text('${e.key}'), subtitle: Text(clean(e.value)))
+        ]),
+        card('全局热键', [
+          for (final e in (hotkeys['defaults'] as Map? ?? {}).entries)
+            ListTile(
+                title: Text('${e.key}'),
+                subtitle: Text(
+                    '${(hotkeys['custom'] as Map? ?? {})[e.key] ?? e.value}'))
+        ]),
+        card('文件关联', [
+          ListTile(
+              title: const Text('关联状态'),
+              subtitle: Text('${associations['registered'] ?? []}')),
+          button(
+              '注册音乐文件关联',
+              () => act(() => settings('fileAssoc', {'action': 'register'}),
+                  showResult: true)),
+          button(
+              '取消文件关联',
+              () => act(() => settings('fileAssoc', {'action': 'unregister'}),
+                  showResult: true))
+        ]),
+      ];
+  List<Widget> advancedCards() => [
+        card('按分组恢复默认设置', [
+          for (final g in (snapshot['groups'] as List? ?? []).where((g) =>
+              (snapshot['defs'] as List? ?? [])
+                  .any((d) => d['group'] == g['id'])))
+            button('恢复 ${clean(g['label'])}', () async {
+              final yes = await showDialog<bool>(
+                  context: context,
+                  builder: (c) => AlertDialog(
+                          title: Text('恢复 ${clean(g['label'])}？'),
+                          content: const Text('这会覆盖该分组的当前偏好。'),
+                          actions: [
+                            TextButton(
+                                onPressed: () => Navigator.pop(c, false),
+                                child: const Text('取消')),
+                            FilledButton(
+                                onPressed: () => Navigator.pop(c, true),
+                                child: const Text('恢复默认'))
+                          ]));
+              if (yes == true)
+                await act(() => settings('reset', {'group': g['id']}));
+            })
+        ]),
+        card('连接与后台', [
+          button(
+              '连接与后台诊断信息',
+              () => act(() => request('diagnostics', {'action': 'status'}),
+                  showResult: true)),
+          button('导出设置备份到文件', exportPreferences),
+          button('从文件恢复设置备份', importPreferences)
+        ]),
+        card('版本信息', [
+          ListTile(
+              title: Text(clean(about['product'] ?? 'Celeste Music Player')),
+              subtitle: SelectableText(clean(about))),
+          button(
+              '在线检查更新',
+              () => act(() => settings('update', {'action': 'check'}),
+                  showResult: true))
+        ]),
+      ];
+  Future<void> exportPreferences() async {
+    final path = await input('备份文件完整路径（.json）', '');
+    if (path != null && path.isNotEmpty)
+      await act(() => settings('export', {'path': path}), showResult: true);
+  }
+
+  Future<void> importPreferences() async {
+    final path = await input('恢复文件完整路径（.json）', '');
+    if (path != null && path.isNotEmpty)
+      await act(() => settings('import', {'path': path}), showResult: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final defs = (snapshot['defs'] as List? ?? [])
+        .whereType<Map>()
+        .where(include)
+        .toList();
+    return Column(children: [
+      SymfoniumSubHeader(
+          palette: widget.palette,
+          title: widget.title,
+          icon: Icons.settings_outlined,
+          onBack: widget.onBack),
+      if (busy) const LinearProgressIndicator(),
+      Expanded(
+          child: loading
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(padding: const EdgeInsets.all(18), children: [
+                  if (error != null)
+                    button('读取失败，点击重试', reload, subtitle: error),
+                  if (widget.section == 'sources') ...sourceCards(),
+                  for (final group in defs.map((d) => d['group']).toSet())
+                    card(
+                        clean((snapshot['groups'] as List? ?? [])
+                                .whereType<Map>()
+                                .where((g) => g['id'] == group)
+                                .firstOrNull?['label'] ??
+                            group),
+                        defs
+                            .where((d) => d['group'] == group)
+                            .map(field)
+                            .toList()),
+                  if (widget.section == 'system') ...systemCards(),
+                  if (widget.section == 'advanced') ...advancedCards(),
+                ]))
+    ]);
+  }
+}
+
+class _SourceDialog extends StatefulWidget {
+  final Map? source;
+  const _SourceDialog({this.source});
+  @override
+  State<_SourceDialog> createState() => _SourceDialogState();
+}
+
+class _SourceDialogState extends State<_SourceDialog> {
+  String? validationError;
+  late String provider = widget.source?['provider'] ?? 'webdav';
+  late String auth = widget.source?['auth'] ?? 'password';
+  late final fields = {
+    for (final key in [
+      'name',
+      'endpoint',
+      'root',
+      'username',
+      'secret',
+      'userId',
+      'clientId',
+      'clientSecret',
+      'refreshToken'
+    ])
+      key: TextEditingController(text: widget.source?[key]?.toString() ?? '')
+  };
+  @override
+  void dispose() {
+    for (final c in fields.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mount = provider == 'smb' || provider == 'sshfs';
+    final labels = {
+      'name': '名称',
+      'endpoint': mount ? '完整 UNC / 映射盘 / SSHFS 挂载路径' : '服务器地址（http/https）',
+      'root': '根目录',
+      'username': '用户名',
+      'secret': auth == 'token' ? '访问令牌' : '密码',
+      'userId': '用户 ID',
+      'clientId': '百度应用 Client ID',
+      'clientSecret': '百度应用 Client Secret',
+      'refreshToken': '刷新令牌'
+    };
+    final visible = [
+      'name',
+      'endpoint',
+      'root',
+      if (!mount && provider != 'baidu') ...['username', 'secret'],
+      if (provider == 'jellyfin' || provider == 'emby') 'userId',
+      if (provider == 'baidu') ...['clientId', 'clientSecret', 'refreshToken']
+    ];
+    return AlertDialog(
+        title: Text(widget.source == null ? '新建网络源' : '编辑网络源'),
+        content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+              DropdownButtonFormField<String>(
+                  initialValue: provider,
+                  decoration: const InputDecoration(labelText: '来源类型'),
+                  items: [
+                    for (final e in networkProviders.entries)
+                      DropdownMenuItem(value: e.key, child: Text(e.value))
+                  ],
+                  onChanged: widget.source != null
+                      ? null
+                      : (v) => setState(() => provider = v!)),
+              if (['jellyfin', 'emby'].contains(provider))
+                DropdownButtonFormField<String>(
+                    initialValue: auth,
+                    decoration: const InputDecoration(labelText: '认证方式'),
+                    items: const [
+                      DropdownMenuItem(value: 'password', child: Text('密码')),
+                      DropdownMenuItem(value: 'token', child: Text('令牌'))
+                    ],
+                    onChanged: (v) => setState(() => auth = v!)),
+              for (final key in visible)
+                TextField(
+                    controller: fields[key],
+                    obscureText: ['secret', 'clientSecret', 'refreshToken']
+                        .contains(key),
+                    decoration: InputDecoration(
+                        labelText: labels[key],
+                        helperText: key == 'secret' &&
+                                widget.source?['hasSecret'] == true
+                            ? '留空保留已保存凭据'
+                            : null)),
+              if (mount) const Text('使用 Windows 已连接的共享目录或 SSHFS 挂载目录。'),
+              if (validationError != null)
+                Text(validationError!,
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error)),
+            ]))),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context), child: const Text('取消')),
+          FilledButton(
+              onPressed: () {
+                if (fields['name']!.text.trim().isEmpty ||
+                    (provider != 'baidu' &&
+                        fields['endpoint']!.text.trim().isEmpty)) {
+                  setState(() => validationError = '请填写来源名称和地址');
+                  return;
+                }
+                Navigator.pop(context, <String, dynamic>{
+                  if (widget.source != null) 'sourceId': widget.source!['id'],
+                  if (widget.source != null)
+                    'revision': widget.source!['revision'],
+                  'provider': provider,
+                  'auth': ['jellyfin', 'emby'].contains(provider)
+                      ? auth
+                      : 'password',
+                  'enabled': widget.source?['enabled'] ?? true,
+                  for (final key in visible)
+                    key:
+                        ['secret', 'clientSecret', 'refreshToken'].contains(key)
+                            ? fields[key]!.text
+                            : fields[key]!.text.trim(),
+                });
+              },
+              child: const Text('保存'))
+        ]);
+  }
+}

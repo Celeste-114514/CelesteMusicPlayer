@@ -13,11 +13,16 @@ class CelestePipeClient {
   final String pipeName;
   final coverChanges = ValueNotifier<int>(0);
   int _coverGeneration = 0;
-  void clearCoverCache(Iterable<String> ids) {
+  void clearCoverCache(Iterable<String> ids, {bool all = false}) {
     final tracks = ids.toSet();
     _coverGeneration++;
     _coverRequests.clear();
-    _coverCache.removeWhere((key, _) => tracks.contains(key.split("|").first));
+    if (all) {
+      _coverCache.clear();
+    } else {
+      _coverCache
+          .removeWhere((key, _) => tracks.contains(key.split("|").first));
+    }
     coverChanges.value++;
   }
 

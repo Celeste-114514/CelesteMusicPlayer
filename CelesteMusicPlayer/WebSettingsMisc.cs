@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -25,6 +26,7 @@ namespace CelesteMusicPlayer
             {
                 string result = kind switch
                 {
+                    "cover" => ClearCover(),
                     "transcode" => ClearTranscode(),
                     "webdav" => ClearWebDavDownloadCache(),
                     "dsd" => ClearDsdPreload(),
@@ -55,10 +57,32 @@ namespace CelesteMusicPlayer
             AppSettingsState state = AppSettingsStore.Load();
             return new
             {
+                cover = CoverStats(),
                 transcode = new { bytes = transcodeBytes, count = transcodeCount, limitMb = state.TranscodeCacheLimitMb, dir = FfmpegDecoderBackend.TranscodeCacheDir, size = WebDavCache.FormatSize(transcodeBytes) },
                 webdav = new { bytes = webDavBytes, count = webDavFiles, limitMb = state.WebDavCacheLimitMb, dir = ResolveWebDavCacheDir(state), size = WebDavCache.FormatSize(webDavBytes) },
                 dsd = new { bytes = dsdBytes, count = dsdFiles, dir = DsdPreloadService.CacheRoot, size = WebDavCache.FormatSize(dsdBytes), defaultDir = DsdPreloadService.DefaultCacheRoot }
             };
+        }
+
+        private static object CoverStats()
+        {
+            string root = CoverCacheLayout.GetRoot();
+            long bytes = 0; int count = 0;
+            if (Directory.Exists(root))
+                foreach (string file in Directory.EnumerateFiles(root, "*.jpg", SearchOption.AllDirectories))
+                    try { bytes += new FileInfo(file).Length; count++; } catch (IOException) { }
+            return new { bytes, count, dir = root, size = WebDavCache.FormatSize(bytes) };
+        }
+
+        private static string ClearCover()
+        {
+            // Only generated thumbnail files inside the application's fixed cache root.
+            string root = CoverCacheLayout.GetRoot();
+            int count = 0;
+            if (Directory.Exists(root))
+                foreach (string file in Directory.EnumerateFiles(root, "*.jpg", SearchOption.AllDirectories))
+                    try { File.Delete(file); count++; } catch (IOException) { }
+            return $"已清理 {count} 个封面缓存文件";
         }
 
         private static string ResolveWebDavCacheDir(AppSettingsState state)
