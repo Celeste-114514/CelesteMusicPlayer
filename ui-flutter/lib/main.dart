@@ -625,6 +625,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
               child: Stack(
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (!profile.navOnRight) _buildLeftRail(p),
                       Expanded(
@@ -861,30 +862,39 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
 
     return Container(
         width: 64,
+        height: double.infinity,
         color: p.rail,
-        child: SafeArea(
-            child: SingleChildScrollView(
-                child: Column(children: [
-          const SizedBox(height: 30),
-          for (final id in UiProfileController.instance.profile.navItems)
-            Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: IconButton(
-                    tooltip: navigationLabels[id],
-                    style: IconButton.styleFrom(
-                        backgroundColor: (_pageStack.isEmpty &&
-                                {
-                                      'home': 0,
-                                      'library': 1,
-                                      'search': 2,
-                                      'settings': 3
-                                    }[id] ==
-                                    _navIndex)
-                            ? p.tonal
-                            : Colors.transparent),
-                    onPressed: () => open(id),
-                    icon: Icon(icons[id], color: p.accent)))
-        ]))));
+        child: Column(children: [
+          GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onPanStart: (_) => CelesteWindowControls.startDrag(),
+            onDoubleTap: () => CelesteWindowControls.toggleMaximize(),
+            child: const SizedBox(width: 64, height: 34),
+          ),
+          Expanded(
+              child: SingleChildScrollView(
+                  child: Column(children: [
+            const SizedBox(height: 8),
+            for (final id in UiProfileController.instance.profile.navItems)
+              Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: IconButton(
+                      tooltip: navigationLabels[id],
+                      style: IconButton.styleFrom(
+                          backgroundColor: (_pageStack.isEmpty &&
+                                  {
+                                        'home': 0,
+                                        'library': 1,
+                                        'search': 2,
+                                        'settings': 3
+                                      }[id] ==
+                                      _navIndex)
+                              ? p.tonal
+                              : Colors.transparent),
+                      onPressed: () => open(id),
+                      icon: Icon(icons[id], color: p.accent)))
+          ])))
+        ]));
   }
 
   Widget _buildBody(SymfoniumPalette p) {

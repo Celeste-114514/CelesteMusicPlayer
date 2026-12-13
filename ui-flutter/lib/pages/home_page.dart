@@ -161,7 +161,8 @@ class SymfoniumHomePage extends StatelessWidget {
                       style: TextStyle(color: p.onBg)))
             ])
           : Column(children: [
-              Expanded(child: artwork),
+              Expanded(
+                  child: AspectRatio(aspectRatio: 1, child: artwork)),
               const SizedBox(height: 6),
               Text(title,
                   maxLines: 1,
@@ -231,16 +232,19 @@ class SymfoniumHomePage extends StatelessWidget {
                             : section.style == 'strip'
                                 ? 3
                                 : section.style == 'bigCard'
-                                    ? 3
-                                    : profile.libraryColumns,
+                                    ? 4
+                                    : profile.libraryColumns.clamp(4, 8),
                     mainAxisSpacing: 12,
                     crossAxisSpacing: 12,
+                    childAspectRatio:
+                        section.style == 'grid' || section.style == 'bigCard'
+                            ? 0.80
+                            : 1.0,
                     mainAxisExtent: switch (section.style) {
                       'list' => 72,
                       'strip' => 80,
                       'banner' => 140,
-                      'bigCard' => 260,
-                      _ => 190
+                      _ => null
                     }),
                 delegate: SliverChildBuilderDelegate((c, i) => card(section, i),
                     childCount: (section.id == 'artists'

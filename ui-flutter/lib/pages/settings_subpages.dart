@@ -268,37 +268,60 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
           value: value == true,
           onChanged:
               busy || d['readOnly'] == true ? null : (v) => patch(id, v));
+    if (d['kind'] == 'select') {
+      final options = (d['options'] as List? ?? [])
+          .map((e) => e.toString().split('|'))
+          .toList();
+      final currentLabel = options
+              .where((o) => o.first == value?.toString())
+              .map((o) => clean(o.last))
+              .firstOrNull ??
+          clean(value);
+      final note = clean(d['note']);
+      return ExpansionTile(
+        title: Text(label),
+        subtitle: Text(note.isEmpty ? currentLabel : '$currentLabel\n$note'),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        children: [
+          for (final o in options)
+            ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.only(left: 24, right: 16),
+              title: Text(clean(o.last)),
+              trailing: o.first == value?.toString()
+                  ? Icon(Icons.check_rounded,
+                      size: 18, color: widget.palette.accent)
+                  : null,
+              enabled: !busy && d['readOnly'] != true,
+              onTap: () => patch(id, o.first),
+            ),
+        ],
+      );
+    }
+    if (d['kind'] == 'slider') {
+      final min = (d['min'] as num?)?.toDouble() ?? 0;
+      final max = (d['max'] as num?)?.toDouble() ?? 100;
+      final step = (d['step'] as num?)?.toDouble() ?? 1;
+      final cur = ((value as num?)?.toDouble() ?? min).clamp(min, max);
+      final unit = d['unit'] ?? '';
+      final note = clean(d['note']);
+      return _InlineSettingSlider(
+        label: label,
+        note: note,
+        unit: '$unit',
+        value: cur,
+        min: min,
+        max: max,
+        step: step,
+        enabled: !busy && d['readOnly'] != true,
+        onCommit: (v) => patch(id, step >= 1 ? v.round() : v),
+      );
+    }
     return button(label, () async {
-      if (d['kind'] == 'select') {
-        final options = (d['options'] as List? ?? [])
-            .map((e) => e.toString().split('|'))
-            .toList();
-        final selected = await showDialog<String>(
-            context: context,
-            builder: (c) => SimpleDialog(title: Text(label), children: [
-                  for (final o in options)
-                    SimpleDialogOption(
-                        onPressed: () => Navigator.pop(c, o.first),
-                        child: Text(clean(o.last)))
-                ]));
-        if (selected != null) await patch(id, selected);
-      } else {
-        final text = await input(label, value?.toString() ?? '');
-        if (text == null || !mounted) return;
-        dynamic v = text;
-        if (d['kind'] == 'slider') {
-          final number = num.tryParse(text);
-          if (number == null ||
-              number < (d['min'] as num? ?? double.negativeInfinity) ||
-              number > (d['max'] as num? ?? double.infinity)) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(const SnackBar(content: Text('请输入范围内的数值')));
-            return;
-          }
-          v = number;
-        }
-        await patch(id, v);
-      }
+      final text = await input(label, value?.toString() ?? '');
+      if (text == null || !mounted) return;
+      await patch(id, text);
     }, subtitle: '${clean(value)} ${d['unit'] ?? ''}\n${clean(d['note'])}');
   }
 
@@ -689,5 +712,78 @@ class _SourceDialogState extends State<_SourceDialog> {
               },
               child: const Text('保存'))
         ]);
+  }
+}
+
+class _InlineSettingSlider extends StatefulWidget {
+  final String label, note, unit;
+  final double value, min, max, step;
+  final bool enabled;
+  final ValueChanged<double> onCommit;
+  const _InlineSettingSlider({
+    required this.label,
+    required this.note,
+    required this.unit,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.step,
+    required this.enabled,
+    required this.onCommit,
+  });
+
+  @override
+  State<_InlineSettingSlider> createState() => _InlineSettingSliderState();
+}
+
+class _InlineSettingSliderState extends State<_InlineSettingSlider> {
+  double? _draft;
+
+  @override
+  void didUpdateWidget(covariant _InlineSettingSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value) _draft = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = (_draft ?? widget.value).clamp(widget.min, widget.max);
+    final text = widget.step >= 1
+        ? '${v.round()}${widget.unit}'
+        : '${v.toStringAsFixed(2)}${widget.unit}';
+    final divs = widget.step > 0
+        ? ((widget.max - widget.min) / widget.step).round().clamp(1, 500)
+        : null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Expanded(child: Text(widget.label)),
+            Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
+          ]),
+          if (widget.note.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(widget.note,
+                  style: Theme.of(context).textTheme.bodySmall),
+            ),
+          Slider(
+            value: v,
+            min: widget.min,
+            max: widget.max,
+            divisions: divs,
+            onChanged: widget.enabled ? (n) => setState(() => _draft = n) : null,
+            onChangeEnd: widget.enabled
+                ? (n) {
+                    setState(() => _draft = null);
+                    widget.onCommit(n);
+                  }
+                : null,
+          ),
+        ],
+      ),
+    );
   }
 }
