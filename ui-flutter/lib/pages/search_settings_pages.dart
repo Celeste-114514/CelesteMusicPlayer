@@ -1,3 +1,5 @@
+import 'audio_settings_page.dart';
+import 'dsp_page.dart';
 import '../widgets/track_context_menu.dart';
 import 'package:flutter/material.dart';
 
@@ -392,6 +394,7 @@ class SymfoniumSettingsPage extends StatefulWidget {
   final int trackCount;
   final int albumCount;
   final String? initialSubPage;
+  final CelestePipeClient? client;
 
   const SymfoniumSettingsPage({
     super.key,
@@ -405,6 +408,7 @@ class SymfoniumSettingsPage extends StatefulWidget {
     required this.trackCount,
     required this.albumCount,
     this.initialSubPage,
+    this.client,
   });
 
   @override
@@ -438,7 +442,17 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
           child: _buildInterfaceSubPage(p)),
       'playback' => KeyedSubtree(
           key: const ValueKey('settings_playback'),
-          child: _buildPlaybackSubPage(p)),
+          child: widget.client == null
+              ? _buildPlaybackSubPage(p)
+              : AudioSettingsPage(
+                  client: widget.client!,
+                  palette: p,
+                  onBack: () => setState(() => _subPage = null),
+                  onOpenDsp: () => setState(() => _subPage = 'dsp'))),
+      'dsp' => DspPage(
+          client: widget.client!,
+          palette: p,
+          onBack: () => setState(() => _subPage = null)),
       'about' => KeyedSubtree(
           key: const ValueKey('settings_about'), child: _buildAboutSubPage(p)),
       _ => KeyedSubtree(
@@ -477,6 +491,13 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
             widget.onRefreshAudioReadout();
             setState(() => _subPage = 'playback');
           }),
+          _SettingRowData(
+              Icons.graphic_eq,
+              'DSP 与参数 EQ',
+              '12 项模块、听音方案与参数均衡器',
+              widget.client == null
+                  ? null
+                  : () => setState(() => _subPage = 'dsp')),
           _SettingRowData(Icons.arrow_circle_down_outlined, '离线、缓存和下载',
               'P2 SQLite 统一元数据与缩略图缓存', null),
           _SettingRowData(Icons.tune_rounded, '高级', '命名管道桥接与桌面性能选项', null),
@@ -742,13 +763,11 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
   }
 
   Widget _cardContainer(SymfoniumPalette p, Widget child) {
-    return Container(
-      decoration: BoxDecoration(
-        color: widget.isDark
-            ? const Color(0xFF182234)
-            : p.surfaceHigh.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(14),
-      ),
+    return Material(
+      color: widget.isDark
+          ? const Color(0xFF182234)
+          : p.surfaceHigh.withValues(alpha: 0.6),
+      borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: child,
     );

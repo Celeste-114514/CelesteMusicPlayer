@@ -172,7 +172,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       _statusText = '正在连接 C# 无窗口后台…';
     });
 
-    final ok = await _client.connect(enableEchoNative: true);
+    // The audio console owns the persisted engine preference.
+    final ok = await _client.connect(enableEchoNative: false);
     if (!mounted) return;
     if (!ok) {
       setState(() {
@@ -714,6 +715,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                         _client.sendCommand('favorite'),
                                     onOpenQueue: () =>
                                         setState(() => _showQueueDrawer = true),
+                                    onOpenDsp: () =>
+                                        _switchTab(3, settingsSub: 'dsp'),
                                     onOpenAudioSettings: () =>
                                         _switchTab(3, settingsSub: 'playback'),
                                     onSeekSeconds: (sec) => _client
@@ -980,6 +983,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         );
       default:
         return SymfoniumSettingsPage(
+          client: _client,
           palette: p,
           isDark: widget.isDark,
           onToggleTheme: widget.onToggleTheme,

@@ -348,6 +348,38 @@ namespace CelesteMusicPlayer
                 case "audioChain":
                     return await RunOnUiAsync(() => _owner.WebAudioChainAsync()).ConfigureAwait(false);
 
+                case "audioPrefs":
+                    return await RunOnUiAsync(async () =>
+                    {
+                        string operation = msg.GetProperty("operation").GetString() ?? "get";
+                        string[] allowed = { "EchoNativePlayback", "StreamingPlayback", "HiFiSoftwareVolume", "OutputBufferMs", "DsdOutputMode", "DopContainerMode", "AsioFeederEnabled", "CrossfadeMs" };
+                        if (operation == "set")
+                        {
+                            string name = msg.GetProperty("name").GetString() ?? "";
+                            if (!allowed.Contains(name)) throw new ArgumentException("未知音频偏好。");
+                            var value = msg.GetProperty("value");
+                            // Validate before updating; the schema already owns ranges and enum values.
+                            AppSettingsStore.Update(state =>
+                            {
+                                if (name == "EchoNativePlayback") state.EchoNativePlayback = value.GetBoolean();
+                                else if (name == "StreamingPlayback") state.StreamingPlayback = value.GetBoolean();
+                                else WebSettingsSchema.Writers[name](state, value);
+                            });
+                            if (name == "EchoNativePlayback")
+                            {
+                                // Explicit user preference replaces this process's launch override.
+                                Environment.SetEnvironmentVariable("CELESTE_ECHO_NATIVE", null);
+                                Environment.SetEnvironmentVariable("CELESTE_ECHO_SHARED", null);
+                            }
+                            await ((ISettingsHost)_owner).ApplyChangesAsync(new[] { name });
+                        }
+                        else if (operation != "get") throw new ArgumentException("未知音频偏好操作。");
+                        var settings = AppSettingsStore.Load();
+                        return (object)allowed.ToDictionary(name => name, name => name == "EchoNativePlayback"
+                            ? (object)(settings.EchoNativePlayback || Environment.GetEnvironmentVariable("CELESTE_ECHO_NATIVE") == "1" || Environment.GetEnvironmentVariable("CELESTE_ECHO_SHARED") == "1")
+                            : name == "StreamingPlayback" ? (object)settings.StreamingPlayback : WebSettingsSchema.Readers[name](settings));
+                    }).ConfigureAwait(false);
+
                 case "audioSettings":
                     return await RunOnUiAsync(() => _owner.WebAudioSettingsAsync(msg)).ConfigureAwait(false);
 

@@ -329,6 +329,7 @@ namespace CelesteMusicPlayer
         // included first because every module page starts with one.
         private static readonly Dictionary<string, string[]> WebDspModuleControls = new(StringComparer.Ordinal)
         {
+            ["safety"] = new[] { "AudioFxSafetyHeadroomSlider", "AudioFxSafetyLimiterToggle" },
             ["headroom"] = new[] { "DspPowerHeadroom", "AudioFxSafetyHeadroomSlider", "AudioFxSafetyLimiterToggle" },
             ["rg"] = new[] { "DspPowerRg", "AudioFxRgModeCombo", "AudioFxRgPreampSlider", "AudioFxRgPreventClippingToggle" },
             ["src"] = new[] { "DspPowerSrc", "SrcRateCombo", "SrcQualityCombo", "SrcDitherCombo" },

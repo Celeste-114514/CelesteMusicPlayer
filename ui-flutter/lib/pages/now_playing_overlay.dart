@@ -41,6 +41,7 @@ class NowPlayingOverlay extends StatefulWidget {
   final VoidCallback onToggleFavorite;
   final VoidCallback onOpenQueue;
   final VoidCallback onOpenAudioSettings;
+  final VoidCallback? onOpenDsp;
   final ValueChanged<double> onSeekSeconds;
   final ValueChanged<double> onVolumeChanged;
   final ValueChanged<String> onCycleOrder;
@@ -59,6 +60,7 @@ class NowPlayingOverlay extends StatefulWidget {
     required this.onToggleFavorite,
     required this.onOpenQueue,
     required this.onOpenAudioSettings,
+    this.onOpenDsp,
     required this.onSeekSeconds,
     required this.onVolumeChanged,
     required this.onCycleOrder,
@@ -906,7 +908,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             ),
             _bottomIcon(Icons.graphic_eq_rounded, 'DSP / 参数 EQ', () {
               widget.onClose();
-              widget.onOpenAudioSettings();
+              (widget.onOpenDsp ?? widget.onOpenAudioSettings)();
             }),
             _bottomIcon(
               Icons.volume_up_outlined,
