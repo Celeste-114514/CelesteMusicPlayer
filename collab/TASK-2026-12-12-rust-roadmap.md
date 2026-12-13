@@ -93,3 +93,11 @@
 - 接入 `App.xaml.cs` 与 `MainWindow.WindowCoordination.cs`：`--pipe-bridge`（可选 `--pipe-name=<名>`）启动纯无窗口 C# 后台服务，不创建 WebView2，不干扰日常播放器单实例。
 - 支持命令：`ping`、`ready`、`library`（含 P2 统一元数据索引音质字段）、`coverPath`（解析本地缩略图文件路径供 Flutter 直接 `Image.file` 渲染）、播放控制（`playTrack`/`playAll`/`togglePlay`/`play`/`next`/`previous`/`seek`/`setVolume`/`favorite`/`setPlaybackOrder`/`transport`）、`nowPlaying`/`home`/`browse`/`queue`/`audioSettings`/`audioChain`/`audioReadout`/`dsp`/`folders`/`more`/`diagnostics`/`shutdown`。
 - 端到端实机冒烟验证通过：`celeste.hello` 握手、`ping`→`pong`、`ready` 返回真实曲库（3,795 首 / 573 张专辑）、收到 `celeste.state` 推送、`audioReadout` 正常、`shutdown` 退出码 0；主工程 Release 构建 0 错误。
+
+### 2026-12-13 P3-3.2：Flutter Windows 原生原型已落地
+
+- 本机已安装 Flutter 3.50.3 稳定版 SDK（`C:\flutter`，Dart 3.14.3，VS 2026 C++ 桌面工具链全绿）。
+- 新建 `ui-flutter/` Windows 桌面工程：
+  - `lib/bridge/pipe_client.dart`：纯 `dart:ffi`（`kernel32.dll`）+ 独立 `Isolate` 原生连接 `\\.\pipe\CelesteMusicPlayer.Bridge.v1`，自动拉起同目录无窗口 C# 后台（默认开启 `CELESTE_ECHO_NATIVE=1`），关窗自动优雅退出后台。
+  - `lib/theme/symfonium_theme.dart` & `lib/main.dart`：严格对齐用户提供的 Symfonium 真机参考图——64px 极简左侧图标轨、顶部居中徽标与三枚 M3 Tonal 混播按钮（曲目/专辑/年代混播真实可播）、无外框高密度自适应真实封面墙（悬停浮现 PC 播放键，点入专辑页可点播单曲与整专）、标志性「封面动态取色进度填充」底栏（支持点击任意位置拖动进度 + 上下曲/暂停/音量滑块），以及曲库、全局搜索、音频链路与主页区块自定义开关。
+- `flutter test` 全绿，`flutter build windows --release` 零错误编出 `celeste_ui.exe`；已打包独立体验入口 `dist/flutter-prototype-20261213/Start-Celeste-Flutter.cmd`（日常版 `dist/bugfix-20261104-borderless` 不动）。
