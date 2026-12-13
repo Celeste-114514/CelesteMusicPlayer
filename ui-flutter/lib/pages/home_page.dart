@@ -112,164 +112,436 @@ class SymfoniumHomePage extends StatelessWidget {
 
   Widget _profileHome(BuildContext context, UiProfile profile) {
     final p = palette;
-    final albums = {
+    final albumMap = <String, List<AlbumGroup>>{
       'recent': recentAlbums,
       'rediscover': rediscoverAlbums,
       'lastPlayed': lastPlayedAlbums,
       'random': randomAlbums,
-      'continue': lastPlayedAlbums
+      'continue': lastPlayedAlbums,
     };
-    Widget card(HomeSection section, int i) {
-      final isArtist = section.id == 'artists',
-          isTrack = section.id == 'tracks';
-      final a = isArtist ? randomArtists[i] : null;
-      final t = isTrack ? mostPlayedTracks[i] : null;
-      final al = albums[section.id]?[i];
-      final title = a?.name ?? t?.title ?? al!.name;
-      final artwork = a != null
-          ? ClipOval(
-              child: ProfileArtwork(
-                  artworkId: 'artist:${a.name}',
-                  title: a.name,
-                  trackIds: a.albums.map((a) => a.coverTrackId).toList(),
-                  client: client,
-                  palette: p))
-          : CoverImage(
-              client: client, trackId: t?.id ?? al!.coverTrackId, palette: p);
-      void open() {
-        if (a != null) {
-          onOpenArtist(a);
-        } else if (t != null) {
-          onPlayTrack(t);
-        } else {
-          onOpenAlbum(al!);
+
+    List<Widget> buildAlbumSection(
+        HomeSection section, List<AlbumGroup> list) {
+      if (list.isEmpty) {
+        return [
+          _sectionHeader(p, section.title,
+              onMore: () => onAlbumSubset(section.title, list)),
+          SliverToBoxAdapter(
+            key: ValueKey('home-section-${section.id}-${section.style}'),
+            child: const SizedBox.shrink(),
+          ),
+        ];
+      }
+
+      final key = ValueKey('home-section-${section.id}-${section.style}');
+      Widget sliver;
+      if (section.id == 'continue' && section.style == 'strip') {
+        sliver = SliverToBoxAdapter(
+          key: key,
+          child: SizedBox(
+            height: 92,
+            child: _HorizontalShelfScroller(
+              palette: p,
+              builder: (controller) => ListView.separated(
+                controller: controller,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                scrollDirection: Axis.horizontal,
+                itemCount: list.take(8).length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (context, index) {
+                  final album = list[index];
+                  return _albumMenu(
+                    context,
+                    album,
+                    GestureDetector(
+                      onTap: () => onPlayAlbum(album),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: SizedBox(
+                          width: 88,
+                          height: 88,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              CoverImage(
+                                client: client,
+                                trackId: album.coverTrackId,
+                                artworkId: 'album:${album.name}',
+                                radius: 8,
+                                palette: p,
+                              ),
+                              Positioned(
+                                left: 6,
+                                bottom: 6,
+                                child: Container(
+                                  width: 26,
+                                  height: 26,
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.62),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(Icons.play_arrow_rounded,
+                                      color: Colors.white, size: 16),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+      } else {
+        switch (section.style) {
+          case 'bigCard':
+            sliver = SliverToBoxAdapter(
+              key: key,
+              child: SizedBox(
+                height: 270,
+                child: _HorizontalShelfScroller(
+                  palette: p,
+                  builder: (controller) => ListView.separated(
+                    controller: controller,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: list.take(12).length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (context, index) {
+                      final album = list[index];
+                      return _albumMenu(
+                        context,
+                        album,
+                        _RediscoverBigCard(
+                          album: album,
+                          client: client,
+                          palette: p,
+                          onOpen: () => onOpenAlbum(album),
+                          onPlay: () => onPlayAlbum(album),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            );
+          case 'banner':
+            sliver = SliverToBoxAdapter(
+              key: key,
+              child: SizedBox(
+                height: 112,
+                child: _HorizontalShelfScroller(
+                  palette: p,
+                  builder: (controller) => ListView.separated(
+                    controller: controller,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: list.take(10).length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (context, index) {
+                      final album = list[index];
+                      return _albumMenu(
+                        context,
+                        album,
+                        _LastPlayedBannerCard(
+                          album: album,
+                          client: client,
+                          palette: p,
+                          onOpen: () => onOpenAlbum(album),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            );
+          case 'strip':
+            sliver = SliverToBoxAdapter(
+              key: key,
+              child: SizedBox(
+                height: 62,
+                child: _HorizontalShelfScroller(
+                  palette: p,
+                  builder: (controller) => ListView.separated(
+                    controller: controller,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: list.take(12).length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (context, index) {
+                      final album = list[index];
+                      return _albumMenu(
+                        context,
+                        album,
+                        _WideStripAlbumCard(
+                          album: album,
+                          client: client,
+                          palette: p,
+                          onOpen: () => onOpenAlbum(album),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            );
+          case 'list':
+            sliver = SliverPadding(
+              key: key,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final album = list[index];
+                    return _albumMenu(
+                      context,
+                      album,
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 2),
+                        leading: CoverImage(
+                          client: client,
+                          trackId: album.coverTrackId,
+                          artworkId: 'album:${album.name}',
+                          size: 44,
+                          radius: 6,
+                          palette: p,
+                        ),
+                        title: Text(album.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: p.onBg,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w500)),
+                        subtitle: Text(
+                            album.year > 0
+                                ? '${album.artist} · ${album.year}'
+                                : album.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.muted, fontSize: 12)),
+                        trailing: Text('${album.tracks.length} 首',
+                            style: TextStyle(color: p.muted, fontSize: 12)),
+                        onTap: () => onOpenAlbum(album),
+                      ),
+                    );
+                  },
+                  childCount: list.take(8).length,
+                ),
+              ),
+            );
+          default:
+            sliver = SliverPadding(
+              key: key,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverGrid(
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: switch (profile.libraryColumns) {
+                    <= 3 => 190,
+                    4 => 168,
+                    5 => 156,
+                    _ => 144,
+                  },
+                  mainAxisSpacing: 14,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 0.76,
+                ),
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final album = list[index];
+                    return _albumMenu(
+                      context,
+                      album,
+                      AlbumCoverTile(
+                        album: album,
+                        client: client,
+                        palette: p,
+                        centerText: profile.centerGridText,
+                        onOpen: () => onOpenAlbum(album),
+                        onPlay: () => onPlayAlbum(album),
+                      ),
+                    );
+                  },
+                  childCount: list.take(16).length,
+                ),
+              ),
+            );
         }
       }
 
-      final horizontal = ['strip', 'list', 'banner'].contains(section.style);
-      final content = horizontal
-          ? Row(children: [
-              SizedBox(
-                  width: section.style == 'banner' ? 120 : 56,
-                  height: section.style == 'banner' ? 120 : 56,
-                  child: artwork),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: Text(title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.onBg)))
-            ])
-          : Column(children: [
-              Expanded(
-                  child: AspectRatio(aspectRatio: 1, child: artwork)),
-              const SizedBox(height: 6),
-              Text(title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.onBg))
-            ]);
-      return GestureDetector(
-          onSecondaryTapDown: (d) {
-            if (a != null) {
-              showArtistContextMenu(context,
-                  position: d.globalPosition,
-                  artist: a,
-                  client: client,
-                  palette: p);
-            } else if (al != null) {
-              showAlbumContextMenu(context,
-                  position: d.globalPosition,
-                  album: al,
-                  client: client,
-                  palette: p,
-                  onPlay: onPlayAlbum);
-            }
-          },
-          child: ProfileMaterial(
-              color: section.style == 'banner' ? p.tonal : p.surfaceHigh,
-              borderRadius: BorderRadius.circular(12),
-              child: InkWell(
-                  onTap: open,
-                  child: Padding(
-                      padding: const EdgeInsets.all(8), child: content))));
+      return [
+        _sectionHeader(p, section.title,
+            onMore: () => onAlbumSubset(section.title, list)),
+        sliver,
+      ];
+    }
+
+    List<Widget> buildArtistSection(HomeSection section) {
+      final key = ValueKey('home-section-${section.id}-${section.style}');
+      return [
+        _sectionHeader(p, section.title,
+            onMore: () => onArtistSubset(section.title, randomArtists)),
+        if (randomArtists.isEmpty)
+          SliverToBoxAdapter(key: key, child: const SizedBox.shrink())
+        else
+          SliverToBoxAdapter(
+            key: key,
+            child: SizedBox(
+              height: 164,
+              child: _HorizontalShelfScroller(
+                palette: p,
+                builder: (controller) => ListView.separated(
+                  controller: controller,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: randomArtists.take(12).length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 14),
+                  itemBuilder: (context, index) {
+                    final artist = randomArtists[index];
+                    return GestureDetector(
+                      onSecondaryTapDown: (d) => showArtistContextMenu(
+                        context,
+                        position: d.globalPosition,
+                        artist: artist,
+                        client: client,
+                        palette: p,
+                      ),
+                      onTap: () => onOpenArtist(artist),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: SizedBox(
+                          width: 126,
+                          child: Column(
+                            children: [
+                              SizedBox(
+                                width: 124,
+                                height: 124,
+                                child: ClipOval(
+                                  child: ProfileArtwork(
+                                    artworkId: 'artist:${artist.name}',
+                                    title: artist.name,
+                                    trackIds: artist.albums
+                                        .map((a) => a.coverTrackId)
+                                        .toList(),
+                                    client: client,
+                                    palette: p,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                artist.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color: p.onBg,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+      ];
+    }
+
+    List<Widget> buildTrackSection(HomeSection section) {
+      final key = ValueKey('home-section-${section.id}-${section.style}');
+      return [
+        _sectionHeader(p, section.title,
+            onMore: () => onTrackSubset(section.title, mostPlayedTracks)),
+        if (mostPlayedTracks.isEmpty)
+          SliverToBoxAdapter(key: key, child: const SizedBox.shrink())
+        else
+          SliverPadding(
+            key: key,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  final t = mostPlayedTracks[index];
+                  final active = t.id == currentTrackId;
+                  return TrackMenuRegion(
+                    track: t,
+                    client: client,
+                    palette: p,
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 2),
+                      leading: CoverImage(
+                        client: client,
+                        trackId: t.id,
+                        size: 42,
+                        radius: 6,
+                        palette: p,
+                      ),
+                      title: Text(
+                        t.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: active ? p.accent : p.onBg,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500),
+                      ),
+                      subtitle: Text(
+                        t.year > 0 ? '${t.artist} · ${t.year}' : t.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.muted, fontSize: 12),
+                      ),
+                      trailing: Text(fmtDuration(t.duration),
+                          style: TextStyle(color: p.muted, fontSize: 12)),
+                      onTap: () => onPlayTrack(t),
+                    ),
+                  );
+                },
+                childCount: mostPlayedTracks.take(8).length,
+              ),
+            ),
+          ),
+      ];
     }
 
     return CustomScrollView(slivers: [
       if (profile.showHero) SliverToBoxAdapter(child: _hero(p)),
       if (profile.showStats)
         SliverToBoxAdapter(
-            child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Row(children: [
-                  _stat(p, Icons.people_outline, '艺术家', artistCount,
-                      onOpenAllArtists),
-                  _stat(p, Icons.album_outlined, '专辑', albumCount,
-                      onOpenAllAlbums),
-                  _stat(p, Icons.music_note, '曲目', trackCount, onOpenAllTracks),
-                  _stat(p, Icons.folder_outlined, '文件夹', folderCount,
-                      onOpenFolders)
-                ]))),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            child: Row(children: [
+              _stat(p, Icons.people_outline_rounded, '艺术家', artistCount,
+                  onOpenAllArtists),
+              _stat(p, Icons.album_outlined, '专辑', albumCount, onOpenAllAlbums),
+              _stat(p, Icons.music_note_outlined, '曲目', trackCount,
+                  onOpenAllTracks),
+              _stat(p, Icons.folder_outlined, '文件夹', folderCount,
+                  onOpenFolders),
+            ]),
+          ),
+        ),
       for (final section in profile.homeSections.where((s) => s.visible)) ...[
-        _sectionHeader(p, section.title, onMore: () {
-          if (section.id == 'artists') {
-            onArtistSubset(section.title, randomArtists);
-          } else if (section.id == 'tracks') {
-            onTrackSubset(section.title, mostPlayedTracks);
-          } else {
-            onAlbumSubset(section.title, albums[section.id] ?? []);
-          }
-        }),
-        SliverPadding(
-            key: ValueKey('home-section-${section.id}-${section.style}'),
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            sliver: SliverGrid(
-                gridDelegate: switch (section.style) {
-                  'list' => const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 1,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 12,
-                      mainAxisExtent: 72,
-                    ),
-                  'strip' => const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 340,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 12,
-                      mainAxisExtent: 76,
-                    ),
-                  'banner' => const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 460,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      mainAxisExtent: 136,
-                    ),
-                  'bigCard' => const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 250,
-                      mainAxisSpacing: 14,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 0.80,
-                    ),
-                  _ => SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: switch (profile.libraryColumns) {
-                        <= 3 => 220,
-                        4 => 180,
-                        5 => 165,
-                        _ => 150,
-                      },
-                      mainAxisSpacing: 14,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 0.78,
-                    ),
-                },
-                delegate: SliverChildBuilderDelegate((c, i) => card(section, i),
-                    childCount: (section.id == 'artists'
-                            ? randomArtists.length
-                            : section.id == 'tracks'
-                                ? mostPlayedTracks.length
-                                : albums[section.id]?.length ?? 0)
-                        .clamp(0, 16)))),
+        if (section.id == 'artists')
+          ...buildArtistSection(section)
+        else if (section.id == 'tracks')
+          ...buildTrackSection(section)
+        else
+          ...buildAlbumSection(section, albumMap[section.id] ?? const []),
       ],
-      const SliverToBoxAdapter(child: SizedBox(height: 30))
+      const SliverToBoxAdapter(child: SizedBox(height: 24)),
     ]);
   }
 
