@@ -11,23 +11,30 @@ namespace CelesteMusicPlayer
         private MainWindowCoordinator? _windowCoordinator;
         private MainWindowCoordinator WindowCoordinator => _windowCoordinator ??= new(new LegacyMainWindowSurface(this));
 
-        internal void OpenWebShell() => WindowCoordinator.Show();
+        internal bool IsPipeBridgeHeadless => _pipeBridge != null;
+
+        internal void OpenWebShell()
+        {
+            if (IsPipeBridgeHeadless) return;
+            WindowCoordinator.Show();
+        }
 
         /// <summary>W13：启动路径专用。MainWindow 不再是窗口，显式开一次网页会话即可。</summary>
         private CelestePipeBridgeServer? _pipeBridge;
 
-        internal void StartWebShellSession() { OpenWebShell(); base.Activate(); RunPostLoadStartup(); }
+        internal void StartWebShellSession() { OpenWebShell(); base.Activate(); RunPostLoadStartup(headless: false); }
 
         internal void StartPipeBridgeSession(string? pipeName, Action? onShutdownRequested = null)
         {
             _pipeBridge?.Dispose();
             _pipeBridge = new CelestePipeBridgeServer(new LegacyWebPlayerServices(this), pipeName, onShutdownRequested);
             _pipeBridge.Start();
-            RunPostLoadStartup();
+            RunPostLoadStartup(headless: true);
         }
 
         internal void RestoreMainWindow()
         {
+            if (IsPipeBridgeHeadless) return;
             if (!DispatcherQueue.HasThreadAccess) { DispatcherQueue.TryEnqueue(RestoreMainWindow); return; }
             try { WindowCoordinator.Show(); }
             catch (Exception ex) { StartupLog.WriteException("MainWindow.RestoreMainWindow", ex); }
@@ -35,6 +42,7 @@ namespace CelesteMusicPlayer
 
         internal void ShowWebPage(string page)
         {
+            if (IsPipeBridgeHeadless) return;
             DispatcherQueue.TryEnqueue(() =>
             {
                 try { WindowCoordinator.Show(page); }

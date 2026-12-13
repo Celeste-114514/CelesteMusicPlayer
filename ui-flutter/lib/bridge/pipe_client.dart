@@ -5,8 +5,23 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-// Win32 kernel32 FFI bindings for native Windows Named Pipes (zero external pub dependencies).
+// Win32 kernel32 FFI bindings for overlapped (full-duplex) Windows Named Pipes.
+// 必须使用 FILE_FLAG_OVERLAPPED：Windows 上对同一个同步命名管道句柄并发 ReadFile + WriteFile
+// 会被内核串行化而永久死锁（卡死 Flutter UI 线程）。
 final DynamicLibrary _kernel32 = DynamicLibrary.open('kernel32.dll');
+
+final class _Overlapped extends Struct {
+  @IntPtr()
+  external int internal;
+  @IntPtr()
+  external int internalHigh;
+  @Uint32()
+  external int offset;
+  @Uint32()
+  external int offsetHigh;
+  @IntPtr()
+  external int hEvent;
+}
 
 typedef _CreateFileWNative = IntPtr Function(
   Pointer<Uint16> lpFileName,
@@ -32,14 +47,14 @@ typedef _ReadFileNative = Int32 Function(
   Pointer<Uint8> lpBuffer,
   Uint32 nNumberOfBytesToRead,
   Pointer<Uint32> lpNumberOfBytesRead,
-  Pointer<Void> lpOverlapped,
+  Pointer<_Overlapped> lpOverlapped,
 );
 typedef _ReadFileDart = int Function(
   int hFile,
   Pointer<Uint8> lpBuffer,
   int nNumberOfBytesToRead,
   Pointer<Uint32> lpNumberOfBytesRead,
-  Pointer<Void> lpOverlapped,
+  Pointer<_Overlapped> lpOverlapped,
 );
 
 typedef _WriteFileNative = Int32 Function(
@@ -47,15 +62,50 @@ typedef _WriteFileNative = Int32 Function(
   Pointer<Uint8> lpBuffer,
   Uint32 nNumberOfBytesToWrite,
   Pointer<Uint32> lpNumberOfBytesWritten,
-  Pointer<Void> lpOverlapped,
+  Pointer<_Overlapped> lpOverlapped,
 );
 typedef _WriteFileDart = int Function(
   int hFile,
   Pointer<Uint8> lpBuffer,
   int nNumberOfBytesToWrite,
   Pointer<Uint32> lpNumberOfBytesWritten,
-  Pointer<Void> lpOverlapped,
+  Pointer<_Overlapped> lpOverlapped,
 );
+
+typedef _CreateEventWNative = IntPtr Function(
+  Pointer<Void> lpEventAttributes,
+  Int32 bManualReset,
+  Int32 bInitialState,
+  Pointer<Uint16> lpName,
+);
+typedef _CreateEventWDart = int Function(
+  Pointer<Void> lpEventAttributes,
+  int bManualReset,
+  int bInitialState,
+  Pointer<Uint16> lpName,
+);
+
+typedef _ResetEventNative = Int32 Function(IntPtr hEvent);
+typedef _ResetEventDart = int Function(int hEvent);
+
+typedef _GetOverlappedResultNative = Int32 Function(
+  IntPtr hFile,
+  Pointer<_Overlapped> lpOverlapped,
+  Pointer<Uint32> lpNumberOfBytesTransferred,
+  Int32 bWait,
+);
+typedef _GetOverlappedResultDart = int Function(
+  int hFile,
+  Pointer<_Overlapped> lpOverlapped,
+  Pointer<Uint32> lpNumberOfBytesTransferred,
+  int bWait,
+);
+
+typedef _CancelIoExNative = Int32 Function(IntPtr hFile, Pointer<_Overlapped> lpOverlapped);
+typedef _CancelIoExDart = int Function(int hFile, Pointer<_Overlapped> lpOverlapped);
+
+typedef _GetLastErrorNative = Uint32 Function();
+typedef _GetLastErrorDart = int Function();
 
 typedef _CloseHandleNative = Int32 Function(IntPtr hObject);
 typedef _CloseHandleDart = int Function(int hObject);
@@ -70,6 +120,12 @@ typedef _GetProcessHeapDart = int Function();
 final _createFileW = _kernel32.lookupFunction<_CreateFileWNative, _CreateFileWDart>('CreateFileW');
 final _readFile = _kernel32.lookupFunction<_ReadFileNative, _ReadFileDart>('ReadFile');
 final _writeFile = _kernel32.lookupFunction<_WriteFileNative, _WriteFileDart>('WriteFile');
+final _createEventW = _kernel32.lookupFunction<_CreateEventWNative, _CreateEventWDart>('CreateEventW');
+final _resetEvent = _kernel32.lookupFunction<_ResetEventNative, _ResetEventDart>('ResetEvent');
+final _getOverlappedResult =
+    _kernel32.lookupFunction<_GetOverlappedResultNative, _GetOverlappedResultDart>('GetOverlappedResult');
+final _cancelIoEx = _kernel32.lookupFunction<_CancelIoExNative, _CancelIoExDart>('CancelIoEx');
+final _getLastError = _kernel32.lookupFunction<_GetLastErrorNative, _GetLastErrorDart>('GetLastError');
 final _closeHandle = _kernel32.lookupFunction<_CloseHandleNative, _CloseHandleDart>('CloseHandle');
 final _getProcessHeap = _kernel32.lookupFunction<_GetProcessHeapNative, _GetProcessHeapDart>('GetProcessHeap');
 final _heapAlloc = _kernel32.lookupFunction<_HeapAllocNative, _HeapAllocDart>('HeapAlloc');
@@ -78,12 +134,15 @@ final _heapFree = _kernel32.lookupFunction<_HeapFreeNative, _HeapFreeDart>('Heap
 const int _genericRead = 0x80000000;
 const int _genericWrite = 0x40000000;
 const int _openExisting = 3;
+const int _fileFlagOverlapped = 0x40000000;
+const int _heapZeroMemory = 0x00000008;
+const int _errorIoPending = 997;
 const int _invalidHandleValue = -1;
 
 Pointer<Uint16> _toUtf16(String s) {
   final units = s.codeUnits;
   final heap = _getProcessHeap();
-  final ptr = _heapAlloc(heap, 0, (units.length + 1) * 2).cast<Uint16>();
+  final ptr = _heapAlloc(heap, _heapZeroMemory, (units.length + 1) * 2).cast<Uint16>();
   for (var i = 0; i < units.length; i++) {
     ptr[i] = units[i];
   }
@@ -97,21 +156,43 @@ void _freeMem(Pointer<Void> ptr) {
   }
 }
 
-/// 后台 Isolate 专职从命名管道句柄阻塞读取 UTF-8 行并转发给 UI Isolate。
+/// 后台 Isolate 专职从命名管道句柄异步（OVERLAPPED）读取 UTF-8 行并转发给 UI Isolate。
 void _pipeReaderEntry(List<dynamic> args) {
   final int handle = args[0] as int;
   final SendPort sendPort = args[1] as SendPort;
   final heap = _getProcessHeap();
   const int bufSize = 65536;
   final buf = _heapAlloc(heap, 0, bufSize).cast<Uint8>();
-  final bytesReadPtr = _heapAlloc(heap, 0, 4).cast<Uint32>();
+  final bytesReadPtr = _heapAlloc(heap, _heapZeroMemory, 4).cast<Uint32>();
+  final overlapped = _heapAlloc(heap, _heapZeroMemory, sizeOf<_Overlapped>()).cast<_Overlapped>();
+  final eventHandle = _createEventW(nullptr, 1, 0, nullptr);
   final pending = BytesBuilder(copy: false);
 
   try {
+    if (eventHandle == 0) return;
     while (true) {
-      final ok = _readFile(handle, buf, bufSize, bytesReadPtr, nullptr);
+      _resetEvent(eventHandle);
+      overlapped.ref
+        ..internal = 0
+        ..internalHigh = 0
+        ..offset = 0
+        ..offsetHigh = 0
+        ..hEvent = eventHandle;
+      bytesReadPtr.value = 0;
+
+      var ok = _readFile(handle, buf, bufSize, bytesReadPtr, overlapped);
+      if (ok == 0) {
+        final err = _getLastError();
+        if (err == _errorIoPending) {
+          ok = _getOverlappedResult(handle, overlapped, bytesReadPtr, 1);
+          if (ok == 0) break;
+        } else {
+          break;
+        }
+      }
+
       final count = bytesReadPtr.value;
-      if (ok == 0 || count == 0) break;
+      if (count == 0) break;
 
       final chunk = buf.asTypedList(count);
       int start = 0;
@@ -131,10 +212,90 @@ void _pipeReaderEntry(List<dynamic> args) {
       }
     }
   } finally {
+    if (eventHandle != 0) _closeHandle(eventHandle);
+    _freeMem(overlapped.cast());
     _freeMem(buf.cast());
     _freeMem(bytesReadPtr.cast());
     sendPort.send(null);
   }
+}
+
+/// 后台 Isolate 专职异步（OVERLAPPED）写入命令，确保 Flutter UI 线程永不阻塞在 Win32 I/O 上。
+void _pipeWriterEntry(List<dynamic> args) {
+  final int handle = args[0] as int;
+  final SendPort initReplyPort = args[1] as SendPort;
+  final rx = ReceivePort();
+  initReplyPort.send(rx.sendPort);
+
+  final heap = _getProcessHeap();
+  final writtenPtr = _heapAlloc(heap, _heapZeroMemory, 4).cast<Uint32>();
+  final overlapped = _heapAlloc(heap, _heapZeroMemory, sizeOf<_Overlapped>()).cast<_Overlapped>();
+  final eventHandle = _createEventW(nullptr, 1, 0, nullptr);
+
+  void cleanup() {
+    if (eventHandle != 0) _closeHandle(eventHandle);
+    _freeMem(overlapped.cast());
+    _freeMem(writtenPtr.cast());
+    rx.close();
+  }
+
+  rx.listen((msg) {
+    if (msg == null) {
+      cleanup();
+      return;
+    }
+    if (msg is! List || msg.length != 2) return;
+    final Uint8List bytes = msg[0] as Uint8List;
+    final SendPort ackPort = msg[1] as SendPort;
+
+    if (eventHandle == 0 || bytes.isEmpty) {
+      ackPort.send(false);
+      return;
+    }
+
+    final buf = _heapAlloc(heap, 0, bytes.length).cast<Uint8>();
+    try {
+      buf.asTypedList(bytes.length).setAll(0, bytes);
+      int offset = 0;
+      bool allOk = true;
+      while (offset < bytes.length) {
+        _resetEvent(eventHandle);
+        overlapped.ref
+          ..internal = 0
+          ..internalHigh = 0
+          ..offset = 0
+          ..offsetHigh = 0
+          ..hEvent = eventHandle;
+        writtenPtr.value = 0;
+
+        final remaining = bytes.length - offset;
+        final ptr = Pointer<Uint8>.fromAddress(buf.address + offset);
+        var ok = _writeFile(handle, ptr, remaining, writtenPtr, overlapped);
+        if (ok == 0) {
+          final err = _getLastError();
+          if (err == _errorIoPending) {
+            ok = _getOverlappedResult(handle, overlapped, writtenPtr, 1);
+            if (ok == 0) {
+              allOk = false;
+              break;
+            }
+          } else {
+            allOk = false;
+            break;
+          }
+        }
+        final n = writtenPtr.value;
+        if (n == 0) {
+          allOk = false;
+          break;
+        }
+        offset += n;
+      }
+      ackPort.send(allOk);
+    } finally {
+      _freeMem(buf.cast());
+    }
+  });
 }
 
 /// Celeste C# 后台命名管道客户端（NDJSON 协议，复用 celeste.command / celeste.reply / celeste.state）。
@@ -143,6 +304,8 @@ class CelestePipeClient {
   int _handle = _invalidHandleValue;
   Isolate? _readerIsolate;
   ReceivePort? _receivePort;
+  Isolate? _writerIsolate;
+  SendPort? _writerSendPort;
   Process? _spawnedBackend;
 
   int _reqSeq = 0;
@@ -159,7 +322,7 @@ class CelestePipeClient {
   /// 连接后台命名管道；若尚未启动则自动拉起同目录或构建产物下的无窗口 C# 后台。
   Future<bool> connect({String? backendExePath, bool enableEchoNative = true}) async {
     if (_tryOpenPipe()) {
-      _startReader();
+      await _startWorkers();
       return true;
     }
 
@@ -176,13 +339,13 @@ class CelestePipeClient {
       exe,
       ['--pipe-bridge', '--pipe-name=$pipeName'],
       environment: env,
-      mode: ProcessStartMode.detachedWithStdio,
+      mode: ProcessStartMode.detached,
     );
 
-    for (int i = 0; i < 40; i++) {
+    for (int i = 0; i < 50; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 200));
       if (_tryOpenPipe()) {
-        _startReader();
+        await _startWorkers();
         return true;
       }
     }
@@ -207,7 +370,15 @@ class CelestePipeClient {
   bool _tryOpenPipe() {
     final pathPtr = _toUtf16('\\\\.\\pipe\\$pipeName');
     try {
-      final h = _createFileW(pathPtr, _genericRead | _genericWrite, 0, nullptr, _openExisting, 0, 0);
+      final h = _createFileW(
+        pathPtr,
+        _genericRead | _genericWrite,
+        0,
+        nullptr,
+        _openExisting,
+        _fileFlagOverlapped,
+        0,
+      );
       if (h == _invalidHandleValue) return false;
       _handle = h;
       return true;
@@ -216,7 +387,7 @@ class CelestePipeClient {
     }
   }
 
-  void _startReader() {
+  Future<void> _startWorkers() async {
     _receivePort = ReceivePort();
     _receivePort!.listen((message) {
       if (message == null) {
@@ -240,9 +411,19 @@ class CelestePipeClient {
         }
       } catch (_) {}
     });
-    Isolate.spawn(_pipeReaderEntry, [_handle, _receivePort!.sendPort]).then((iso) {
-      _readerIsolate = iso;
+
+    final writerReadyPort = ReceivePort();
+    final writerReady = Completer<SendPort>();
+    writerReadyPort.listen((msg) {
+      if (msg is SendPort && !writerReady.isCompleted) {
+        writerReady.complete(msg);
+      }
+      writerReadyPort.close();
     });
+
+    _writerIsolate = await Isolate.spawn(_pipeWriterEntry, [_handle, writerReadyPort.sendPort]);
+    _writerSendPort = await writerReady.future;
+    _readerIsolate = await Isolate.spawn(_pipeReaderEntry, [_handle, _receivePort!.sendPort]);
   }
 
   void _handleDisconnected() {
@@ -255,7 +436,7 @@ class CelestePipeClient {
   }
 
   Future<Map<String, dynamic>> sendCommand(String command, [Map<String, dynamic>? extra]) async {
-    if (!isConnected) return {'ok': false, 'error': '未连接到后台'};
+    if (!isConnected || _writerSendPort == null) return {'ok': false, 'error': '未连接到后台'};
     final reqId = 'f${++_reqSeq}';
     final payload = <String, dynamic>{
       'kind': 'celeste.command',
@@ -267,20 +448,15 @@ class CelestePipeClient {
     final completer = Completer<Map<String, dynamic>>();
     _pending[reqId] = completer;
 
-    final bytes = utf8.encode('${jsonEncode(payload)}\n');
-    final heap = _getProcessHeap();
-    final buf = _heapAlloc(heap, 0, bytes.length).cast<Uint8>();
-    final writtenPtr = _heapAlloc(heap, 0, 4).cast<Uint32>();
-    try {
-      buf.asTypedList(bytes.length).setAll(0, bytes);
-      final ok = _writeFile(_handle, buf, bytes.length, writtenPtr, nullptr);
-      if (ok == 0) {
-        _pending.remove(reqId);
-        return {'ok': false, 'error': '管道写入失败'};
-      }
-    } finally {
-      _freeMem(buf.cast());
-      _freeMem(writtenPtr.cast());
+    final bytes = Uint8List.fromList(utf8.encode('${jsonEncode(payload)}\n'));
+    final ackPort = ReceivePort();
+    _writerSendPort!.send([bytes, ackPort.sendPort]);
+    final writeOk = await ackPort.first.timeout(const Duration(seconds: 5), onTimeout: () => false);
+    ackPort.close();
+
+    if (writeOk != true) {
+      _pending.remove(reqId);
+      return {'ok': false, 'error': '管道写入失败'};
     }
 
     return completer.future.timeout(
@@ -310,14 +486,19 @@ class CelestePipeClient {
   Future<void> dispose() async {
     if (isConnected && _spawnedBackend != null) {
       try {
-        await sendCommand('shutdown').timeout(const Duration(seconds: 1));
+        await sendCommand('shutdown').timeout(const Duration(milliseconds: 800));
       } catch (_) {}
     }
-    if (_handle != _invalidHandleValue) {
-      _closeHandle(_handle);
-      _handle = _invalidHandleValue;
+    final h = _handle;
+    _handle = _invalidHandleValue;
+    if (h != _invalidHandleValue) {
+      _cancelIoEx(h, nullptr);
+      _closeHandle(h);
     }
+    _writerSendPort?.send(null);
+    _writerSendPort = null;
     _readerIsolate?.kill(priority: Isolate.immediate);
+    _writerIsolate?.kill(priority: Isolate.immediate);
     _receivePort?.close();
     await _events.close();
   }

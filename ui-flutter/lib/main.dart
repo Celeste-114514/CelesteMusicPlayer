@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'bridge/pipe_client.dart';
 import 'models/library_models.dart';
 import 'theme/symfonium_theme.dart';
+import 'window/window_controls.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -232,6 +233,11 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           Expanded(
             child: Column(
               children: [
+                CelesteTitleBar(
+                  iconColor: p.onBg.withValues(alpha: 0.78),
+                  hoverBg: p.surfaceHigh,
+                  height: 34,
+                ),
                 Expanded(child: _buildMainContent(p)),
                 _buildSymfoniumBottomBar(p),
               ],
@@ -274,12 +280,20 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     return Container(
       width: 64,
       color: p.rail,
-      padding: const EdgeInsets.symmetric(vertical: 20),
+      padding: const EdgeInsets.only(bottom: 20),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Column(
             children: [
+              // 顶部 34px 与右侧自绘顶栏对齐，同为窗口拖放区
+              GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onPanStart: (_) => CelesteWindowControls.startDrag(),
+                onDoubleTap: () => CelesteWindowControls.toggleMaximize(),
+                child: const SizedBox(width: 64, height: 34),
+              ),
+              const SizedBox(height: 6),
               railBtn(0, Icons.home_outlined, Icons.home_rounded, '主页'),
               const SizedBox(height: 20),
               railBtn(1, Icons.library_music_outlined, Icons.library_music_rounded, '曲库（专辑 / 全部曲目）'),
@@ -350,7 +364,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         if (_showHero)
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.only(top: 22, bottom: 16),
+              padding: const EdgeInsets.only(top: 6, bottom: 14),
               child: Column(
                 children: [
                   Container(

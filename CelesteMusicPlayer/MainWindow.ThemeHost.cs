@@ -31,24 +31,27 @@ public sealed partial class MainWindow
         /// 三处只要少一处，整段启动初始化就静默不跑（曲库不加载、播放器不建）。
         /// 垫片根删掉后改成普通方法，由 StartWebShellSession 直接调，语义不变但不再依赖视觉树。
         /// </summary>
-        private void RunPostLoadStartup()
+        private void RunPostLoadStartup(bool headless = false)
         {
-            StartupLog.Write("MainWindow_Loaded begin");
+            StartupLog.Write("MainWindow_Loaded begin" + (headless ? " (headless pipe-bridge)" : ""));
             try
             {
                 InitializePlayerAndTimers();
-                // The web shell is the sole product UI; legacy controls remain the backing session.
-                OpenWebShell();
-                ApplyTaskbarPlayerPreference();
-                // 主题系统合闸（皮肤系统第 3 步）：启动时把设置里选的主题文件应用到界面。
-                // 内部有「同名不重复应用」守卫，设置页后续变更再调也无额外开销。
-                ReloadThemeFromSettings();
-                // 任务栏缩略图按钮：必须在 Loaded 后注册，任务栏按钮就绪时才生效。
-                // 立即调一次 Add()（首次准备 + 第一次尝试 AddButtons），
-                // 然后启动一个短间隔 pump timer 让 ITaskbarThumbnailButtons.Pump() 推动延迟重试，
-                // 覆盖 Explorer 任务栏图标 loaded→redraw 的临界窗口（~3 秒）。
-                _taskbarButtons?.Add();
-                StartThumbnailButtonsPump();
+                if (!headless)
+                {
+                    // The web shell is the sole product UI; legacy controls remain the backing session.
+                    OpenWebShell();
+                    ApplyTaskbarPlayerPreference();
+                    // 主题系统合闸（皮肤系统第 3 步）：启动时把设置里选的主题文件应用到界面。
+                    // 内部有「同名不重复应用」守卫，设置页后续变更再调也无额外开销。
+                    ReloadThemeFromSettings();
+                    // 任务栏缩略图按钮：必须在 Loaded 后注册，任务栏按钮就绪时才生效。
+                    // 立即调一次 Add()（首次准备 + 第一次尝试 AddButtons），
+                    // 然后启动一个短间隔 pump timer 让 ITaskbarThumbnailButtons.Pump() 推动延迟重试，
+                    // 覆盖 Explorer 任务栏图标 loaded→redraw 的临界窗口（~3 秒）。
+                    _taskbarButtons?.Add();
+                    StartThumbnailButtonsPump();
+                }
             }
             catch (Exception ex)
             {
