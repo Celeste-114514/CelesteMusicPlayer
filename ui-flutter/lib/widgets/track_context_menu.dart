@@ -1,3 +1,4 @@
+import '../pages/tag_editor_page.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -37,11 +38,13 @@ class TrackMenuScope extends InheritedWidget {
   final List<TrackItem> tracks;
   final ValueChanged<String> onArtist;
   final ValueChanged<AlbumGroup> onAlbum;
+  final ValueChanged<List<TrackItem>>? onTags;
   const TrackMenuScope(
       {super.key,
       required this.tracks,
       required this.onArtist,
       required this.onAlbum,
+      this.onTags,
       required super.child});
   static TrackMenuScope? of(BuildContext c) =>
       c.dependOnInheritedWidgetOfExactType<TrackMenuScope>();
@@ -310,8 +313,7 @@ Future<void> showTrackContextMenu(BuildContext context,
       case 'reveal':
         await command('reveal');
       case 'tags':
-        await info('单曲标签（可复制）',
-            '歌名：${track.title}\n艺术家：${track.artist}\n专辑：${track.album}\n专辑艺术家：${track.albumArtist}\n年份：${track.year}\n流派：${track.genre}\n曲目号：${track.trackNumber}\n文件：${track.filePath}');
+        openTagEditor(context, client, [track]);
       case 'cover':
         await showDialog<void>(
             context: context,
@@ -416,4 +418,19 @@ class _NameDialogState extends State<_NameDialog> {
                 },
                 child: const Text('创建并加入'))
           ]);
+}
+
+void openTagEditor(
+    BuildContext context, CelestePipeClient client, List<TrackItem> tracks) {
+  final callback = TrackMenuScope.of(context)?.onTags;
+  if (callback != null) {
+    callback(tracks);
+    return;
+  }
+  Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (c) => Scaffold(
+          body: TagEditorPage(
+              client: client,
+              initialTracks: tracks,
+              onBack: () => Navigator.of(c).pop()))));
 }

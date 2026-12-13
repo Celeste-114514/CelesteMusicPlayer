@@ -38,6 +38,7 @@ namespace CelesteMusicPlayer
         private readonly Action? _onShutdownRequested;
         private readonly CancellationTokenSource _cts = new();
         private readonly ConcurrentDictionary<string, PlaylistItem> _trackIndex = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, PlaylistItem> _tagWorkspace = new(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, string?> _coverCache = new(StringComparer.OrdinalIgnoreCase);
 
         private readonly object _writerGate = new();
@@ -395,6 +396,11 @@ namespace CelesteMusicPlayer
                 case "browse":
                     return await RunOnUiAsync(() => _owner.WebBrowseAsync(msg, this)).ConfigureAwait(false);
 
+                case "tags":
+                    if (msg.TryGetProperty("operation", out var tagOperation) && tagOperation.GetString() == "addPaths")
+                        return await AddTagPathsAsync(msg).ConfigureAwait(false);
+                    return await RunOnUiAsync(() => _owner.WebTagsAsync(msg, _trackIndex)).ConfigureAwait(false);
+
                 case "trackAction":
                     return await RunOnUiAsync(() => _owner.WebTrackActionAsync(msg, this)).ConfigureAwait(false);
 
@@ -433,6 +439,51 @@ namespace CelesteMusicPlayer
             }
         }
 
+        // Explicit paths only: never expands the library or changes its folder configuration.
+        private async Task<object> AddTagPathsAsync(JsonElement msg)
+        {
+            if (!msg.TryGetProperty("paths", out var input) || input.ValueKind != JsonValueKind.Array
+                || input.GetArrayLength() is < 1 or > 20000)
+                throw new ArgumentException("请提供 1–20,000 个文件或文件夹路径。");
+            string[] paths = input.EnumerateArray().Select(p => p.GetString()
+                ?? throw new ArgumentException("路径必须为文字。")).ToArray();
+            var items = await Task.Run(() =>
+            {
+                var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string raw in paths)
+                {
+                    if (!Path.IsPathFullyQualified(raw)) throw new ArgumentException("请使用绝对路径：" + raw);
+                    string path = Path.GetFullPath(raw);
+                    if (!File.Exists(path) && !Directory.Exists(path)) throw new IOException("路径不存在：" + path);
+                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                        throw new ArgumentException("请直接选择实际文件夹或文件，不支持链接：" + path);
+                    IEnumerable<string> candidates = Directory.Exists(path)
+                        ? Directory.EnumerateFiles(path, "*", new EnumerationOptions
+                        { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })
+                        : new[] { path };
+                    foreach (string file in candidates)
+                    {
+                        if (!LibraryFolderScan.AudioExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)) continue;
+                        files.Add(file);
+                        if (files.Count > 20000) throw new ArgumentException("每个标签工作集最多 20,000 个文件，原工作集已保留。");
+                    }
+                }
+                return files.Select(_owner.WebTagFromPath).ToArray();
+            }).ConfigureAwait(false);
+            string[] ids = items.Select(WebTrackIdentity.Of).ToArray();
+            if (_tagWorkspace.Keys.Union(ids, StringComparer.Ordinal).Count() > 20000)
+                throw new ArgumentException("每个标签工作集最多 20,000 个文件，原工作集已保留。");
+            for (int i = 0; i < items.Length; i++)
+            {
+                _tagWorkspace[ids[i]] = items[i];
+                _trackIndex[ids[i]] = items[i];
+            }
+            var listMsg = JsonSerializer.SerializeToElement(new { operation = "list", scopeIds = ids, all = true });
+            object payload = await RunOnUiAsync(() => _owner.WebTagsAsync(listMsg, _trackIndex)).ConfigureAwait(false);
+            var rows = JsonSerializer.SerializeToElement(payload, JsonOptions).GetProperty("rows").Clone();
+            return new { ids, rows };
+        }
+
         private async Task<object> BuildLibraryPayloadAsync()
         {
             var (tracks, albums) = await RunOnUiAsync(() =>
@@ -443,6 +494,7 @@ namespace CelesteMusicPlayer
             }).ConfigureAwait(false);
 
             _trackIndex.Clear();
+            foreach (var entry in _tagWorkspace) _trackIndex[entry.Key] = entry.Value;
             var paths = new List<string>(tracks.Length);
             foreach (var item in tracks)
             {

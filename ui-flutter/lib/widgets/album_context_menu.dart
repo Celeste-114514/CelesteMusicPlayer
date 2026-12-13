@@ -185,8 +185,7 @@ Future<void> showAlbumContextMenu(
         }
         await Process.start('explorer.exe', ['/select,$path']);
       case 'tags':
-        await info('编辑专辑标签',
-            '专辑：${album.name}\n艺术家：${album.artist}\n年份：${album.year > 0 ? album.year : "未知"}\n流派：${album.primaryGenre}\n曲目数：${album.tracks.length}\n\n当前管道尚未开放标签写回；可选择并复制以上信息。');
+        openTagEditor(context, client, album.tracks);
       case 'loudness':
         await info('专辑响度 / 音质概要',
             '曲目数：${album.tracks.length}\n总时长：${fmtDuration(album.totalDuration)}\n${album.tracks.map((t) => '${t.title} · ${t.qualityBadge}').join('\n')}\n\n当前管道未开放响度扫描，未测量 LUFS / ReplayGain。');

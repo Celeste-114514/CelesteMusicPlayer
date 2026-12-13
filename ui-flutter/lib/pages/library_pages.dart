@@ -32,11 +32,13 @@ enum LibraryCategory {
 class LibraryHubPage extends StatelessWidget {
   final SymfoniumPalette palette;
   final ValueChanged<LibraryCategory> onSelectCategory;
+  final VoidCallback? onOpenTags;
 
   const LibraryHubPage({
     super.key,
     required this.palette,
     required this.onSelectCategory,
+    this.onOpenTags,
   });
 
   @override
@@ -62,6 +64,13 @@ class LibraryHubPage extends StatelessWidget {
       children: [
         SymfoniumSubHeader(
             palette: p, title: '媒体库', icon: Icons.library_music_outlined),
+        if (onOpenTags != null)
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: TextButton.icon(
+                  onPressed: onOpenTags,
+                  icon: const Icon(Icons.sell_outlined),
+                  label: const Text('标签编辑'))),
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(18, 6, 18, 20),

@@ -535,7 +535,15 @@ internal sealed class WebTagService(IWebTagHost host)
     {
         var targets = Targets(msg, tracks);
         byte[]? bytes = null;
-        if (operation == "coverReplace")
+        if (operation == "coverDelete") operation = "coverRemove";
+        if (operation == "coverSet")
+        {
+            string path = ReadString(msg, "path");
+            if (!Path.IsPathFullyQualified(path)) throw new ArgumentException("请使用封面图片的绝对路径。");
+            if (new FileInfo(path).Length > 25_000_000) throw new ArgumentException("封面图片过大。");
+            bytes = await File.ReadAllBytesAsync(path);
+        }
+        else if (operation == "coverReplace")
         {
             var picker = new FileOpenPicker();
             WinRT.Interop.InitializeWithWindow.Initialize(picker, MainWindow.PickerHostHandle());

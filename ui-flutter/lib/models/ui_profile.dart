@@ -16,6 +16,7 @@ const navigationLabels = {
   'artists': '艺术家',
   'playlists': '播放列表',
   'folders': '文件夹',
+  'tags': '标签编辑',
   'settings': '设置'
 };
 const sectionStyles = ['grid', 'bigCard', 'banner', 'strip', 'list'];
@@ -215,6 +216,7 @@ class UiProfileController extends ChangeNotifier {
     _disposed = true;
     super.dispose();
   }
+
   File get storageFile =>
       file ??
       File(

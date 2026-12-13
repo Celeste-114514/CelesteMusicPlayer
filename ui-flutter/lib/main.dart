@@ -1,3 +1,4 @@
+import 'pages/tag_editor_page.dart';
 import 'models/ui_profile.dart';
 import 'widgets/track_context_menu.dart';
 import 'dart:async';
@@ -81,6 +82,11 @@ sealed class _NavPage {
 class _CategoryPage extends _NavPage {
   final LibraryCategory category;
   const _CategoryPage(this.category);
+}
+
+class _TagEditorRoute extends _NavPage {
+  final List<TrackItem> initialTracks;
+  const _TagEditorRoute(this.initialTracks);
 }
 
 class _AlbumDetailRoute extends _NavPage {
@@ -643,6 +649,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                   key: ValueKey<String>(_currentRouteKey()),
                                   child: TrackMenuScope(
                                       tracks: _tracks,
+                                      onTags: (tracks) =>
+                                          _pushPage(_TagEditorRoute(tracks)),
                                       onArtist: _openArtistByName,
                                       onAlbum: (a) =>
                                           _pushPage(_AlbumDetailRoute(a)),
@@ -814,6 +822,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     return switch (top) {
       _CategoryPage(:final category) =>
         'cat_${category.name}_${_pageStack.length}',
+      _TagEditorRoute() => 'tags_${_pageStack.length}',
       _AlbumDetailRoute(:final album) =>
         'album_${album.name}_${_pageStack.length}',
       _ArtistDetailRoute(:final artist) =>
@@ -837,6 +846,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       'albums': Icons.album_outlined,
       'artists': Icons.people_outline,
       'playlists': Icons.queue_music,
+      'tags': Icons.sell_outlined,
       'folders': Icons.folder_outlined
     };
     void open(String id) {
@@ -849,6 +859,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           _switchTab(2);
         case 'settings':
           _switchTab(3);
+        case 'tags':
+          _pushPage(const _TagEditorRoute([]));
         default:
           _switchTab(1);
           _pushPage(_CategoryPage(switch (id) {
@@ -993,6 +1005,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       case 1:
         return LibraryHubPage(
           palette: p,
+          onOpenTags: () => _pushPage(const _TagEditorRoute([])),
           onSelectCategory: (cat) => _pushPage(_CategoryPage(cat)),
         );
       case 2:
@@ -1027,6 +1040,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
 
   Widget _buildStackedPage(SymfoniumPalette p, _NavPage route) {
     return switch (route) {
+      _TagEditorRoute(:final initialTracks) => TagEditorPage(
+          client: _client, initialTracks: initialTracks, onBack: _popPage),
       _AlbumDetailRoute(:final album) => AlbumDetailPage(
           palette: p,
           client: _client,
