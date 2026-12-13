@@ -161,3 +161,10 @@ dotnet run --project tools/EchoHostPlayerRegression -c Release -p:Platform=x64 -
 - 所有模块均在设备出声前完成初始化下发，播放中途调节可实时更新并同步 `AudioSignalPath` 链路快照；开启「DSP 总旁路」时自动安全退回原播放链以保持严格 A/B 直通口径；若 ECHO 子进程中途退出，原播放链已同步持有相同声道与机架参数，可从当前秒数继续接力。
 - 宿主播放回归（`EchoHostPlayerRegression`，含新增声道平衡、Crossfeed、机架重排、压缩器、立体声场与矩阵启用／关闭回显校验，全程 0 欠载）、EQ 回归与 56 项标签测试全部通过。
 - **FIR 房间校正暂缓至下一批专项处理**：源码核查发现 ECHO 原生 `ConvolutionProcessor.cpp` 在 Windows 下用 ANSI `stat()` 检查路径（含中文路径会报 `missing_file`）且未按输出采样率重采样不同采样率的 IR 文件，下一批将复用 Celeste 现成的重采样缓存落 ASCII 临时 WAV 后再接管 FIR，随后推进变速与无缝续接（`audio.prefetch` / `audio.gaplessPrepare`）。
+
+## 2026-12-13 A3 第四批 · FIR 房间校正（卷积）
+
+- 候选入口为 `dist/echo-fir-candidate-20261213/Start-ECHO-Shared.cmd`（仅本次进程开启 `CELESTE_ECHO_SHARED=1`）。试用前先从系统托盘完全退出已运行的播放器；普通 EXE 与仓库根目录日常快捷方式 `打开当前播放器.lnk` 仍默认走原播放链。
+- 复用 Celeste 现成的 `RoomCorrectionIrCache` 完成任意中文路径读取与按输出采样率重采样，落盘为纯 ASCII 缓存路径的 32-bit float WAV 后通过 `roomCorrection.loadIr`、`roomCorrection.setTrim`、`roomCorrection.setEnabled` / `roomCorrection.clear` 实时下发；同步暴露 `ConvolutionIrTaps`、`ConvolutionLatencyFrames`、`ConvolutionClippingRisk` 读数及 `AudioSignalPath` 链路快照。
+- **回归揪出并修复宿主侧立体声 IR 崩溃缺陷**：首次回归发现原版 ECHO `ConvolutionProcessor.cpp` 的 `decodeAudioFile` 将交错格式（`AV_SAMPLE_FMT_FLT` / `S16` / `S32`）按平面格式访问 `extended_data[1]`，加载立体声 WAV IR 会空指针崩溃。已按 `av_sample_fmt_is_planar()` 修复交错与平面双路径解码，并用自编 FFmpeg（`C:\celeste-ffmpeg`）零错误重编 `echo-audio-host.exe` 随本候选包分发。
+- 宿主播放回归（含中文路径 + 44.1kHz→48kHz 立体声 IR 重采样加载/关闭校验，首帧正进度 56 ms、全程 0 欠载）、EQ 回归与 56 项标签测试全部通过。至此 **DSP 机架 8 大模块 + 输入余量 + 输出限幅已全部由 ECHO 原生宿主接管**；下一批推进 **实时变速** 与 **无缝切歌续接（`audio.prefetch` / `audio.gaplessPrepare`）**。

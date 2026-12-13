@@ -31,6 +31,9 @@ namespace CelesteMusicPlayer
         private double _durationSeconds;
         private double _positionSeconds;
         private long _underruns;
+        private int _irTapCount;
+        private int _irLatencySamples;
+        private bool _irClippingRisk;
         private bool _disposed;
 
         /// <summary>播放进度变化（秒）。宿主约每 200ms 推一次。</summary>
@@ -63,6 +66,9 @@ namespace CelesteMusicPlayer
         public long Underruns => Interlocked.Read(ref _underruns);
 
         internal int SampleRate { get { lock (_sync) { return _sampleRate; } } }
+        internal int IrTapCount { get { lock (_sync) { return _irTapCount; } } }
+        internal int IrLatencySamples { get { lock (_sync) { return _irLatencySamples; } } }
+        internal bool IrClippingRisk { get { lock (_sync) { return _irClippingRisk; } } }
 
         /// <summary>宿主是否在运行。</summary>
         public bool IsRunning => _transport?.IsRunning ?? false;
@@ -564,6 +570,171 @@ namespace CelesteMusicPlayer
             return matrixResp.TryGetProperty("result", out var matrixResult)
                 && matrixResult.TryGetProperty("enabled", out var matrixEnabled)
                 && matrixEnabled.GetBoolean() == matrix.Enabled;
+        }
+
+        internal async Task<bool> SetRoomCorrectionAsync(RoomCorrectionState? settings, int targetSampleRate)
+        {
+            var transport = _transport;
+            if (transport == null) return false;
+
+            if (settings == null || !settings.Enabled || string.IsNullOrWhiteSpace(settings.IrPath))
+            {
+                var disableResp = await transport.InvokeAsync("roomCorrection.setEnabled", false, 5000).ConfigureAwait(false);
+                if (!disableResp.TryGetProperty("result", out var disableResult)
+                    || !disableResult.TryGetProperty("enabled", out var disableFlag)
+                    || disableFlag.GetBoolean())
+                {
+                    return false;
+                }
+
+                var clearResp = await transport.InvokeAsync("roomCorrection.clear", null, 5000).ConfigureAwait(false);
+                lock (_sync)
+                {
+                    _irTapCount = 0;
+                    _irLatencySamples = 0;
+                    _irClippingRisk = false;
+                }
+                return clearResp.TryGetProperty("result", out var clearResult)
+                    && clearResult.TryGetProperty("enabled", out var clearFlag)
+                    && !clearFlag.GetBoolean();
+            }
+
+            int rate = targetSampleRate > 0 ? targetSampleRate : (SampleRate > 0 ? SampleRate : 48000);
+            string? asciiWav = PrepareResampledAsciiIrWav(settings.IrPath, rate, out string irId);
+            if (string.IsNullOrEmpty(asciiWav))
+            {
+                return false;
+            }
+
+            string irName = string.IsNullOrWhiteSpace(settings.IrName)
+                ? Path.GetFileName(settings.IrPath)
+                : settings.IrName;
+            var loadResp = await transport.InvokeAsync("roomCorrection.loadIr", new
+            {
+                path = asciiWav,
+                irId,
+                irName
+            }, 10000).ConfigureAwait(false);
+            if (!loadResp.TryGetProperty("result", out var loadResult)
+                || !loadResult.TryGetProperty("tapCount", out var tapsProp)
+                || !tapsProp.TryGetInt32(out int tapCount) || tapCount <= 0)
+            {
+                return false;
+            }
+
+            double trimDb = Math.Clamp(settings.GainDb + settings.TrimDb, -24.0, 6.0);
+            var trimResp = await transport.InvokeAsync("roomCorrection.setTrim", trimDb, 5000).ConfigureAwait(false);
+            if (!trimResp.TryGetProperty("result", out var trimResult)
+                || !trimResult.TryGetProperty("trimDb", out var trimActual)
+                || Math.Abs(trimActual.GetDouble() - trimDb) > 0.05)
+            {
+                return false;
+            }
+
+            var enableResp = await transport.InvokeAsync("roomCorrection.setEnabled", true, 5000).ConfigureAwait(false);
+            if (!enableResp.TryGetProperty("result", out var enableResult)
+                || !enableResult.TryGetProperty("enabled", out var enabledActual)
+                || !enabledActual.GetBoolean())
+            {
+                return false;
+            }
+
+            int latency = enableResult.TryGetProperty("latencySamples", out var latProp) && latProp.TryGetInt32(out int latVal)
+                ? latVal : 0;
+            bool clipRisk = enableResult.TryGetProperty("clippingRisk", out var clipProp) && clipProp.ValueKind == JsonValueKind.True;
+            lock (_sync)
+            {
+                _irTapCount = tapCount;
+                _irLatencySamples = latency;
+                _irClippingRisk = clipRisk;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 用 Celeste 现成的 IR 加载与重采样缓存读取脉冲文件（支持任意中文路径与异采样率），
+        /// 落盘为纯 ASCII 路径的 32-bit float WAV 供 ECHO 原生 ConvolutionProcessor 读取。
+        /// </summary>
+        private static string? PrepareResampledAsciiIrWav(string sourceIrPath, int sampleRate, out string irId)
+        {
+            irId = string.Empty;
+            if (sampleRate <= 0 || !File.Exists(sourceIrPath)) return null;
+
+            float[][]? ir = RoomCorrectionIrCache.GetOrLoad(sourceIrPath, sampleRate);
+            if (ir == null || ir.Length == 0 || ir.Length > 2 || ir[0] == null) return null;
+
+            int taps = Math.Min(ir[0].Length, DspCoreInterop.MaxIrTaps);
+            if (taps <= 0) return null;
+            if (ir.Length == 2 && (ir[1] == null || ir[1].Length < taps)) return null;
+
+            string dir = GetAsciiIrCacheDirectory();
+            Directory.CreateDirectory(dir);
+            var info = new FileInfo(sourceIrPath);
+            string keyText = $"{Path.GetFullPath(sourceIrPath)}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{sampleRate}|{ir.Length}|{taps}";
+            byte[] hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(keyText));
+            irId = Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+            string wavPath = Path.Combine(dir, $"ir_{irId}_{sampleRate}.wav");
+            if (File.Exists(wavPath) && new FileInfo(wavPath).Length > 44) return wavPath;
+
+            string tmpPath = Path.Combine(dir, $"ir_{irId}_{sampleRate}_{Environment.ProcessId}_{Guid.NewGuid():N}.tmp");
+            try
+            {
+                WriteFloat32Wav(tmpPath, ir, taps, sampleRate);
+                File.Move(tmpPath, wavPath, overwrite: true);
+                return wavPath;
+            }
+            catch
+            {
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                return File.Exists(wavPath) ? wavPath : null;
+            }
+        }
+
+        private static string GetAsciiIrCacheDirectory()
+        {
+            string temp = Path.GetTempPath();
+            if (IsAscii(temp)) return Path.Combine(temp, "celeste-echo-ir");
+            string programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            if (!string.IsNullOrEmpty(programData) && IsAscii(programData))
+                return Path.Combine(programData, "CelesteMusicPlayer", "echo-ir");
+            return Path.Combine(temp, "celeste-echo-ir");
+        }
+
+        private static bool IsAscii(string text)
+        {
+            for (int i = 0; i < text.Length; i++)
+                if (text[i] > 127) return false;
+            return true;
+        }
+
+        private static void WriteFloat32Wav(string path, float[][] channels, int taps, int sampleRate)
+        {
+            short ch = (short)channels.Length;
+            int bytesPerSample = 4;
+            int dataBytes = taps * ch * bytesPerSample;
+            using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+            using var bw = new BinaryWriter(fs);
+            bw.Write("RIFF"u8);
+            bw.Write(36 + dataBytes);
+            bw.Write("WAVE"u8);
+            bw.Write("fmt "u8);
+            bw.Write(16);
+            bw.Write((short)3); // WAVE_FORMAT_IEEE_FLOAT
+            bw.Write(ch);
+            bw.Write(sampleRate);
+            bw.Write(sampleRate * ch * bytesPerSample);
+            bw.Write((short)(ch * bytesPerSample));
+            bw.Write((short)32);
+            bw.Write("data"u8);
+            bw.Write(dataBytes);
+            for (int i = 0; i < taps; i++)
+            {
+                for (int c = 0; c < ch; c++)
+                {
+                    float v = channels[c][i];
+                    bw.Write(float.IsFinite(v) ? v : 0f);
+                }
+            }
         }
 
         /// <summary>枚举输出设备。</summary>

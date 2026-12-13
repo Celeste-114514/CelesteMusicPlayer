@@ -125,6 +125,48 @@ try
     await CheckCommandAsync("SetRackAsync", new RackState());
     Console.WriteLine("PASS 声道平衡、Crossfeed 与机架（顺序/压缩器/立体声场/声道矩阵）设置及关闭回显");
 
+    string chineseIrDir = Path.Combine(Path.GetTempPath(), "房间校正回归测试");
+    Directory.CreateDirectory(chineseIrDir);
+    string chineseIrPath = Path.Combine(chineseIrDir, "脉冲响应_44100.wav");
+    try
+    {
+        // 生成 44.1kHz 立体声单位脉冲（64 samples），同时验证中文路径与 44.1k->48k 重采样桥接
+        const int irSr = 44100;
+        const int irSamples = 64;
+        using (var fs = new FileStream(chineseIrPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (var bw = new BinaryWriter(fs))
+        {
+            int dataBytes = irSamples * 2 * 4;
+            bw.Write("RIFF"u8); bw.Write(36 + dataBytes); bw.Write("WAVE"u8);
+            bw.Write("fmt "u8); bw.Write(16); bw.Write((short)3); bw.Write((short)2);
+            bw.Write(irSr); bw.Write(irSr * 8); bw.Write((short)8); bw.Write((short)32);
+            bw.Write("data"u8); bw.Write(dataBytes);
+            for (int i = 0; i < irSamples; i++)
+            {
+                float v = i == 0 ? 0.5f : 0f;
+                bw.Write(v);
+                bw.Write(v);
+            }
+        }
+        int activeRate = Read<int>("SampleRate");
+        await CheckCommandAsync("SetRoomCorrectionAsync", new RoomCorrectionState
+        {
+            Enabled = true,
+            IrPath = chineseIrPath,
+            IrName = "脉冲响应_44100.wav",
+            GainDb = -1.5,
+            TrimDb = -0.5
+        }, activeRate);
+        Require(Read<int>("IrTapCount") > 0, "FIR 加载后 IrTapCount 仍为 0");
+        await CheckCommandAsync("SetRoomCorrectionAsync", new RoomCorrectionState { Enabled = false }, activeRate);
+        Require(Read<int>("IrTapCount") == 0, "FIR 关闭后 IrTapCount 未清零");
+        Console.WriteLine("PASS FIR 房间校正（含中文路径与异采样率 IR 重采样）启用及关闭回显");
+    }
+    finally
+    {
+        try { if (File.Exists(chineseIrPath)) File.Delete(chineseIrPath); } catch { }
+    }
+
     const double seekTarget = 4.0;
     long seek = Stopwatch.GetTimestamp();
     await CheckCommandAsync("SeekAsync", seekTarget, CancellationToken.None);

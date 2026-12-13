@@ -35,13 +35,16 @@ namespace CelesteMusicPlayer
         public void ResetOutputStats() => _hifiOut?.ResetOutputStats();
 
         /// <summary>卷积输出是否出现过削波（房间校正页提示用）。</summary>
-        public bool ConvolutionClippingRisk => _hifiOut?.ConvolutionClippingRisk ?? false;
+        public bool ConvolutionClippingRisk => Volatile.Read(ref _echo) is { Ready: true } echo
+            ? echo.Player.IrClippingRisk : _hifiOut?.ConvolutionClippingRisk ?? false;
 
         /// <summary>已加载 IR 的 taps 数（未加载为 0）。</summary>
-        public int ConvolutionIrTaps => _hifiOut?.ConvolutionIrTaps ?? 0;
+        public int ConvolutionIrTaps => Volatile.Read(ref _echo) is { Ready: true } echo
+            ? echo.Player.IrTapCount : _hifiOut?.ConvolutionIrTaps ?? 0;
 
         /// <summary>卷积引入的延迟帧数。</summary>
-        public int ConvolutionLatencyFrames => _hifiOut?.ConvolutionLatencyFrames ?? 0;
+        public int ConvolutionLatencyFrames => Volatile.Read(ref _echo) is { Ready: true } echo
+            ? echo.Player.IrLatencySamples : _hifiOut?.ConvolutionLatencyFrames ?? 0;
 
         /// <summary>当前播放源的原始格式描述（WAV 直通源）。</summary>
         public string? SourceFormatDescription => EchoActive ? null : _hifiOut?.SourceFormatDescription;
@@ -1249,7 +1252,7 @@ namespace CelesteMusicPlayer
         public void SetRoomCorrection(RoomCorrectionState? state)
         {
             _hifiOut?.SetRoomCorrection(state);
-            if (state?.Enabled == true) ExitEchoForSettingChange();
+            QueueEchoRoomCorrection(state);
         }
 
         /// <summary>设置 ReplayGain（响度归一化）。播放中实时生效（10ms 平滑渐变）。</summary>

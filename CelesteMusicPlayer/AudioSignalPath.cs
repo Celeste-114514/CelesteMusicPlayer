@@ -434,7 +434,7 @@ namespace CelesteMusicPlayer
             var eq = EqCurveStore.Load();
             var rg = ReplayGainStore.Load();
             bool eqOn = echo ? engine!.EchoEqActive : eq.HasEffect();
-            bool firOn = room.Enabled && !string.IsNullOrWhiteSpace(room.IrPath);
+            bool firOn = echo ? engine!.EchoRoomCorrectionActive : (room.Enabled && !string.IsNullOrWhiteSpace(room.IrPath));
             bool rgOn = echo ? engine!.EchoReplayGainActive : rg.Mode != ReplayGainMode.Off;
             bool compOn = echo ? engine!.EchoCompressorActive : rack.Compressor.IsActive;
             bool crossfeedOn = echo

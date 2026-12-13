@@ -9,11 +9,12 @@ namespace CelesteMusicPlayer;
 
 public sealed partial class AudioPlaybackEngine
 {
-    private sealed class EchoPlayback(EchoHostPlayer player, string path,
+    private sealed class EchoPlayback(EchoHostPlayer player, string path, int targetSampleRate,
         (double TrackGainDb, double AlbumGainDb, double Peak) replayGainTags)
     {
         internal readonly EchoHostPlayer Player = player;
         internal readonly string Path = path;
+        internal readonly int TargetSampleRate = targetSampleRate;
         internal readonly (double TrackGainDb, double AlbumGainDb, double Peak) ReplayGainTags = replayGainTags;
         internal readonly ChainFormatState Format = new() { SharedMode = true };
         internal readonly TaskCompletionSource<bool> FirstOutput = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -28,6 +29,7 @@ public sealed partial class AudioPlaybackEngine
         internal bool CompressorActive;
         internal bool StereoFieldActive;
         internal bool MatrixActive;
+        internal bool RoomCorrectionActive;
     }
 
     private readonly object _echoGate = new();
@@ -43,6 +45,7 @@ public sealed partial class AudioPlaybackEngine
     internal bool EchoCompressorActive => Volatile.Read(ref _echo)?.CompressorActive == true;
     internal bool EchoStereoFieldActive => Volatile.Read(ref _echo)?.StereoFieldActive == true;
     internal bool EchoMatrixActive => Volatile.Read(ref _echo)?.MatrixActive == true;
+    internal bool EchoRoomCorrectionActive => Volatile.Read(ref _echo)?.RoomCorrectionActive == true;
     private static bool EchoRequested => Environment.GetEnvironmentVariable("CELESTE_ECHO_SHARED") == "1";
 
     internal Task<bool> PlayMainTrackAsync(string path, Action<string>? status, double startSeconds, double lengthSeconds,
@@ -50,11 +53,7 @@ public sealed partial class AudioPlaybackEngine
         => PlayWithGateAsync(path, status, startSeconds, lengthSeconds, CancellationToken.None, allowEcho, replayGainTags);
 
     private static bool EchoDspCompatible(AppSettingsState settings)
-    {
-        if (settings.CrossfadeMs != 0 || Math.Abs(settings.PlaybackRate - 1) > 0.001)
-            return false;
-        return !RoomCorrectionStore.Load().Enabled;
-    }
+        => settings.CrossfadeMs == 0 && Math.Abs(settings.PlaybackRate - 1) <= 0.001;
 
     private async Task<bool> TryPlayEchoAsync(string path, int request, ReplayGainState replayGain,
         (double TrackGainDb, double AlbumGainDb, double Peak) replayGainTags, CancellationToken cancellationToken)
@@ -92,12 +91,20 @@ public sealed partial class AudioPlaybackEngine
                 return false;
             }
 
+            int mixSampleRate = 48000;
+            try
+            {
+                int endpointRate = endpoint.AudioClient.MixFormat.SampleRate;
+                if (endpointRate > 0) mixSampleRate = endpointRate;
+            }
+            catch { }
+
             StopNativeDsd();
             _hifiOut ??= _backendFactory();
             _hifiOut.Stop();
             StopCore();
             var player = new EchoHostPlayer(host);
-            session = new EchoPlayback(player, path, replayGainTags);
+            session = new EchoPlayback(player, path, mixSampleRate, replayGainTags);
             session.Format.DeviceEndpointName = endpoint.FriendlyName;
             var owned = session;
             player.PositionChanged += seconds => EchoPosition(owned, seconds);
@@ -122,10 +129,12 @@ public sealed partial class AudioPlaybackEngine
             var safety = extra.Safety;
             var balance = extra.ChannelBalance;
             var rack = DspRackStore.Load();
+            var room = RoomCorrectionStore.Load();
             _hifiOut.SetEqCurve(curve);
             _hifiOut.SetSafety(safety);
             _hifiOut.SetChannelBalance(balance);
             _hifiOut.SetRack(rack);
+            _hifiOut.SetRoomCorrection(room);
             // Apply attenuation and rack modules before opening the device and before the first PCM is submitted.
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             startup.CancelAfter(TimeSpan.FromSeconds(5));
@@ -135,6 +144,8 @@ public sealed partial class AudioPlaybackEngine
                 || !await UpdateEchoSafetyAsync(owned, safety).WaitAsync(startup.Token).ConfigureAwait(false)
                 || !await UpdateEchoChannelBalanceAsync(owned, balance).WaitAsync(startup.Token).ConfigureAwait(false)
                 || !await UpdateEchoRackAsync(owned, rack).WaitAsync(startup.Token).ConfigureAwait(false)
+                || (room.Enabled && !string.IsNullOrWhiteSpace(room.IrPath)
+                    && !await UpdateEchoRoomCorrectionAsync(owned, room).WaitAsync(startup.Token).ConfigureAwait(false))
                 || (replayGain.Mode != ReplayGainMode.Off
                     && !await UpdateEchoReplayGainAsync(owned, replayGain).WaitAsync(startup.Token).ConfigureAwait(false))
                 || !await player.OpenFileAsync(path, cancellationToken: startup.Token).WaitAsync(startup.Token).ConfigureAwait(false)
@@ -142,6 +153,11 @@ public sealed partial class AudioPlaybackEngine
             {
                 StartupLog.Write("[ECHO 共享] 尚无有效输出，使用现有播放路径 " + (owned.Fault ?? ""));
                 return false;
+            }
+
+            if (owned.RoomCorrectionActive && player.SampleRate > 0 && player.SampleRate != owned.TargetSampleRate)
+            {
+                _ = await UpdateEchoRoomCorrectionAsync(owned, room).WaitAsync(startup.Token).ConfigureAwait(false);
             }
 
             double duration = player.DurationSeconds;
@@ -260,7 +276,8 @@ public sealed partial class AudioPlaybackEngine
             || session.CrossfeedActive
             || session.CompressorActive
             || session.StereoFieldActive
-            || session.MatrixActive;
+            || session.MatrixActive
+            || session.RoomCorrectionActive;
 
     private async Task<bool> UpdateEchoEqAsync(EchoPlayback session, EqCurveState curve)
     {
@@ -297,6 +314,15 @@ public sealed partial class AudioPlaybackEngine
         return true;
     }
 
+    private async Task<bool> UpdateEchoRoomCorrectionAsync(EchoPlayback session, RoomCorrectionState? room)
+    {
+        int rate = session.Player.SampleRate > 0 ? session.Player.SampleRate : session.TargetSampleRate;
+        if (!await session.Player.SetRoomCorrectionAsync(room, rate).ConfigureAwait(false)) return false;
+        session.RoomCorrectionActive = room is { Enabled: true } && !string.IsNullOrWhiteSpace(room.IrPath);
+        RefreshEchoDspState(session);
+        return true;
+    }
+
     private void QueueEchoEq(EqCurveState? curve)
     {
         var session = Volatile.Read(ref _echo);
@@ -327,6 +353,14 @@ public sealed partial class AudioPlaybackEngine
         if (session == null) return;
         var snapshot = rack?.Clone() ?? new RackState();
         _ = RunEchoCommandAsync(session, _ => UpdateEchoRackAsync(session, snapshot), null);
+    }
+
+    private void QueueEchoRoomCorrection(RoomCorrectionState? room)
+    {
+        var session = Volatile.Read(ref _echo);
+        if (session == null) return;
+        var snapshot = room?.Clone() ?? new RoomCorrectionState();
+        _ = RunEchoCommandAsync(session, _ => UpdateEchoRoomCorrectionAsync(session, snapshot), null);
     }
 
     private async Task RunEchoCommandAsync(EchoPlayback session, Func<EchoHostPlayer, Task<bool>> command, bool? playing)
