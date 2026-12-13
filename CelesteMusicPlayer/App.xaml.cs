@@ -169,15 +169,17 @@ namespace CelesteMusicPlayer
                 return;
             }
 
-            // P3 无窗口命名管道桥接模式（供 Flutter Windows 原生前端直连现有 C# 后台，不建 WebView2）
+            // P3 无窗口命名管道桥接模式（供 Flutter Windows 原生前端直连现有 C# 后台，不建 WebView2/托盘）
             if (HasCommandLineFlag("--pipe-bridge"))
             {
                 string? customPipe = GetCommandLineOption("--pipe-name=");
+                string? parentPidRaw = GetCommandLineOption("--parent-pid=");
+                MainWindow.HeadlessBridgeMode = true;
                 try { LibraryDb.EnsureMigrated(); }
                 catch (Exception caught) { global::CelesteMusicPlayer.StartupLog.WriteException("App.OnLaunched.PipeBridge.LibraryDb", caught); }
                 MainWindow bridgeHost = new();
                 _owner = bridgeHost;
-                bridgeHost.StartPipeBridgeSession(customPipe, () =>
+                Action requestShutdown = () =>
                 {
                     bridgeHost.DispatcherQueue.TryEnqueue(() =>
                     {
@@ -185,7 +187,25 @@ namespace CelesteMusicPlayer
                         try { Exit(); } catch { }
                         Environment.Exit(0);
                     });
-                });
+                };
+                bridgeHost.StartPipeBridgeSession(customPipe, requestShutdown);
+
+                // 若指定了前端父进程 PID，则监控其生命周期：前端一旦退出，后台立刻自动退出，不残留进程。
+                if (int.TryParse(parentPidRaw, out int parentPid) && parentPid > 0)
+                {
+                    System.Threading.Tasks.Task.Run(() =>
+                    {
+                        try
+                        {
+                            using var parent = Process.GetProcessById(parentPid);
+                            parent.WaitForExit();
+                        }
+                        catch { }
+                        StartupLog.Write($"[PipeBridge] 前端父进程(PID={parentPid})已退出，后台自动退出");
+                        requestShutdown();
+                    });
+                }
+
                 StartupLog.Write("[PipeBridge] 无窗口后台桥接模式已启动 pipe=" + (customPipe ?? CelestePipeBridgeServer.DefaultPipeName));
                 return;
             }

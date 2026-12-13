@@ -1,0 +1,1189 @@
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+
+import '../bridge/pipe_client.dart';
+import '../models/library_models.dart';
+import '../theme/symfonium_theme.dart';
+import '../widgets/symfonium_widgets.dart';
+
+enum LibraryCategory {
+  albums,
+  albumArtists,
+  genres,
+  tracks,
+  playlists,
+  files,
+  internetRadio,
+  composers,
+  allArtists,
+  compilations,
+  years,
+  labels,
+}
+
+/// 严格还原 Symfonium 媒体库 12 宫格入口页（图 7：5 列大圆角卡片 + 居中蓝色大图标）。
+class LibraryHubPage extends StatelessWidget {
+  final SymfoniumPalette palette;
+  final ValueChanged<LibraryCategory> onSelectCategory;
+
+  const LibraryHubPage({
+    super.key,
+    required this.palette,
+    required this.onSelectCategory,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    const entries = <(LibraryCategory, IconData, String)>[
+      (LibraryCategory.albums, Icons.album_outlined, '专辑'),
+      (LibraryCategory.albumArtists, Icons.groups_outlined, '专辑艺术家'),
+      (LibraryCategory.genres, Icons.style_outlined, '流派'),
+      (LibraryCategory.tracks, Icons.music_note_rounded, '曲目'),
+      (LibraryCategory.playlists, Icons.queue_music_rounded, '播放列表'),
+      (LibraryCategory.files, Icons.folder_outlined, '文件'),
+      (LibraryCategory.internetRadio, Icons.radio_outlined, '网络收音机'),
+      (LibraryCategory.composers, Icons.person_search_outlined, '作曲家'),
+      (LibraryCategory.allArtists, Icons.people_outline_rounded, '所有艺术家'),
+      (LibraryCategory.compilations, Icons.library_music_outlined, '合辑'),
+      (LibraryCategory.years, Icons.calendar_today_outlined, '年份'),
+      (LibraryCategory.labels, Icons.label_outline_rounded, '音乐厂牌'),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SymfoniumSubHeader(palette: p, title: '媒体库', icon: Icons.library_music_outlined),
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.fromLTRB(18, 6, 18, 20),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 240,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 1.38,
+            ),
+            itemCount: entries.length,
+            itemBuilder: (context, index) {
+              final (cat, icon, label) = entries[index];
+              return Material(
+                color: p.surfaceHigh.withValues(alpha: 0.58),
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => onSelectCategory(cat),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(icon, color: p.accent, size: 42),
+                      const SizedBox(height: 12),
+                      Text(label, style: TextStyle(color: p.onBg, fontSize: 13.5, fontWeight: FontWeight.w500)),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 严格还原 Symfonium 专辑 5 列网格页（图 4）。
+class AlbumsGridPage extends StatefulWidget {
+  final SymfoniumPalette palette;
+  final CelestePipeClient client;
+  final List<AlbumGroup> albums;
+  final String title;
+  final VoidCallback onBack;
+  final ValueChanged<AlbumGroup> onOpenAlbum;
+  final ValueChanged<AlbumGroup> onPlayAlbum;
+  final ValueChanged<List<TrackItem>> onPlayTracks;
+
+  const AlbumsGridPage({
+    super.key,
+    required this.palette,
+    required this.client,
+    required this.albums,
+    this.title = '专辑',
+    required this.onBack,
+    required this.onOpenAlbum,
+    required this.onPlayAlbum,
+    required this.onPlayTracks,
+  });
+
+  @override
+  State<AlbumsGridPage> createState() => _AlbumsGridPageState();
+}
+
+class _AlbumsGridPageState extends State<AlbumsGridPage> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  bool _showSearch = false;
+  String _filter = '';
+  int _sortMode = 0; // 0=短标题, 1=艺术家, 2=年份
+  bool _asc = true;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  List<AlbumGroup> get _sorted {
+    final q = _filter.trim().toLowerCase();
+    final list = q.isEmpty
+        ? List<AlbumGroup>.from(widget.albums)
+        : widget.albums
+            .where((a) => a.name.toLowerCase().contains(q) || a.artist.toLowerCase().contains(q))
+            .toList();
+    list.sort((a, b) {
+      int cmp;
+      if (_sortMode == 1) {
+        cmp = a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
+      } else if (_sortMode == 2) {
+        cmp = a.year.compareTo(b.year);
+      } else {
+        cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      }
+      return _asc ? cmp : -cmp;
+    });
+    return list;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final list = _sorted;
+    const labels = ['短标题', '艺术家', '年份'];
+
+    return Column(
+      children: [
+        SymfoniumSubHeader(palette: p, title: widget.title, icon: Icons.album_outlined, onBack: widget.onBack),
+        SymfoniumActionBar(
+          palette: p,
+          onPlay: () {
+            final all = list.expand((a) => a.tracks).take(300).toList();
+            if (all.isNotEmpty) widget.onPlayTracks(all);
+          },
+          onShuffle: () {
+            final all = list.expand((a) => a.tracks).toList()..shuffle(Random());
+            if (all.isNotEmpty) widget.onPlayTracks(all.take(200).toList());
+          },
+        ),
+        SymfoniumSortBar(
+          palette: p,
+          sortLabel: labels[_sortMode],
+          ascending: _asc,
+          onToggleSort: () => setState(() => _asc = !_asc),
+          onSwitchSortField: () => setState(() => _sortMode = (_sortMode + 1) % labels.length),
+          rightCountText: '${list.length} 张专辑',
+          searchController: _searchCtrl,
+          showSearch: _showSearch,
+          onToggleSearch: () => setState(() {
+            _showSearch = !_showSearch;
+            if (!_showSearch) {
+              _searchCtrl.clear();
+              _filter = '';
+            }
+          }),
+          onSearchChanged: (v) => setState(() => _filter = v),
+        ),
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 230,
+              mainAxisSpacing: 18,
+              crossAxisSpacing: 14,
+              childAspectRatio: 0.79,
+            ),
+            itemCount: list.length,
+            itemBuilder: (context, index) {
+              final album = list[index];
+              return AlbumCoverTile(
+                album: album,
+                client: widget.client,
+                palette: p,
+                centerText: true,
+                onOpen: () => widget.onOpenAlbum(album),
+                onPlay: () => widget.onPlayAlbum(album),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 严格还原 Symfonium 专辑详情 Hero 页（图 3）。
+class AlbumDetailPage extends StatelessWidget {
+  final SymfoniumPalette palette;
+  final CelestePipeClient client;
+  final AlbumGroup album;
+  final List<AlbumGroup> moreByArtist;
+  final String currentTrackId;
+  final VoidCallback onBack;
+  final ValueChanged<AlbumGroup> onOpenAlbum;
+  final ValueChanged<String> onOpenArtistName;
+  final ValueChanged<TrackItem> onPlayTrack;
+  final ValueChanged<List<TrackItem>> onPlayTracks;
+
+  const AlbumDetailPage({
+    super.key,
+    required this.palette,
+    required this.client,
+    required this.album,
+    required this.moreByArtist,
+    required this.currentTrackId,
+    required this.onBack,
+    required this.onOpenAlbum,
+    required this.onOpenArtistName,
+    required this.onPlayTrack,
+    required this.onPlayTracks,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final genre = album.primaryGenre;
+
+    return CustomScrollView(
+      slivers: [
+        // 顶部通栏宽幅封面 Hero 头图 + 底部渐变 + 居中专辑名
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 268,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                CoverImage(
+                  client: client,
+                  trackId: album.coverTrackId,
+                  radius: 0,
+                  decodeSize: 480,
+                  palette: p,
+                ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0.0, 0.35, 1.0],
+                      colors: [
+                        Colors.black.withValues(alpha: 0.35),
+                        Colors.black.withValues(alpha: 0.18),
+                        p.bg,
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 6,
+                  left: 10,
+                  child: IconButton(
+                    tooltip: '返回',
+                    onPressed: onBack,
+                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 22),
+                  ),
+                ),
+                Positioned(
+                  left: 28,
+                  right: 28,
+                  bottom: 12,
+                  child: Text(
+                    album.name,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.onBg, fontSize: 26, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // 居中元信息（总时长 · 年份 · 格式 · 位深/采样率）+ 可点击蓝色艺术家名
+        SliverToBoxAdapter(
+          child: Column(
+            children: [
+              Text(album.metaSummary, style: TextStyle(color: p.muted, fontSize: 12.5)),
+              const SizedBox(height: 6),
+              InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: () => onOpenArtistName(album.artist),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  child: Text(
+                    album.artist,
+                    style: TextStyle(color: p.accent, fontSize: 13.5, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SymfoniumActionBar(
+                palette: p,
+                compactLeft: true,
+                onPlay: () => onPlayTracks(album.tracks),
+                onShuffle: () {
+                  final copy = List<TrackItem>.from(album.tracks)..shuffle(Random());
+                  onPlayTracks(copy);
+                },
+                rightActions: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: '收藏',
+                      onPressed: () {},
+                      icon: Icon(Icons.favorite_border_rounded, color: p.onBg.withValues(alpha: 0.8), size: 20),
+                    ),
+                    IconButton(
+                      tooltip: '更多',
+                      onPressed: () {},
+                      icon: Icon(Icons.more_vert_rounded, color: p.onBg.withValues(alpha: 0.8), size: 20),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 6, 22, 6),
+                child: Row(
+                  children: [
+                    Text('曲目号 ↑', style: TextStyle(color: p.muted, fontSize: 12)),
+                    const Spacer(),
+                    Text('${album.tracks.length} 首曲目', style: TextStyle(color: p.muted, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // 曲目列表
+        SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (context, i) {
+              final t = album.tracks[i];
+              final active = t.id == currentTrackId;
+              return ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 1),
+                leading: SizedBox(
+                  width: 28,
+                  child: Text(
+                    t.trackNumber > 0 ? '${t.trackNumber}' : '${i + 1}',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: active ? p.accent : p.muted,
+                      fontSize: 13,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w400,
+                    ),
+                  ),
+                ),
+                title: Text(
+                  t.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: active ? p.accent : p.onBg,
+                    fontSize: 13.5,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+                subtitle: t.qualityBadge.isNotEmpty
+                    ? Text(t.qualityBadge, style: TextStyle(color: p.muted, fontSize: 11))
+                    : null,
+                trailing: Text(fmtDuration(t.duration), style: TextStyle(color: p.muted, fontSize: 12)),
+                onTap: () => onPlayTrack(t),
+              );
+            },
+            childCount: album.tracks.length,
+          ),
+        ),
+
+        // 来自同艺术家的更多作品
+        if (moreByArtist.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 22, 16, 10),
+              child: Row(
+                children: [
+                  Text('来自 ${album.artist} 的更多作品',
+                      style: TextStyle(color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
+                  const Spacer(),
+                  IconButton(
+                    onPressed: () => onOpenArtistName(album.artist),
+                    icon: Icon(Icons.chevron_right_rounded, color: p.accent, size: 22),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 184,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 22),
+                scrollDirection: Axis.horizontal,
+                itemCount: moreByArtist.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (_, i) {
+                  final other = moreByArtist[i];
+                  return SizedBox(
+                    width: 132,
+                    child: AlbumCoverTile(
+                      album: other,
+                      client: client,
+                      palette: p,
+                      centerText: true,
+                      showYear: true,
+                      onOpen: () => onOpenAlbum(other),
+                      onPlay: () => onPlayTracks(other.tracks),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+
+        // 关于区（流派 / 年份 / 媒体源）
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('关于', style: TextStyle(color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 12),
+                if (genre.isNotEmpty) ...[
+                  Text('流派', style: TextStyle(color: p.muted, fontSize: 12)),
+                  const SizedBox(height: 3),
+                  Text(genre, style: TextStyle(color: p.accent, fontSize: 13)),
+                  const SizedBox(height: 12),
+                ],
+                if (album.year > 0) ...[
+                  Text('年份', style: TextStyle(color: p.muted, fontSize: 12)),
+                  const SizedBox(height: 3),
+                  Text('${album.year}', style: TextStyle(color: p.accent, fontSize: 13)),
+                  const SizedBox(height: 12),
+                ],
+                Text('媒体源', style: TextStyle(color: p.muted, fontSize: 12)),
+                const SizedBox(height: 3),
+                Text('本地设备', style: TextStyle(color: p.onBg, fontSize: 13)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 严格还原 Symfonium 艺术家 5 列超大圆形头像网格页（图 2）。
+class ArtistsGridPage extends StatefulWidget {
+  final SymfoniumPalette palette;
+  final CelestePipeClient client;
+  final List<ArtistGroup> artists;
+  final String title;
+  final VoidCallback onBack;
+  final ValueChanged<ArtistGroup> onOpenArtist;
+  final ValueChanged<List<TrackItem>> onPlayTracks;
+
+  const ArtistsGridPage({
+    super.key,
+    required this.palette,
+    required this.client,
+    required this.artists,
+    this.title = '专辑艺术家',
+    required this.onBack,
+    required this.onOpenArtist,
+    required this.onPlayTracks,
+  });
+
+  @override
+  State<ArtistsGridPage> createState() => _ArtistsGridPageState();
+}
+
+class _ArtistsGridPageState extends State<ArtistsGridPage> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  bool _showSearch = false;
+  String _filter = '';
+  bool _asc = true;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final q = _filter.trim().toLowerCase();
+    final list = q.isEmpty
+        ? List<ArtistGroup>.from(widget.artists)
+        : widget.artists.where((a) => a.name.toLowerCase().contains(q)).toList();
+    list.sort((a, b) {
+      final cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return _asc ? cmp : -cmp;
+    });
+
+    return Column(
+      children: [
+        SymfoniumSubHeader(palette: p, title: widget.title, icon: Icons.groups_outlined, onBack: widget.onBack),
+        SymfoniumActionBar(
+          palette: p,
+          onPlay: () {
+            final all = list.expand((a) => a.tracks).take(200).toList();
+            if (all.isNotEmpty) widget.onPlayTracks(all);
+          },
+          onShuffle: () {
+            final all = list.expand((a) => a.tracks).toList()..shuffle(Random());
+            if (all.isNotEmpty) widget.onPlayTracks(all.take(200).toList());
+          },
+        ),
+        SymfoniumSortBar(
+          palette: p,
+          sortLabel: '排序名',
+          ascending: _asc,
+          onToggleSort: () => setState(() => _asc = !_asc),
+          rightCountText: '${list.length} 位艺术家',
+          searchController: _searchCtrl,
+          showSearch: _showSearch,
+          onToggleSearch: () => setState(() {
+            _showSearch = !_showSearch;
+            if (!_showSearch) {
+              _searchCtrl.clear();
+              _filter = '';
+            }
+          }),
+          onSearchChanged: (v) => setState(() => _filter = v),
+        ),
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 230,
+              mainAxisSpacing: 18,
+              crossAxisSpacing: 16,
+              childAspectRatio: 0.85,
+            ),
+            itemCount: list.length,
+            itemBuilder: (context, index) {
+              final artist = list[index];
+              return MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: () => widget.onOpenArtist(artist),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: AspectRatio(
+                          aspectRatio: 1,
+                          child: CoverImage(
+                            client: widget.client,
+                            trackId: artist.coverTrackId,
+                            circle: true,
+                            decodeSize: 240,
+                            palette: p,
+                            fallbackIcon: Icons.person_outline_rounded,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        artist.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: p.onBg, fontSize: 13, fontWeight: FontWeight.w500),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 严格还原 Symfonium 艺术家详情 Hero 页（图 9）。
+class ArtistDetailPage extends StatelessWidget {
+  final SymfoniumPalette palette;
+  final CelestePipeClient client;
+  final ArtistGroup artist;
+  final String currentTrackId;
+  final VoidCallback onBack;
+  final ValueChanged<AlbumGroup> onOpenAlbum;
+  final ValueChanged<TrackItem> onPlayTrack;
+  final ValueChanged<List<TrackItem>> onPlayTracks;
+
+  const ArtistDetailPage({
+    super.key,
+    required this.palette,
+    required this.client,
+    required this.artist,
+    required this.currentTrackId,
+    required this.onBack,
+    required this.onOpenAlbum,
+    required this.onPlayTrack,
+    required this.onPlayTracks,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final topTracks = artist.tracks.take(15).toList();
+    final genres = artist.genres;
+
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 250,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                CoverImage(
+                  client: client,
+                  trackId: artist.coverTrackId,
+                  radius: 0,
+                  decodeSize: 480,
+                  palette: p,
+                  fallbackIcon: Icons.person_outline_rounded,
+                ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0.0, 0.35, 1.0],
+                      colors: [
+                        Colors.black.withValues(alpha: 0.35),
+                        Colors.black.withValues(alpha: 0.2),
+                        p.bg,
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 6,
+                  left: 10,
+                  child: IconButton(
+                    tooltip: '返回',
+                    onPressed: onBack,
+                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 22),
+                  ),
+                ),
+                Positioned(
+                  left: 24,
+                  right: 24,
+                  bottom: 12,
+                  child: Column(
+                    children: [
+                      Text(
+                        artist.name,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.onBg, fontSize: 26, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${artist.albums.length} 张专辑 · ${artist.tracks.length} 首曲目 · ${fmtDuration(artist.totalDuration)}',
+                        style: TextStyle(color: p.muted, fontSize: 12.5),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: SymfoniumActionBar(
+            palette: p,
+            compactLeft: true,
+            onPlay: () => onPlayTracks(artist.tracks),
+            onShuffle: () {
+              final copy = List<TrackItem>.from(artist.tracks)..shuffle(Random());
+              onPlayTracks(copy);
+            },
+            rightActions: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  onPressed: () {},
+                  icon: Icon(Icons.favorite_border_rounded, color: p.onBg.withValues(alpha: 0.8), size: 20),
+                ),
+                IconButton(
+                  onPressed: () {},
+                  icon: Icon(Icons.more_vert_rounded, color: p.onBg.withValues(alpha: 0.8), size: 20),
+                ),
+              ],
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 14, 22, 10),
+            child: Text('专辑', style: TextStyle(color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 22),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 210,
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 14,
+              childAspectRatio: 0.78,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, i) {
+                final al = artist.albums[i];
+                return AlbumCoverTile(
+                  album: al,
+                  client: client,
+                  palette: p,
+                  centerText: true,
+                  showYear: true,
+                  onOpen: () => onOpenAlbum(al),
+                  onPlay: () => onPlayTracks(al.tracks),
+                );
+              },
+              childCount: artist.albums.length,
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 8),
+            child: Text('热门曲目', style: TextStyle(color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
+          ),
+        ),
+        SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (context, i) {
+              final t = topTracks[i];
+              final active = t.id == currentTrackId;
+              return ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 1),
+                leading: CoverImage(client: client, trackId: t.id, size: 42, radius: 6, palette: p),
+                title: Text(
+                  t.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: active ? p.accent : p.onBg, fontSize: 13.5),
+                ),
+                subtitle: Text(
+                  t.year > 0 ? '${t.album} · ${t.year}' : t.album,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.muted, fontSize: 12),
+                ),
+                trailing: Text(fmtDuration(t.duration), style: TextStyle(color: p.muted, fontSize: 12)),
+                onTap: () => onPlayTrack(t),
+              );
+            },
+            childCount: topTracks.length,
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('关于', style: TextStyle(color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 10),
+                if (genres.isNotEmpty) ...[
+                  Text('流派', style: TextStyle(color: p.muted, fontSize: 12)),
+                  const SizedBox(height: 3),
+                  Text(genres.join(' · '), style: TextStyle(color: p.accent, fontSize: 13)),
+                  const SizedBox(height: 12),
+                ],
+                Text('媒体源', style: TextStyle(color: p.muted, fontSize: 12)),
+                const SizedBox(height: 3),
+                Text('本地设备', style: TextStyle(color: p.onBg, fontSize: 13)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 严格还原 Symfonium 流派 4 列 2x2 拼贴横幅卡片网格（图 8）。
+class GenresGridPage extends StatefulWidget {
+  final SymfoniumPalette palette;
+  final CelestePipeClient client;
+  final List<GenreGroup> genres;
+  final VoidCallback onBack;
+  final ValueChanged<GenreGroup> onOpenGenre;
+  final ValueChanged<List<TrackItem>> onPlayTracks;
+
+  const GenresGridPage({
+    super.key,
+    required this.palette,
+    required this.client,
+    required this.genres,
+    required this.onBack,
+    required this.onOpenGenre,
+    required this.onPlayTracks,
+  });
+
+  @override
+  State<GenresGridPage> createState() => _GenresGridPageState();
+}
+
+class _GenresGridPageState extends State<GenresGridPage> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  bool _showSearch = false;
+  String _filter = '';
+  bool _asc = true;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final q = _filter.trim().toLowerCase();
+    final list = q.isEmpty
+        ? List<GenreGroup>.from(widget.genres)
+        : widget.genres.where((g) => g.name.toLowerCase().contains(q)).toList();
+    list.sort((a, b) {
+      final cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return _asc ? cmp : -cmp;
+    });
+
+    return Column(
+      children: [
+        SymfoniumSubHeader(palette: p, title: '流派', icon: Icons.style_outlined, onBack: widget.onBack),
+        SymfoniumActionBar(
+          palette: p,
+          onPlay: () {
+            final all = list.expand((g) => g.tracks).take(200).toList();
+            if (all.isNotEmpty) widget.onPlayTracks(all);
+          },
+          onShuffle: () {
+            final all = list.expand((g) => g.tracks).toList()..shuffle(Random());
+            if (all.isNotEmpty) widget.onPlayTracks(all.take(200).toList());
+          },
+        ),
+        SymfoniumSortBar(
+          palette: p,
+          sortLabel: '名称',
+          ascending: _asc,
+          onToggleSort: () => setState(() => _asc = !_asc),
+          rightCountText: '${list.length} 个流派',
+          searchController: _searchCtrl,
+          showSearch: _showSearch,
+          onToggleSearch: () => setState(() {
+            _showSearch = !_showSearch;
+            if (!_showSearch) {
+              _searchCtrl.clear();
+              _filter = '';
+            }
+          }),
+          onSearchChanged: (v) => setState(() => _filter = v),
+        ),
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 310,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              mainAxisExtent: 64,
+            ),
+            itemCount: list.length,
+            itemBuilder: (context, index) {
+              final g = list[index];
+              final ids = g.coverTrackIds;
+              return MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: () => widget.onOpenGenre(g),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (ids.isNotEmpty)
+                          CoverImage(client: widget.client, trackId: ids.first, radius: 8, palette: p),
+                        Container(color: Colors.black.withValues(alpha: 0.66)),
+                        Row(
+                          children: [
+                            // 左侧 2x2 四格迷你封面拼贴
+                            SizedBox(
+                              width: 64,
+                              height: 64,
+                              child: ids.length >= 4
+                                  ? Column(
+                                      children: [
+                                        Expanded(
+                                          child: Row(
+                                            children: [
+                                              Expanded(child: CoverImage(client: widget.client, trackId: ids[0], radius: 0, palette: p)),
+                                              Expanded(child: CoverImage(client: widget.client, trackId: ids[1], radius: 0, palette: p)),
+                                            ],
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: Row(
+                                            children: [
+                                              Expanded(child: CoverImage(client: widget.client, trackId: ids[2], radius: 0, palette: p)),
+                                              Expanded(child: CoverImage(client: widget.client, trackId: ids[3], radius: 0, palette: p)),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : CoverImage(
+                                      client: widget.client,
+                                      trackId: ids.isNotEmpty ? ids.first : '',
+                                      size: 64,
+                                      radius: 0,
+                                      palette: p,
+                                    ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 10),
+                                child: Text(
+                                  g.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 严格还原 Symfonium 高密度曲目列表页（图 1）。
+class TracksListPage extends StatefulWidget {
+  final SymfoniumPalette palette;
+  final CelestePipeClient client;
+  final List<TrackItem> tracks;
+  final String title;
+  final String currentTrackId;
+  final VoidCallback onBack;
+  final ValueChanged<TrackItem> onPlayTrack;
+  final ValueChanged<List<TrackItem>> onPlayTracks;
+
+  const TracksListPage({
+    super.key,
+    required this.palette,
+    required this.client,
+    required this.tracks,
+    this.title = '曲目',
+    required this.currentTrackId,
+    required this.onBack,
+    required this.onPlayTrack,
+    required this.onPlayTracks,
+  });
+
+  @override
+  State<TracksListPage> createState() => _TracksListPageState();
+}
+
+class _TracksListPageState extends State<TracksListPage> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  bool _showSearch = false;
+  String _filter = '';
+  int _sortMode = 0; // 0=短标题, 1=艺术家, 2=年份, 3=时长
+  bool _asc = true;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    final q = _filter.trim().toLowerCase();
+    final list = q.isEmpty
+        ? List<TrackItem>.from(widget.tracks)
+        : widget.tracks
+            .where((t) =>
+                t.title.toLowerCase().contains(q) ||
+                t.artist.toLowerCase().contains(q) ||
+                t.album.toLowerCase().contains(q))
+            .toList();
+    list.sort((a, b) {
+      int cmp;
+      if (_sortMode == 1) {
+        cmp = a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
+      } else if (_sortMode == 2) {
+        cmp = a.year.compareTo(b.year);
+      } else if (_sortMode == 3) {
+        cmp = a.duration.compareTo(b.duration);
+      } else {
+        cmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+      }
+      return _asc ? cmp : -cmp;
+    });
+    const labels = ['短标题', '艺术家', '年份', '时长'];
+
+    return Column(
+      children: [
+        SymfoniumSubHeader(palette: p, title: widget.title, icon: Icons.music_note_rounded, onBack: widget.onBack),
+        SymfoniumActionBar(
+          palette: p,
+          onPlay: () {
+            if (list.isNotEmpty) widget.onPlayTracks(list.take(300).toList());
+          },
+          onShuffle: () {
+            final copy = List<TrackItem>.from(list)..shuffle(Random());
+            if (copy.isNotEmpty) widget.onPlayTracks(copy.take(200).toList());
+          },
+        ),
+        SymfoniumSortBar(
+          palette: p,
+          sortLabel: labels[_sortMode],
+          ascending: _asc,
+          onToggleSort: () => setState(() => _asc = !_asc),
+          onSwitchSortField: () => setState(() => _sortMode = (_sortMode + 1) % labels.length),
+          rightCountText: '${list.length} 首曲目',
+          searchController: _searchCtrl,
+          showSearch: _showSearch,
+          onToggleSearch: () => setState(() {
+            _showSearch = !_showSearch;
+            if (!_showSearch) {
+              _searchCtrl.clear();
+              _filter = '';
+            }
+          }),
+          onSearchChanged: (v) => setState(() => _filter = v),
+        ),
+        Expanded(
+          child: ListView.builder(
+            itemCount: list.length,
+            itemExtent: 58,
+            itemBuilder: (context, i) {
+              final t = list[i];
+              final active = t.id == widget.currentTrackId;
+              final sub = t.year > 0 ? '${t.artist} · ${t.year}' : t.artist;
+              return ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+                leading: CoverImage(client: widget.client, trackId: t.id, size: 42, radius: 6, palette: p),
+                title: Text(
+                  t.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: active ? p.accent : p.onBg,
+                    fontSize: 13.5,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+                subtitle: Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.muted, fontSize: 12),
+                ),
+                trailing: Text(fmtDuration(t.duration), style: TextStyle(color: p.muted, fontSize: 12)),
+                onTap: () => widget.onPlayTrack(t),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 年份 / 本地文件夹等辅助媒体库分组页。
+class SimpleGroupGridPage<T> extends StatelessWidget {
+  final SymfoniumPalette palette;
+  final CelestePipeClient client;
+  final String title;
+  final IconData icon;
+  final List<T> items;
+  final String Function(T) labelOf;
+  final String Function(T) subLabelOf;
+  final String Function(T) coverIdOf;
+  final VoidCallback onBack;
+  final ValueChanged<T> onOpenItem;
+
+  const SimpleGroupGridPage({
+    super.key,
+    required this.palette,
+    required this.client,
+    required this.title,
+    required this.icon,
+    required this.items,
+    required this.labelOf,
+    required this.subLabelOf,
+    required this.coverIdOf,
+    required this.onBack,
+    required this.onOpenItem,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Column(
+      children: [
+        SymfoniumSubHeader(palette: p, title: title, icon: icon, onBack: onBack),
+        Expanded(
+          child: items.isEmpty
+              ? Center(child: Text('暂无数据', style: TextStyle(color: p.muted, fontSize: 14)))
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  itemCount: items.length,
+                  itemBuilder: (_, i) {
+                    final item = items[i];
+                    return ListTile(
+                      leading: CoverImage(
+                        client: client,
+                        trackId: coverIdOf(item),
+                        size: 44,
+                        radius: 8,
+                        palette: p,
+                        fallbackIcon: icon,
+                      ),
+                      title: Text(labelOf(item), style: TextStyle(color: p.onBg, fontSize: 14)),
+                      subtitle: Text(subLabelOf(item), style: TextStyle(color: p.muted, fontSize: 12)),
+                      trailing: Icon(Icons.chevron_right_rounded, color: p.muted, size: 20),
+                      onTap: () => onOpenItem(item),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}

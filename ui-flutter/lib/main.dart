@@ -6,7 +6,11 @@ import 'package:flutter/material.dart';
 
 import 'bridge/pipe_client.dart';
 import 'models/library_models.dart';
+import 'pages/home_page.dart';
+import 'pages/library_pages.dart';
+import 'pages/search_settings_pages.dart';
 import 'theme/symfonium_theme.dart';
+import 'widgets/symfonium_widgets.dart';
 import 'window/window_controls.dart';
 
 void main() {
@@ -42,6 +46,37 @@ class _CelesteFlutterAppState extends State<CelesteFlutterApp> {
   }
 }
 
+/// 路由页面栈节点，支持从主页/媒体库/搜索层层钻取并逐级返回。
+sealed class _NavPage {
+  const _NavPage();
+}
+
+class _CategoryPage extends _NavPage {
+  final LibraryCategory category;
+  const _CategoryPage(this.category);
+}
+
+class _AlbumDetailRoute extends _NavPage {
+  final AlbumGroup album;
+  const _AlbumDetailRoute(this.album);
+}
+
+class _ArtistDetailRoute extends _NavPage {
+  final ArtistGroup artist;
+  const _ArtistDetailRoute(this.artist);
+}
+
+class _GenreDetailRoute extends _NavPage {
+  final GenreGroup genre;
+  const _GenreDetailRoute(this.genre);
+}
+
+class _TrackSubsetRoute extends _NavPage {
+  final String title;
+  final List<TrackItem> tracks;
+  const _TrackSubsetRoute(this.title, this.tracks);
+}
+
 class SymfoniumShell extends StatefulWidget {
   final bool isDark;
   final VoidCallback onToggleTheme;
@@ -60,29 +95,37 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   final CelestePipeClient _client = CelestePipeClient();
   StreamSubscription<Map<String, dynamic>>? _eventSub;
 
-  int _navIndex = 0; // 0=主页, 1=曲库, 2=搜索, 3=音频链路, 4=设置
+  // 严格对齐 Symfonium 左侧 4 图标导航轨：0=主页, 1=媒体库, 2=搜索, 3=设置
+  int _navIndex = 0;
+  final List<_NavPage> _pageStack = [];
+  String? _settingsInitialSubPage;
+
   bool _connecting = true;
-  String _statusText = '正在连接 C# 后台命名管道…';
+  String _statusText = '正在连接 C# 无窗口后台…';
 
   List<TrackItem> _tracks = const [];
   List<AlbumGroup> _albums = const [];
-  AlbumGroup? _selectedAlbum;
-  LivePlaybackState _playback = const LivePlaybackState();
+  List<ArtistGroup> _albumArtists = const [];
+  List<ArtistGroup> _allArtists = const [];
+  List<GenreGroup> _genres = const [];
+  List<YearGroup> _years = const [];
+  List<FolderGroup> _folders = const [];
 
-  // 底栏封面动态取色（随当前在播封面自动变化）
+  // 主页稳定抽样列表
+  List<AlbumGroup> _homeRecent = const [];
+  List<AlbumGroup> _homeRediscover = const [];
+  List<AlbumGroup> _homeLastPlayed = const [];
+  List<ArtistGroup> _homeRandomArtists = const [];
+  List<AlbumGroup> _homeRandomAlbums = const [];
+  List<TrackItem> _homeMostPlayed = const [];
+
+  final HomeSectionConfig _homeConfig = HomeSectionConfig();
+  LivePlaybackState _playback = const LivePlaybackState();
+  Map<String, dynamic>? _audioReadout;
+
   Color? _dynamicBarFill;
   Color? _dynamicBarAccent;
   String _lastColorTrackId = '';
-
-  // 主页自定义显示开关（Symfonium 特色）
-  bool _showHero = true;
-  bool _showMixes = true;
-  bool _showRecentAlbums = true;
-  bool _showAllAlbums = true;
-
-  // 搜索与音频信息
-  String _searchQuery = '';
-  Map<String, dynamic>? _audioReadout;
 
   @override
   void initState() {
@@ -101,11 +144,12 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     if (!ok) {
       setState(() {
         _connecting = false;
-        _statusText = '未找到可连接的 C# 后台（请确认 CelesteMusicPlayer.exe 已构建）';
+        _statusText = '未找到可连接的 C# 后台（请确认 CelesteMusicPlayer.exe 已就绪）';
       });
       return;
     }
 
+    await _eventSub?.cancel();
     _eventSub = _client.events.listen((event) {
       if (!mounted) return;
       if (event['kind'] == 'celeste.state' && event['state'] is Map) {
@@ -123,14 +167,19 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     if (ready['ok'] == true && ready['data'] is Map) {
       _applyLibraryData(Map<String, dynamic>.from(ready['data'] as Map));
     }
-    final readout = await _client.sendCommand('audioReadout');
-    if (mounted && readout['ok'] == true && readout['data'] is Map) {
-      setState(() => _audioReadout = Map<String, dynamic>.from(readout['data'] as Map));
-    }
+    await _refreshAudioReadout();
+    if (!mounted) return;
     setState(() {
       _connecting = false;
       _statusText = '已连接 · ${_tracks.length} 首曲目 · ${_albums.length} 张专辑';
     });
+  }
+
+  Future<void> _refreshAudioReadout() async {
+    final readout = await _client.sendCommand('audioReadout');
+    if (mounted && readout['ok'] == true && readout['data'] is Map) {
+      setState(() => _audioReadout = Map<String, dynamic>.from(readout['data'] as Map));
+    }
   }
 
   void _applyLibraryData(Map<String, dynamic> data) {
@@ -140,28 +189,127 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         .map((m) => TrackItem.fromJson(Map<String, dynamic>.from(m)))
         .toList();
 
+    // 1. 聚合专辑
     final albumMap = <String, List<TrackItem>>{};
     for (final t in tracks) {
       final key = t.album.isEmpty ? '未知专辑' : t.album;
       albumMap.putIfAbsent(key, () => []).add(t);
     }
-
     final albums = albumMap.entries.map((e) {
-      final list = e.value;
-      list.sort((a, b) => a.trackNumber.compareTo(b.trackNumber));
+      final list = e.value..sort((a, b) => a.trackNumber.compareTo(b.trackNumber));
       final first = list.first;
       return AlbumGroup(
         name: e.key,
-        artist: first.albumArtist.isNotEmpty ? first.albumArtist : first.artist,
+        artist: first.displayArtist,
         year: first.year,
         coverTrackId: first.id,
         tracks: list,
       );
     }).toList();
 
+    // 2. 聚合专辑艺术家 & 所有艺术家
+    List<ArtistGroup> buildArtists(String Function(TrackItem) keyOf) {
+      final tMap = <String, List<TrackItem>>{};
+      final aMap = <String, List<AlbumGroup>>{};
+      for (final t in tracks) {
+        final name = keyOf(t).trim().isEmpty ? '未知艺术家' : keyOf(t).trim();
+        tMap.putIfAbsent(name, () => []).add(t);
+      }
+      for (final al in albums) {
+        final name = al.artist.trim().isEmpty ? '未知艺术家' : al.artist.trim();
+        aMap.putIfAbsent(name, () => []).add(al);
+      }
+      final result = tMap.entries.map((e) {
+        final ts = e.value;
+        final als = aMap[e.key] ?? const <AlbumGroup>[];
+        return ArtistGroup(
+          name: e.key,
+          coverTrackId: als.isNotEmpty ? als.first.coverTrackId : ts.first.id,
+          albums: als,
+          tracks: ts,
+        );
+      }).toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return result;
+    }
+
+    final albumArtists = buildArtists((t) => t.displayArtist);
+    final allArtists = buildArtists((t) => t.artist);
+
+    // 3. 聚合流派
+    final genreTrackMap = <String, List<TrackItem>>{};
+    for (final t in tracks) {
+      if (t.genre.trim().isEmpty) continue;
+      for (final raw in t.genre.split(RegExp(r'[;,/]'))) {
+        final g = raw.trim();
+        if (g.isNotEmpty) {
+          genreTrackMap.putIfAbsent(g, () => []).add(t);
+        }
+      }
+    }
+    final genres = genreTrackMap.entries.map((e) {
+      final ts = e.value;
+      final albumNames = ts.map((t) => t.album).toSet();
+      final gAlbums = albums.where((a) => albumNames.contains(a.name)).toList();
+      final coverIds = <String>[];
+      for (final a in gAlbums) {
+        if (a.coverTrackId.isNotEmpty && !coverIds.contains(a.coverTrackId)) {
+          coverIds.add(a.coverTrackId);
+          if (coverIds.length >= 4) break;
+        }
+      }
+      if (coverIds.isEmpty && ts.isNotEmpty) coverIds.add(ts.first.id);
+      return GenreGroup(name: e.key, coverTrackIds: coverIds, albums: gAlbums, tracks: ts);
+    }).toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+    // 4. 聚合年份
+    final yearMap = <int, List<TrackItem>>{};
+    for (final t in tracks) {
+      if (t.year > 1900) {
+        yearMap.putIfAbsent(t.year, () => []).add(t);
+      }
+    }
+    final years = yearMap.entries.map((e) {
+      final ts = e.value;
+      final names = ts.map((t) => t.album).toSet();
+      final yAlbums = albums.where((a) => names.contains(a.name)).toList();
+      return YearGroup(year: e.key, coverTrackId: ts.first.id, albums: yAlbums, tracks: ts);
+    }).toList()
+      ..sort((a, b) => b.year.compareTo(a.year));
+
+    // 5. 聚合文件夹
+    final folderMap = <String, List<TrackItem>>{};
+    for (final t in tracks) {
+      folderMap.putIfAbsent(t.folderPath, () => []).add(t);
+    }
+    final folders = folderMap.entries.map((e) {
+      final parts = e.key.split('\\');
+      final name = parts.isNotEmpty ? parts.last : e.key;
+      return FolderGroup(path: e.key, displayName: name, coverTrackId: e.value.first.id, tracks: e.value);
+    }).toList()
+      ..sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
+
+    // 6. 主页稳定区块抽样
+    final rng = Random(42);
+    final shuffledAlbums = List<AlbumGroup>.from(albums)..shuffle(rng);
+    final shuffledArtists = List<ArtistGroup>.from(albumArtists)..shuffle(rng);
+
     setState(() {
       _tracks = tracks;
       _albums = albums;
+      _albumArtists = albumArtists;
+      _allArtists = allArtists;
+      _genres = genres;
+      _years = years;
+      _folders = folders;
+
+      _homeRecent = albums.reversed.take(16).toList();
+      _homeRediscover = shuffledAlbums.take(10).toList();
+      _homeLastPlayed = albums.take(6).toList();
+      _homeRandomArtists = shuffledArtists.take(12).toList();
+      _homeRandomAlbums = shuffledAlbums.skip(10).take(12).toList();
+      _homeMostPlayed = tracks.take(8).toList();
     });
   }
 
@@ -183,17 +331,47 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     } catch (_) {}
   }
 
+  void _pushPage(_NavPage page) => setState(() => _pageStack.add(page));
+  void _popPage() {
+    if (_pageStack.isNotEmpty) setState(() => _pageStack.removeLast());
+  }
+
+  void _switchTab(int idx, {String? settingsSub}) {
+    setState(() {
+      _navIndex = idx;
+      _pageStack.clear();
+      _settingsInitialSubPage = settingsSub;
+    });
+  }
+
+  void _openArtistByName(String name) {
+    final lower = name.trim().toLowerCase();
+    final found = _albumArtists.where((a) => a.name.toLowerCase() == lower).firstOrNull ??
+        _allArtists.where((a) => a.name.toLowerCase() == lower).firstOrNull;
+    if (found != null) {
+      _pushPage(_ArtistDetailRoute(found));
+    }
+  }
+
+  Future<void> _playTracks(List<TrackItem> list) async {
+    if (list.isEmpty) return;
+    await _client.sendCommand('playAll', {'trackIds': list.map((t) => t.id).toList()});
+  }
+
+  Future<void> _playTrack(TrackItem track) async {
+    await _client.sendCommand('playTrack', {'trackId': track.id});
+  }
+
   Future<void> _playShuffleTracks() async {
     if (_tracks.isEmpty) return;
     final copy = List<TrackItem>.from(_tracks)..shuffle(Random());
-    final ids = copy.take(200).map((t) => t.id).toList();
-    await _client.sendCommand('playAll', {'trackIds': ids});
+    await _playTracks(copy.take(200).toList());
   }
 
   Future<void> _playShuffleAlbum() async {
     if (_albums.isEmpty) return;
     final album = _albums[Random().nextInt(_albums.length)];
-    await _client.sendCommand('playAll', {'trackIds': album.tracks.map((t) => t.id).toList()});
+    await _playTracks(album.tracks);
   }
 
   Future<void> _playYearMix() async {
@@ -204,15 +382,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     }
     final chosenYear = withYear[Random().nextInt(withYear.length)].year;
     final pool = withYear.where((t) => (t.year - chosenYear).abs() <= 5).toList()..shuffle(Random());
-    await _client.sendCommand('playAll', {'trackIds': pool.take(150).map((t) => t.id).toList()});
-  }
-
-  Future<void> _playAlbum(AlbumGroup album) async {
-    await _client.sendCommand('playAll', {'trackIds': album.tracks.map((t) => t.id).toList()});
-  }
-
-  Future<void> _playTrack(TrackItem track) async {
-    await _client.sendCommand('playTrack', {'trackId': track.id});
+    await _playTracks(pool.take(150).toList());
   }
 
   @override
@@ -238,8 +408,34 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                   hoverBg: p.surfaceHigh,
                   height: 34,
                 ),
-                Expanded(child: _buildMainContent(p)),
-                _buildSymfoniumBottomBar(p),
+                Expanded(child: _buildBody(p)),
+                SymfoniumFloatingBar(
+                  palette: p,
+                  client: _client,
+                  playback: _playback,
+                  dynamicBarFill: _dynamicBarFill,
+                  dynamicBarAccent: _dynamicBarAccent,
+                  onTogglePlay: () => _client.sendCommand('togglePlay'),
+                  onPrevious: () => _client.sendCommand('previous'),
+                  onNext: () => _client.sendCommand('next'),
+                  onSeekSeconds: (sec) => _client.sendCommand('seek', {'positionSeconds': sec}),
+                  onVolumeChanged: (v) {
+                    setState(() {
+                      _playback = LivePlaybackState(
+                        isPlaying: _playback.isPlaying,
+                        title: _playback.title,
+                        artist: _playback.artist,
+                        album: _playback.album,
+                        trackId: _playback.trackId,
+                        positionSeconds: _playback.positionSeconds,
+                        durationSeconds: _playback.durationSeconds,
+                        volume: v,
+                        isFavorite: _playback.isFavorite,
+                      );
+                    });
+                    _client.sendCommand('setVolume', {'volume': v.round()});
+                  },
+                ),
               ],
             ),
           ),
@@ -248,23 +444,20 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     );
   }
 
-  /// 严格 64px 极简左侧图标轨（与 Symfonium 真机图一致）
+  /// 严格对齐 Symfonium 左侧 64px 4 图标导航轨（顶部：主页 / 媒体库 / 搜索；底部：设置）。
   Widget _buildLeftRail(SymfoniumPalette p) {
     Widget railBtn(int idx, IconData icon, IconData activeIcon, String tooltip) {
-      final selected = _navIndex == idx && _selectedAlbum == null;
+      final selected = _navIndex == idx;
       return Tooltip(
         message: tooltip,
         child: InkWell(
           borderRadius: BorderRadius.circular(24),
-          onTap: () => setState(() {
-            _navIndex = idx;
-            _selectedAlbum = null;
-          }),
+          onTap: () => _switchTab(idx),
           child: Container(
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: selected ? p.surfaceHigh : Colors.transparent,
+              color: selected ? p.tonal.withValues(alpha: 0.55) : Colors.transparent,
               shape: BoxShape.circle,
             ),
             child: Icon(
@@ -280,36 +473,33 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     return Container(
       width: 64,
       color: p.rail,
-      padding: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.only(bottom: 18),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Column(
             children: [
-              // 顶部 34px 与右侧自绘顶栏对齐，同为窗口拖放区
               GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onPanStart: (_) => CelesteWindowControls.startDrag(),
                 onDoubleTap: () => CelesteWindowControls.toggleMaximize(),
                 child: const SizedBox(width: 64, height: 34),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 10),
               railBtn(0, Icons.home_outlined, Icons.home_rounded, '主页'),
-              const SizedBox(height: 20),
-              railBtn(1, Icons.library_music_outlined, Icons.library_music_rounded, '曲库（专辑 / 全部曲目）'),
-              const SizedBox(height: 20),
-              railBtn(2, Icons.search_rounded, Icons.search_rounded, '搜索'),
-              const SizedBox(height: 20),
-              railBtn(3, Icons.tune_rounded, Icons.tune_rounded, '音频链路与 ECHO 状态'),
+              const SizedBox(height: 28),
+              railBtn(1, Icons.library_music_outlined, Icons.library_music_rounded, '媒体库'),
+              const SizedBox(height: 28),
+              railBtn(2, Icons.search_rounded, Icons.saved_search_rounded, '搜索'),
             ],
           ),
-          railBtn(4, Icons.settings_outlined, Icons.settings_rounded, '设置与主页自定义'),
+          railBtn(3, Icons.settings_outlined, Icons.settings_rounded, '设置'),
         ],
       ),
     );
   }
 
-  Widget _buildMainContent(SymfoniumPalette p) {
+  Widget _buildBody(SymfoniumPalette p) {
     if (_connecting) {
       return Center(
         child: Column(
@@ -338,744 +528,236 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       );
     }
 
-    if (_selectedAlbum != null) {
-      return _buildAlbumDetail(_selectedAlbum!, p);
+    if (_pageStack.isNotEmpty) {
+      return _buildStackedPage(p, _pageStack.last);
     }
 
     switch (_navIndex) {
       case 0:
-        return _buildSymfoniumHome(p);
+        return SymfoniumHomePage(
+          palette: p,
+          client: _client,
+          config: _homeConfig,
+          recentAlbums: _homeRecent,
+          rediscoverAlbums: _homeRediscover,
+          lastPlayedAlbums: _homeLastPlayed,
+          randomArtists: _homeRandomArtists,
+          randomAlbums: _homeRandomAlbums,
+          mostPlayedTracks: _homeMostPlayed,
+          currentTrackId: _playback.trackId,
+          onOpenLibrary: () => _switchTab(1),
+          onOpenAudioSettings: () => _switchTab(3, settingsSub: 'playback'),
+          onOpenInterfaceSettings: () => _switchTab(3, settingsSub: 'interface'),
+          onShuffleTracks: _playShuffleTracks,
+          onShuffleAlbum: _playShuffleAlbum,
+          onYearMix: _playYearMix,
+          onOpenAllAlbums: () => _pushPage(const _CategoryPage(LibraryCategory.albums)),
+          onOpenAllArtists: () => _pushPage(const _CategoryPage(LibraryCategory.albumArtists)),
+          onOpenAllTracks: () => _pushPage(const _CategoryPage(LibraryCategory.tracks)),
+          onOpenAlbum: (al) => _pushPage(_AlbumDetailRoute(al)),
+          onPlayAlbum: (al) => _playTracks(al.tracks),
+          onOpenArtist: (ar) => _pushPage(_ArtistDetailRoute(ar)),
+          onPlayTrack: _playTrack,
+        );
       case 1:
-        return _buildLibraryPage(p);
+        return LibraryHubPage(
+          palette: p,
+          onSelectCategory: (cat) => _pushPage(_CategoryPage(cat)),
+        );
       case 2:
-        return _buildSearchPage(p);
-      case 3:
-        return _buildAudioChainPage(p);
+        return SymfoniumSearchPage(
+          palette: p,
+          client: _client,
+          tracks: _tracks,
+          albums: _albums,
+          artists: _albumArtists,
+          genres: _genres,
+          currentTrackId: _playback.trackId,
+          onOpenAlbum: (al) => _pushPage(_AlbumDetailRoute(al)),
+          onOpenArtist: (ar) => _pushPage(_ArtistDetailRoute(ar)),
+          onPlayTrack: _playTrack,
+        );
       default:
-        return _buildSettingsPage(p);
+        return SymfoniumSettingsPage(
+          palette: p,
+          isDark: widget.isDark,
+          onToggleTheme: widget.onToggleTheme,
+          homeConfig: _homeConfig,
+          onHomeConfigChanged: () => setState(() {}),
+          audioReadout: _audioReadout,
+          onRefreshAudioReadout: _refreshAudioReadout,
+          trackCount: _tracks.length,
+          albumCount: _albums.length,
+          initialSubPage: _settingsInitialSubPage,
+        );
     }
   }
 
-  /// 主页：严格对齐 Symfonium 真机图（顶部居中徽标 + 3 极简工具图标 + 3 枚 Tonal 混播按钮 + 无外框满屏 8 列封面墙）
-  Widget _buildSymfoniumHome(SymfoniumPalette p) {
-    final recentAlbums = _albums.reversed.take(16).toList();
-    return CustomScrollView(
-      slivers: [
-        if (_showHero)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 6, bottom: 14),
-              child: Column(
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(13),
-                      border: Border.all(color: p.accent, width: 4.2),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      'C',
-                      style: TextStyle(
-                        color: p.accent,
-                        fontSize: 26,
-                        fontWeight: FontWeight.w900,
-                        height: 1.0,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton(
-                        tooltip: '曲库筛选',
-                        onPressed: () => setState(() => _navIndex = 1),
-                        icon: Icon(Icons.filter_alt_outlined, color: p.accent, size: 22),
-                      ),
-                      const SizedBox(width: 96),
-                      IconButton(
-                        tooltip: '播放队列与音质链路',
-                        onPressed: () => setState(() => _navIndex = 3),
-                        icon: Icon(Icons.playlist_play_rounded, color: p.accent, size: 24),
-                      ),
-                      const SizedBox(width: 96),
-                      IconButton(
-                        tooltip: '自定义主页区块',
-                        onPressed: () => setState(() => _navIndex = 4),
-                        icon: Icon(Icons.dashboard_customize_outlined, color: p.accent, size: 21),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-        if (_showMixes)
-          SliverToBoxAdapter(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
-                  child: Row(
-                    children: [
-                      Expanded(child: _tonalMixButton(p, Icons.shuffle_rounded, '曲目混播', _playShuffleTracks)),
-                      const SizedBox(width: 12),
-                      Expanded(child: _tonalMixButton(p, Icons.album_outlined, '专辑混播', _playShuffleAlbum)),
-                      const SizedBox(width: 12),
-                      Expanded(child: _tonalMixButton(p, Icons.calendar_today_outlined, '年代混播', _playYearMix)),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-        if (_showRecentAlbums) ...[
-          _sectionHeader(p, '最近添加的专辑', onMore: () => setState(() => _navIndex = 1)),
-          _albumCoverGrid(p, recentAlbums),
-        ],
-
-        if (_showAllAlbums && _albums.length > 16) ...[
-          _sectionHeader(p, '专辑库（共 ${_albums.length} 张）', onMore: () => setState(() => _navIndex = 1)),
-          _albumCoverGrid(p, _albums.take(32).toList()),
-        ],
-
-        const SliverToBoxAdapter(child: SizedBox(height: 16)),
-      ],
-    );
-  }
-
-  Widget _tonalMixButton(SymfoniumPalette p, IconData icon, String label, VoidCallback onTap) {
-    return Material(
-      color: p.tonal,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: p.tonalText, size: 20),
-              const SizedBox(height: 6),
-              Text(label, style: TextStyle(color: p.tonalText, fontSize: 12, fontWeight: FontWeight.w500)),
-            ],
-          ),
+  Widget _buildStackedPage(SymfoniumPalette p, _NavPage route) {
+    return switch (route) {
+      _AlbumDetailRoute(:final album) => AlbumDetailPage(
+          palette: p,
+          client: _client,
+          album: album,
+          moreByArtist: _albums
+              .where((a) => a.artist.toLowerCase() == album.artist.toLowerCase() && a.name != album.name)
+              .take(12)
+              .toList(),
+          currentTrackId: _playback.trackId,
+          onBack: _popPage,
+          onOpenAlbum: (al) => _pushPage(_AlbumDetailRoute(al)),
+          onOpenArtistName: _openArtistByName,
+          onPlayTrack: _playTrack,
+          onPlayTracks: _playTracks,
         ),
-      ),
-    );
+      _ArtistDetailRoute(:final artist) => ArtistDetailPage(
+          palette: p,
+          client: _client,
+          artist: artist,
+          currentTrackId: _playback.trackId,
+          onBack: _popPage,
+          onOpenAlbum: (al) => _pushPage(_AlbumDetailRoute(al)),
+          onPlayTrack: _playTrack,
+          onPlayTracks: _playTracks,
+        ),
+      _GenreDetailRoute(:final genre) => AlbumsGridPage(
+          palette: p,
+          client: _client,
+          albums: genre.albums,
+          title: '流派 · ${genre.name}',
+          onBack: _popPage,
+          onOpenAlbum: (al) => _pushPage(_AlbumDetailRoute(al)),
+          onPlayAlbum: (al) => _playTracks(al.tracks),
+          onPlayTracks: _playTracks,
+        ),
+      _TrackSubsetRoute(:final title, :final tracks) => TracksListPage(
+          palette: p,
+          client: _client,
+          tracks: tracks,
+          title: title,
+          currentTrackId: _playback.trackId,
+          onBack: _popPage,
+          onPlayTrack: _playTrack,
+          onPlayTracks: _playTracks,
+        ),
+      _CategoryPage(:final category) => _buildCategoryPage(p, category),
+    };
   }
 
-  SliverToBoxAdapter _sectionHeader(SymfoniumPalette p, String title, {VoidCallback? onMore}) {
-    return SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 22, 20, 10),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget _buildCategoryPage(SymfoniumPalette p, LibraryCategory cat) {
+    switch (cat) {
+      case LibraryCategory.albums:
+        return AlbumsGridPage(
+          palette: p,
+          client: _client,
+          albums: _albums,
+          onBack: _popPage,
+          onOpenAlbum: (al) => _pushPage(_AlbumDetailRoute(al)),
+          onPlayAlbum: (al) => _playTracks(al.tracks),
+          onPlayTracks: _playTracks,
+        );
+      case LibraryCategory.albumArtists:
+        return ArtistsGridPage(
+          palette: p,
+          client: _client,
+          artists: _albumArtists,
+          title: '专辑艺术家',
+          onBack: _popPage,
+          onOpenArtist: (ar) => _pushPage(_ArtistDetailRoute(ar)),
+          onPlayTracks: _playTracks,
+        );
+      case LibraryCategory.allArtists:
+        return ArtistsGridPage(
+          palette: p,
+          client: _client,
+          artists: _allArtists,
+          title: '所有艺术家',
+          onBack: _popPage,
+          onOpenArtist: (ar) => _pushPage(_ArtistDetailRoute(ar)),
+          onPlayTracks: _playTracks,
+        );
+      case LibraryCategory.genres:
+        return GenresGridPage(
+          palette: p,
+          client: _client,
+          genres: _genres,
+          onBack: _popPage,
+          onOpenGenre: (g) => _pushPage(_GenreDetailRoute(g)),
+          onPlayTracks: _playTracks,
+        );
+      case LibraryCategory.tracks:
+        return TracksListPage(
+          palette: p,
+          client: _client,
+          tracks: _tracks,
+          currentTrackId: _playback.trackId,
+          onBack: _popPage,
+          onPlayTrack: _playTrack,
+          onPlayTracks: _playTracks,
+        );
+      case LibraryCategory.years:
+        return SimpleGroupGridPage<YearGroup>(
+          palette: p,
+          client: _client,
+          title: '年份',
+          icon: Icons.calendar_today_outlined,
+          items: _years,
+          labelOf: (y) => '${y.year}',
+          subLabelOf: (y) => '${y.albums.length} 张专辑 · ${y.tracks.length} 首曲目',
+          coverIdOf: (y) => y.coverTrackId,
+          onBack: _popPage,
+          onOpenItem: (y) => _pushPage(_TrackSubsetRoute('${y.year} 年曲目', y.tracks)),
+        );
+      case LibraryCategory.files:
+        return SimpleGroupGridPage<FolderGroup>(
+          palette: p,
+          client: _client,
+          title: '文件',
+          icon: Icons.folder_outlined,
+          items: _folders,
+          labelOf: (f) => f.displayName,
+          subLabelOf: (f) => '${f.tracks.length} 首曲目 · ${f.path}',
+          coverIdOf: (f) => f.coverTrackId,
+          onBack: _popPage,
+          onOpenItem: (f) => _pushPage(_TrackSubsetRoute(f.displayName, f.tracks)),
+        );
+      case LibraryCategory.compilations:
+        final comp = _albums.where((a) {
+          final lower = a.artist.toLowerCase();
+          return lower.contains('various') || lower.contains('群星') || lower.contains('合辑');
+        }).toList();
+        return AlbumsGridPage(
+          palette: p,
+          client: _client,
+          albums: comp.isNotEmpty ? comp : _albums.where((a) => a.tracks.map((t) => t.artist).toSet().length > 2).toList(),
+          title: '合辑',
+          onBack: _popPage,
+          onOpenAlbum: (al) => _pushPage(_AlbumDetailRoute(al)),
+          onPlayAlbum: (al) => _playTracks(al.tracks),
+          onPlayTracks: _playTracks,
+        );
+      case LibraryCategory.playlists:
+      case LibraryCategory.internetRadio:
+      case LibraryCategory.composers:
+      case LibraryCategory.labels:
+        final label = switch (cat) {
+          LibraryCategory.playlists => '播放列表',
+          LibraryCategory.internetRadio => '网络收音机',
+          LibraryCategory.composers => '作曲家',
+          LibraryCategory.labels => '音乐厂牌',
+          _ => '媒体库',
+        };
+        return Column(
           children: [
-            Text(title, style: TextStyle(color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
-            if (onMore != null)
-              IconButton(
-                onPressed: onMore,
-                icon: Icon(Icons.chevron_right_rounded, color: p.accent, size: 22),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  SliverPadding _albumCoverGrid(SymfoniumPalette p, List<AlbumGroup> list) {
-    return SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      sliver: SliverGrid(
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 168,
-          mainAxisSpacing: 16,
-          crossAxisSpacing: 14,
-          childAspectRatio: 0.78,
-        ),
-        delegate: SliverChildBuilderDelegate(
-          (context, index) => _AlbumCoverTile(
-            album: list[index],
-            client: _client,
-            palette: p,
-            onOpen: () => setState(() => _selectedAlbum = list[index]),
-            onPlay: () => _playAlbum(list[index]),
-          ),
-          childCount: list.length,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAlbumDetail(AlbumGroup album, SymfoniumPalette p) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 24, 12),
-          child: Row(
-            children: [
-              IconButton(
-                onPressed: () => setState(() => _selectedAlbum = null),
-                icon: Icon(Icons.arrow_back_rounded, color: p.onBg),
-              ),
-              const SizedBox(width: 8),
-              _CoverImage(client: _client, trackId: album.coverTrackId, size: 72, radius: 10, palette: p),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(album.name, style: TextStyle(color: p.onBg, fontSize: 20, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${album.artist} · ${album.tracks.length} 首曲目${album.year > 0 ? ' · ${album.year}' : ''}',
-                      style: TextStyle(color: p.muted, fontSize: 13),
-                    ),
-                  ],
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: () => _playAlbum(album),
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('播放整张专辑'),
-              ),
-            ],
-          ),
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: ListView.builder(
-            itemCount: album.tracks.length,
-            itemBuilder: (context, i) {
-              final t = album.tracks[i];
-              final active = t.id == _playback.trackId;
-              return ListTile(
-                dense: true,
-                leading: SizedBox(
-                  width: 28,
-                  child: Text(
-                    t.trackNumber > 0 ? '${t.trackNumber}' : '${i + 1}',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: active ? p.accent : p.muted, fontWeight: active ? FontWeight.w700 : null),
-                  ),
-                ),
-                title: Text(
-                  t.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: active ? p.accent : p.onBg, fontWeight: active ? FontWeight.w600 : null),
-                ),
-                subtitle: Text(
-                  t.qualityBadge.isNotEmpty ? '${t.artist} · ${t.qualityBadge}' : t.artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.muted, fontSize: 12),
-                ),
-                trailing: Text(_fmtDuration(t.duration), style: TextStyle(color: p.muted, fontSize: 12)),
-                onTap: () => _playTrack(t),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildLibraryPage(SymfoniumPalette p) {
-    return DefaultTabController(
-      length: 2,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-            child: TabBar(
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              labelColor: p.onBg,
-              unselectedLabelColor: p.muted,
-              indicatorColor: p.accent,
-              tabs: [
-                Tab(text: '专辑 (${_albums.length})'),
-                Tab(text: '全部曲目 (${_tracks.length})'),
-              ],
-            ),
-          ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                CustomScrollView(
-                  slivers: [
-                    const SliverToBoxAdapter(child: SizedBox(height: 16)),
-                    _albumCoverGrid(p, _albums),
-                    const SliverToBoxAdapter(child: SizedBox(height: 16)),
-                  ],
-                ),
-                ListView.builder(
-                  itemCount: _tracks.length,
-                  itemExtent: 56,
-                  itemBuilder: (context, i) {
-                    final t = _tracks[i];
-                    final active = t.id == _playback.trackId;
-                    return ListTile(
-                      leading: _CoverImage(client: _client, trackId: t.id, size: 40, radius: 6, palette: p),
-                      title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: active ? p.accent : p.onBg, fontSize: 13)),
-                      subtitle: Text(
-                        '${t.artist} · ${t.album}${t.qualityBadge.isNotEmpty ? ' · ${t.qualityBadge}' : ''}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.muted, fontSize: 11),
-                      ),
-                      trailing: Text(_fmtDuration(t.duration), style: TextStyle(color: p.muted, fontSize: 12)),
-                      onTap: () => _playTrack(t),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSearchPage(SymfoniumPalette p) {
-    final q = _searchQuery.trim().toLowerCase();
-    final matched = q.isEmpty
-        ? _tracks.take(40).toList()
-        : _tracks.where((t) =>
-            t.title.toLowerCase().contains(q) ||
-            t.artist.toLowerCase().contains(q) ||
-            t.album.toLowerCase().contains(q)).take(120).toList();
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-          child: TextField(
-            autofocus: true,
-            style: TextStyle(color: p.onBg),
-            decoration: InputDecoration(
-              hintText: '搜索曲名、专辑、艺术家…（共 ${_tracks.length} 首）',
-              hintStyle: TextStyle(color: p.muted),
-              prefixIcon: Icon(Icons.search_rounded, color: p.muted),
-              filled: true,
-              fillColor: p.rail,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-            ),
-            onChanged: (v) => setState(() => _searchQuery = v),
-          ),
-        ),
-        Expanded(
-          child: ListView.builder(
-            itemCount: matched.length,
-            itemExtent: 56,
-            itemBuilder: (context, i) {
-              final t = matched[i];
-              return ListTile(
-                leading: _CoverImage(client: _client, trackId: t.id, size: 40, radius: 6, palette: p),
-                title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.onBg, fontSize: 13)),
-                subtitle: Text('${t.artist} · ${t.album}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11)),
-                trailing: Text(_fmtDuration(t.duration), style: TextStyle(color: p.muted, fontSize: 12)),
-                onTap: () => _playTrack(t),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAudioChainPage(SymfoniumPalette p) {
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('音频引擎与 ECHO 实时链路', style: TextStyle(color: p.onBg, fontSize: 18, fontWeight: FontWeight.w600)),
-            FilledButton.tonalIcon(
-              onPressed: () async {
-                final r = await _client.sendCommand('audioReadout');
-                if (mounted && r['ok'] == true && r['data'] is Map) {
-                  setState(() => _audioReadout = Map<String, dynamic>.from(r['data'] as Map));
-                }
-              },
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('刷新读数'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: p.rail, borderRadius: BorderRadius.circular(12)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('连接状态：$_statusText', style: TextStyle(color: p.onBg, fontSize: 13)),
-              const SizedBox(height: 8),
-              Text(
-                _audioReadout == null ? '暂无活跃播放会话' : _audioReadout.toString(),
-                style: TextStyle(color: p.muted, fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSettingsPage(SymfoniumPalette p) {
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        Text('外观与主页自定义（Material 3）', style: TextStyle(color: p.onBg, fontSize: 18, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 12),
-        SwitchListTile(
-          title: Text('深色主题（同 Symfonium 参考图）', style: TextStyle(color: p.onBg)),
-          value: widget.isDark,
-          onChanged: (_) => widget.onToggleTheme(),
-        ),
-        const Divider(),
-        SwitchListTile(
-          title: Text('主页显示顶部徽标与工具图标行', style: TextStyle(color: p.onBg)),
-          value: _showHero,
-          onChanged: (v) => setState(() => _showHero = v),
-        ),
-        SwitchListTile(
-          title: Text('主页显示三枚混播按钮', style: TextStyle(color: p.onBg)),
-          value: _showMixes,
-          onChanged: (v) => setState(() => _showMixes = v),
-        ),
-        SwitchListTile(
-          title: Text('主页显示「最近添加的专辑」封面墙', style: TextStyle(color: p.onBg)),
-          value: _showRecentAlbums,
-          onChanged: (v) => setState(() => _showRecentAlbums = v),
-        ),
-        SwitchListTile(
-          title: Text('主页显示「专辑库」封面墙', style: TextStyle(color: p.onBg)),
-          value: _showAllAlbums,
-          onChanged: (v) => setState(() => _showAllAlbums = v),
-        ),
-      ],
-    );
-  }
-
-  /// 标志性 Symfonium 底部进度填充播放条（整条进度推进自带封面动态取色 + PC 快捷控制）
-  Widget _buildSymfoniumBottomBar(SymfoniumPalette p) {
-    final fillColor = _dynamicBarFill ?? p.defaultBarFill;
-    final accentColor = _dynamicBarAccent ?? p.defaultBarAccent;
-    final hasTrack = _playback.title.isNotEmpty;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final totalWidth = constraints.maxWidth;
-          return GestureDetector(
-            onTapUp: (details) {
-              if (_playback.durationSeconds <= 0 || totalWidth <= 0) return;
-              final ratio = (details.localPosition.dx / totalWidth).clamp(0.0, 1.0);
-              _client.sendCommand('seek', {'seconds': _playback.durationSeconds * ratio});
-            },
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                height: 56,
-                color: p.barBg,
-                child: Stack(
-                  children: [
-                    // 封面取色进度填充层
-                    AnimatedFractionallySizedBox(
-                      duration: const Duration(milliseconds: 220),
-                      alignment: Alignment.centerLeft,
-                      widthFactor: _playback.progress,
-                      heightFactor: 1.0,
-                      child: Container(color: fillColor),
-                    ),
-                    // 前景信息与 PC 控制
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Row(
-                        children: [
-                          if (hasTrack)
-                            _CoverImage(client: _client, trackId: _playback.trackId, size: 40, radius: 7, palette: p)
-                          else
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(color: p.surfaceHigh, borderRadius: BorderRadius.circular(7)),
-                              child: Icon(Icons.music_note_rounded, color: p.muted, size: 20),
-                            ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  hasTrack ? _playback.title : '等待播放 · 点击任意专辑开始',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: p.onBg, fontSize: 13.5, fontWeight: FontWeight.w600),
-                                ),
-                                const SizedBox(height: 1),
-                                Text(
-                                  hasTrack ? _playback.artist : _statusText,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: p.onBg.withValues(alpha: 0.78), fontSize: 11.5),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (hasTrack)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Text(
-                                '${_fmtDuration(_playback.positionSeconds)} / ${_fmtDuration(_playback.durationSeconds)}',
-                                style: TextStyle(color: p.onBg.withValues(alpha: 0.75), fontSize: 11.5),
-                              ),
-                            ),
-                          IconButton(
-                            tooltip: '上一首',
-                            onPressed: () => _client.sendCommand('previous'),
-                            icon: Icon(Icons.skip_previous_rounded, color: p.onBg, size: 20),
-                          ),
-                          IconButton(
-                            tooltip: '播放 / 暂停',
-                            onPressed: () => _client.sendCommand('togglePlay'),
-                            icon: Icon(
-                              _playback.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                              color: accentColor,
-                              size: 26,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: '下一首',
-                            onPressed: () => _client.sendCommand('next'),
-                            icon: Icon(Icons.skip_next_rounded, color: p.onBg, size: 20),
-                          ),
-                          SizedBox(
-                            width: 90,
-                            child: SliderTheme(
-                              data: SliderTheme.of(context).copyWith(
-                                trackHeight: 2.5,
-                                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
-                                activeTrackColor: accentColor,
-                                thumbColor: accentColor,
-                                inactiveTrackColor: p.onBg.withValues(alpha: 0.2),
-                              ),
-                              child: Slider(
-                                value: _playback.volume.clamp(0, 100),
-                                min: 0,
-                                max: 100,
-                                onChanged: (v) {
-                                  setState(() => _playback = LivePlaybackState(
-                                        isPlaying: _playback.isPlaying,
-                                        title: _playback.title,
-                                        artist: _playback.artist,
-                                        album: _playback.album,
-                                        trackId: _playback.trackId,
-                                        positionSeconds: _playback.positionSeconds,
-                                        durationSeconds: _playback.durationSeconds,
-                                        volume: v,
-                                        isFavorite: _playback.isFavorite,
-                                      ));
-                                  _client.sendCommand('setVolume', {'volume': v});
-                                },
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  static String _fmtDuration(double sec) {
-    if (!sec.isFinite || sec < 0) return '00:00';
-    final total = sec.round();
-    final m = total ~/ 60;
-    final s = total % 60;
-    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-  }
-}
-
-class _AlbumCoverTile extends StatefulWidget {
-  final AlbumGroup album;
-  final CelestePipeClient client;
-  final SymfoniumPalette palette;
-  final VoidCallback onOpen;
-  final VoidCallback onPlay;
-
-  const _AlbumCoverTile({
-    required this.album,
-    required this.client,
-    required this.palette,
-    required this.onOpen,
-    required this.onPlay,
-  });
-
-  @override
-  State<_AlbumCoverTile> createState() => _AlbumCoverTileState();
-}
-
-class _AlbumCoverTileState extends State<_AlbumCoverTile> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.palette;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onOpen,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+            SymfoniumSubHeader(palette: p, title: label, onBack: _popPage),
             Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _CoverImage(
-                    client: widget.client,
-                    trackId: widget.album.coverTrackId,
-                    size: 240,
-                    radius: 8,
-                    palette: p,
-                    expand: true,
-                  ),
-                  AnimatedOpacity(
-                    duration: const Duration(milliseconds: 140),
-                    opacity: _hovered ? 1.0 : 0.0,
-                    child: Align(
-                      alignment: Alignment.bottomRight,
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Material(
-                          color: p.accent,
-                          shape: const CircleBorder(),
-                          elevation: 4,
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: widget.onPlay,
-                            child: const Padding(
-                              padding: EdgeInsets.all(7),
-                              child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 18),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+              child: Center(
+                child: Text('$label 将在下一阶段接入 C# 后台完整读写接口',
+                    style: TextStyle(color: p.muted, fontSize: 13.5)),
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              widget.album.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: p.onBg, fontSize: 12.5, fontWeight: FontWeight.w500),
-            ),
-            Text(
-              widget.album.artist,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: p.muted, fontSize: 11),
-            ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CoverImage extends StatefulWidget {
-  final CelestePipeClient client;
-  final String trackId;
-  final double size;
-  final double radius;
-  final SymfoniumPalette palette;
-  final bool expand;
-
-  const _CoverImage({
-    required this.client,
-    required this.trackId,
-    required this.size,
-    required this.radius,
-    required this.palette,
-    this.expand = false,
-  });
-
-  @override
-  State<_CoverImage> createState() => _CoverImageState();
-}
-
-class _CoverImageState extends State<_CoverImage> {
-  String? _path;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void didUpdateWidget(covariant _CoverImage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.trackId != widget.trackId) {
-      _path = null;
-      _load();
+        );
     }
-  }
-
-  Future<void> _load() async {
-    if (widget.trackId.isEmpty) return;
-    final resolved = await widget.client.resolveCoverPath(widget.trackId, size: widget.size > 160 ? 240 : 120);
-    if (mounted && resolved != null && File(resolved).existsSync()) {
-      setState(() => _path = resolved);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final child = _path != null
-        ? Image.file(
-            File(_path!),
-            fit: BoxFit.cover,
-            cacheWidth: widget.size > 160 ? 320 : 120,
-            errorBuilder: (_, __, ___) => _placeholder(),
-          )
-        : _placeholder();
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(widget.radius),
-      child: widget.expand ? child : SizedBox(width: widget.size, height: widget.size, child: child),
-    );
-  }
-
-  Widget _placeholder() {
-    return Container(
-      color: widget.palette.surfaceHigh,
-      alignment: Alignment.center,
-      child: Icon(Icons.album_rounded, color: widget.palette.muted.withValues(alpha: 0.45), size: widget.size * 0.36),
-    );
   }
 }

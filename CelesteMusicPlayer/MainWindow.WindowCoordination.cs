@@ -11,7 +11,9 @@ namespace CelesteMusicPlayer
         private MainWindowCoordinator? _windowCoordinator;
         private MainWindowCoordinator WindowCoordinator => _windowCoordinator ??= new(new LegacyMainWindowSurface(this));
 
-        internal bool IsPipeBridgeHeadless => _pipeBridge != null;
+        internal static bool HeadlessBridgeMode { get; set; }
+
+        internal bool IsPipeBridgeHeadless => HeadlessBridgeMode || _pipeBridge != null;
 
         internal void OpenWebShell()
         {

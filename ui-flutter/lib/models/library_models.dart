@@ -13,6 +13,7 @@ class TrackItem {
   final int bits;
   final int sampleRate;
   final int bitrate;
+  final bool isFavorite;
 
   const TrackItem({
     required this.id,
@@ -29,6 +30,7 @@ class TrackItem {
     required this.bits,
     required this.sampleRate,
     required this.bitrate,
+    this.isFavorite = false,
   });
 
   factory TrackItem.fromJson(Map<String, dynamic> j) {
@@ -47,8 +49,11 @@ class TrackItem {
       bits: (j['bits'] as num?)?.toInt() ?? 0,
       sampleRate: (j['sampleRate'] as num?)?.toInt() ?? 0,
       bitrate: (j['bitrate'] as num?)?.toInt() ?? 0,
+      isFavorite: j['isFavorite'] == true || j['favorite'] == true,
     );
   }
+
+  String get displayArtist => albumArtist.isNotEmpty ? albumArtist : artist;
 
   String get qualityBadge {
     final parts = <String>[];
@@ -64,6 +69,25 @@ class TrackItem {
     }
     return parts.join(' · ');
   }
+
+  String get compactQuality {
+    final parts = <String>[];
+    if (codec.isNotEmpty) parts.add(codec.toUpperCase());
+    if (bits > 0 && sampleRate > 0) {
+      final khz = sampleRate / 1000.0;
+      final khzStr = khz == khz.roundToDouble() ? '${khz.toInt()}' : khz.toStringAsFixed(1);
+      parts.add('$bits/$khzStr');
+    }
+    return parts.join(' · ');
+  }
+
+  String get folderPath {
+    if (filePath.isEmpty) return '本地音乐';
+    final normalized = filePath.replaceAll('/', '\\');
+    final idx = normalized.lastIndexOf('\\');
+    if (idx <= 0) return '本地音乐';
+    return normalized.substring(0, idx);
+  }
 }
 
 class AlbumGroup {
@@ -77,6 +101,93 @@ class AlbumGroup {
     required this.name,
     required this.artist,
     required this.year,
+    required this.coverTrackId,
+    required this.tracks,
+  });
+
+  double get totalDuration => tracks.fold(0.0, (sum, t) => sum + t.duration);
+
+  String get primaryGenre {
+    for (final t in tracks) {
+      if (t.genre.trim().isNotEmpty) return t.genre.trim();
+    }
+    return '';
+  }
+
+  String get metaSummary {
+    final parts = <String>[fmtDuration(totalDuration)];
+    if (year > 0) parts.add('$year');
+    if (tracks.isNotEmpty && tracks.first.compactQuality.isNotEmpty) {
+      parts.add(tracks.first.compactQuality);
+    }
+    return parts.join(' · ');
+  }
+}
+
+class ArtistGroup {
+  final String name;
+  final String coverTrackId;
+  final List<AlbumGroup> albums;
+  final List<TrackItem> tracks;
+
+  const ArtistGroup({
+    required this.name,
+    required this.coverTrackId,
+    required this.albums,
+    required this.tracks,
+  });
+
+  double get totalDuration => tracks.fold(0.0, (sum, t) => sum + t.duration);
+
+  List<String> get genres {
+    final set = <String>{};
+    for (final t in tracks) {
+      for (final g in t.genre.split(RegExp(r'[;,/]'))) {
+        final trimmed = g.trim();
+        if (trimmed.isNotEmpty) set.add(trimmed);
+      }
+    }
+    return set.toList()..sort();
+  }
+}
+
+class GenreGroup {
+  final String name;
+  final List<String> coverTrackIds;
+  final List<AlbumGroup> albums;
+  final List<TrackItem> tracks;
+
+  const GenreGroup({
+    required this.name,
+    required this.coverTrackIds,
+    required this.albums,
+    required this.tracks,
+  });
+}
+
+class YearGroup {
+  final int year;
+  final String coverTrackId;
+  final List<AlbumGroup> albums;
+  final List<TrackItem> tracks;
+
+  const YearGroup({
+    required this.year,
+    required this.coverTrackId,
+    required this.albums,
+    required this.tracks,
+  });
+}
+
+class FolderGroup {
+  final String path;
+  final String displayName;
+  final String coverTrackId;
+  final List<TrackItem> tracks;
+
+  const FolderGroup({
+    required this.path,
+    required this.displayName,
     required this.coverTrackId,
     required this.tracks,
   });
@@ -123,4 +234,16 @@ class LivePlaybackState {
   double get progress => durationSeconds > 0
       ? (positionSeconds / durationSeconds).clamp(0.0, 1.0)
       : 0.0;
+}
+
+String fmtDuration(double sec) {
+  if (sec <= 0 || !sec.isFinite) return '00:00';
+  final total = sec.round();
+  final h = total ~/ 3600;
+  final m = (total % 3600) ~/ 60;
+  final s = total % 60;
+  if (h > 0) {
+    return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+  return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
 }

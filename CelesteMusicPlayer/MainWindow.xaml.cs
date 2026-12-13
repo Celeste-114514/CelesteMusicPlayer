@@ -578,7 +578,7 @@ namespace CelesteMusicPlayer
             }
 
             // 任务栏缩略图按钮（悬停任务栏图标时显示 上一首/播放暂停/下一首/收藏）
-            if (_mainWindowHwnd != IntPtr.Zero)
+            if (!HeadlessBridgeMode && _mainWindowHwnd != IntPtr.Zero)
             {
                 try
                 {
@@ -612,22 +612,23 @@ namespace CelesteMusicPlayer
                 }
             }
 
-            // 系统托盘图标常驻：程序启动即显示（不随窗口隐藏/恢复变化，退出时清理）
-            // 2026-10-28 起走 Win32 通知图标 + WebView2 菜单（不再用 H.NotifyIcon / MenuFlyout），
-            // 见 collab/RESULT-20261028-tray-without-winui-small-plan.md 的 T3。
-            try
+            // 系统托盘图标常驻：程序启动即显示（无窗口桥接模式下不创建托盘与自动更新弹窗）
+            if (!HeadlessBridgeMode)
             {
-                _trayIcon ??= new WindowsTrayService(this);
-                _trayIcon.Show();
-            }
-            catch (Exception caught)
-            {
-                global::CelesteMusicPlayer.StartupLog.WriteException("MainWindow.ctor.tray", caught);
-            }
+                try
+                {
+                    _trayIcon ??= new WindowsTrayService(this);
+                    _trayIcon.Show();
+                }
+                catch (Exception caught)
+                {
+                    global::CelesteMusicPlayer.StartupLog.WriteException("MainWindow.ctor.tray", caught);
+                }
 
-            // 启动后自动检查更新（GitHub Releases latest）：发现新版本才弹系统托盘气泡通知，
-            // 不弹对话框、不阻塞启动。检查在后台 Low 优先级进行，主界面先渲染、曲库恢复先跑完。
-            ScheduleStartupUpdateCheck();
+                // 启动后自动检查更新（GitHub Releases latest）：发现新版本才弹系统托盘气泡通知，
+                // 不弹对话框、不阻塞启动。检查在后台 Low 优先级进行，主界面先渲染、曲库恢复先跑完。
+                ScheduleStartupUpdateCheck();
+            }
 
             // 默认 1600×1000；Resize 按 DPI 换算为物理像素。
             // 2026-10-16 用户要求整体 UI 放大：宽 +200（左栏 156→200、进度条 660→720、

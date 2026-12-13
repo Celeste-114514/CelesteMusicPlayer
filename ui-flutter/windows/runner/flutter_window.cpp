@@ -28,6 +28,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetupWindowControlChannel();
+  SetupPipeChannel();
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -80,7 +81,58 @@ void FlutterWindow::SetupWindowControlChannel() {
       });
 }
 
+void FlutterWindow::SetupPipeChannel() {
+  pipe_bridge_ = std::make_unique<PipeBridge>(GetHandle());
+  pipe_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "celeste/pipe",
+          &flutter::StandardMethodCodec::GetInstance());
+
+  pipe_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (!pipe_bridge_) {
+          result->Success(flutter::EncodableValue(false));
+          return;
+        }
+        const std::string& method = call.method_name();
+        if (method == "connect") {
+          std::string name_utf8 = "CelesteMusicPlayer.Bridge.v1";
+          if (const auto* s = std::get_if<std::string>(call.arguments())) {
+            if (!s->empty()) name_utf8 = *s;
+          }
+          int wlen = MultiByteToWideChar(CP_UTF8, 0, name_utf8.c_str(), -1,
+                                         nullptr, 0);
+          std::wstring wide_name(wlen > 0 ? wlen - 1 : 0, L'\0');
+          if (wlen > 1) {
+            MultiByteToWideChar(CP_UTF8, 0, name_utf8.c_str(), -1,
+                                wide_name.data(), wlen);
+          }
+          bool ok = pipe_bridge_->Connect(wide_name);
+          result->Success(flutter::EncodableValue(ok));
+        } else if (method == "sendLine") {
+          if (const auto* line = std::get_if<std::string>(call.arguments())) {
+            bool ok = pipe_bridge_->SendLine(*line);
+            result->Success(flutter::EncodableValue(ok));
+          } else {
+            result->Success(flutter::EncodableValue(false));
+          }
+        } else if (method == "disconnect") {
+          pipe_bridge_->Disconnect();
+          result->Success(flutter::EncodableValue(true));
+        } else {
+          result->NotImplemented();
+        }
+      });
+}
+
 void FlutterWindow::OnDestroy() {
+  if (pipe_bridge_) {
+    pipe_bridge_->Disconnect();
+    pipe_bridge_ = nullptr;
+  }
+  pipe_channel_ = nullptr;
   window_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -107,6 +159,21 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
+    case kMsgPipeLinesReady:
+      if (pipe_bridge_ && pipe_channel_) {
+        auto lines = pipe_bridge_->DrainIncomingLines();
+        for (auto& line : lines) {
+          pipe_channel_->InvokeMethod(
+              "onLine",
+              std::make_unique<flutter::EncodableValue>(std::move(line)));
+        }
+      }
+      return 0;
+    case kMsgPipeDisconnected:
+      if (pipe_channel_) {
+        pipe_channel_->InvokeMethod("onDisconnected", nullptr);
+      }
+      return 0;
     case WM_SIZE:
       if (window_channel_ &&
           (wparam == SIZE_MAXIMIZED || wparam == SIZE_RESTORED)) {
