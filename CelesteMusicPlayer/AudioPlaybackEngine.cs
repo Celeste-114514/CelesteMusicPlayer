@@ -23,7 +23,7 @@ namespace CelesteMusicPlayer
         public string? OutputDeviceId { get; private set; }
 
         /// <summary>HiFi 输出时实际协商的输出格式（WASAPI 设备端），否则 null。</summary>
-        public string? ActualOutputFormat => EchoActive ? "ECHO · WASAPI 共享" : _nativeDsd?.FormatDescription ?? _hifiOut?.ActualOutputFormat;
+        public string? ActualOutputFormat => EchoActive ? EchoActualOutputFormat : _nativeDsd?.FormatDescription ?? _hifiOut?.ActualOutputFormat;
 
         /// <summary>输出安全监控：本次会话输出峰值（dBFS；无数据为负无穷）。</summary>
         public float OutputPeakDbfs => _hifiOut?.OutputPeakDbfs ?? float.NegativeInfinity;
@@ -115,7 +115,7 @@ namespace CelesteMusicPlayer
         // 原生 DSD 会话会 Dispose 掉 _hifiOut，音频设置面板读这两个属性就会得到空值
         // 而显示「尚未建立输出链路」。原生会话也必须如实报出实际模式与驱动名。
         public HiFiOutputBackend.OutputMode? CurrentOutputMode
-            => EchoActive ? HiFiOutputBackend.OutputMode.WasapiShared
+            => EchoActive ? EchoOutputMode
                 : _nativeDsd != null ? HiFiOutputBackend.OutputMode.Asio : _hifiOut?.CurrentMode;
 
         /// <summary>当前输出设备描述（声卡名 / ASIO 驱动名）。null = 未知或系统默认。</summary>
@@ -1145,7 +1145,12 @@ namespace CelesteMusicPlayer
         public void SetVolume(double volume)
         {
             _userVolume = Math.Clamp(volume, 0.0, 1.0);
-            if (QueueEchoCommand(player => player.SetVolumeAsync((float)_userVolume))) return;
+            if (EchoActive)
+            {
+                if (EchoOutputMode == HiFiOutputBackend.OutputMode.WasapiShared || SoftwareVolumeEnabled)
+                    _ = QueueEchoCommand(player => player.SetVolumeAsync((float)_userVolume));
+                return;
+            }
             if (_nativeDsd != null)
             {
                 // DSD 是 1-bit 码流，线性缩放等于破坏编码 → 满耳噪声。原生路径强制旁路软件音量。

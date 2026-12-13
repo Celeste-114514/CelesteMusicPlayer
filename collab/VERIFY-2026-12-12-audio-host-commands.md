@@ -176,3 +176,11 @@ dotnet run --project tools/EchoHostPlayerRegression -c Release -p:Platform=x64 -
 - `PlaybackSession.PreloadNextAsync` 解除对 ECHO 会话的跳过限制：在满足非变速、非 AB 循环、非 CUE 分轨条件下，直接预读下一首的 ReplayGain 标签并调用 `PrepareNextEchoSeamlessAsync`，不再做整轨 WAV 转码；无缝换轨瞬间立即下发下一首的 ReplayGain 并触发 `SeamlessTrackChanged` 刷新界面与预载下下首。
 - 实时变速经源码核对确认 ECHO 的 `PlaybackRateProcessor` 为线性变调重采样、无 WSOLA 保调能力，故保持变速≠1.0 走 Celeste 既有 WSOLA 链，以保住保调听感。
 - 宿主回归新增两轨无缝续接专项验证（第一轨尾段推进后挂载第二轨，验证不断设备、不误触发结束、收到无缝换轨事件、第二轨进度推进并自然结束、全程 0 欠载），连同 EQ 回归与 56 项标签测试全部通过。下一阶段进入 **A4：指定输出设备选择、WASAPI 独占与 ASIO 接管**。
+
+## 2026-12-13 A4 + A5 · 指定声卡、共享/独占/ASIO 三模式、全格式放开与设置总开关
+
+- 候选入口为 `dist/echo-a4-candidate-20261213/Start-ECHO-Native.cmd`（仅本次进程开启 `CELESTE_ECHO_NATIVE=1`）。试用前先从系统托盘完全退出已运行的播放器；普通 EXE 与仓库根目录日常快捷方式 `打开当前播放器.lnk` 仍默认走原播放链。
+- `EchoHostPlayer.ConfigureDeviceAsync` 升级支持传 `deviceId`、`deviceName` 与 `sampleRate`；`AudioPlaybackEngine.Echo` 全面放开 **WASAPI 共享 / WASAPI 独占 / ASIO** 三模式及用户指定声卡，并在独占/ASIO 未启用「HiFi 软件音量」时保持 100% 音量以维持 bit-perfect 口径。任何设备协商或起播失败仍立即自动回退至原播放链。
+- 格式白名单扩展至自编 libav 覆盖的全部常见无损与有损格式（FLAC / MP3 / M4A / WAV / AIFF / OGG / OPUS / APE / WV / TTA / TAK / AAC / AC3 / EAC3 / CAF / AU / MKA / MP2 / MPC / AMR），DSF/DFF 继续走既有调通的独立 DSD 路径不动。
+- `AppSettingsState` 新增 `EchoNativePlayback` 总开关（默认 `false`，已同步 `AppSettingsStore.Clone()` 并在回归中校验），供后续 P3 Rust 界面与设置页直接绑定。
+- 宿主全套回归（含指定声卡配置、设置克隆、全部机架 DSP、FIR 重采样、两轨无缝续接，0 欠载）、EQ 回归与 56 项标签测试全部通过。至此 **方案 A（ECHO 独立原生音频宿主接管 A1–A5）代码侧已全部就绪**；真机长测独占/ASIO 与真实曲库后即可按路线推进 **P2 统一元数据缓存 / P3 Rust（Slint）新界面原型与命名管道桥接**。

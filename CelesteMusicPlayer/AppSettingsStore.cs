@@ -52,6 +52,13 @@ namespace CelesteMusicPlayer
         /// </summary>
         public bool StreamingPlayback { get; set; }
 
+        /// <summary>
+        /// ECHO 原生音频宿主播放（方案 A / A5 总开关）：
+        /// 独立 C++ 进程内 libav 流式直解 + 全原生 DSP 机架 + WASAPI 共享/独占/ASIO。
+        /// **默认关闭** —— 开启后起播失败或运行异常自动回退原播放链；DSD 原生/DoP 路径保持独立不动。
+        /// </summary>
+        public bool EchoNativePlayback { get; set; }
+
         /// <summary>采样率升频目标（Hz）。0 = 关闭（源采样率原样输出）。
         /// 仅 WASAPI 独占模式生效；设备不支持目标采样率时自动退回不升频。</summary>
         public int SrcTargetHz { get; set; }
@@ -847,6 +854,7 @@ public Dictionary<string, string> CustomHotkeys { get; set; } = new();
             EnableGlobalHotkeys = s.EnableGlobalHotkeys,
             CrossfadeMs = s.CrossfadeMs,
             StreamingPlayback = s.StreamingPlayback,
+            EchoNativePlayback = s.EchoNativePlayback,
             PlaybackRate = s.PlaybackRate,
             PlaybackRatePreservePitch = s.PlaybackRatePreservePitch,
             StopWhenError = s.StopWhenError,

@@ -804,8 +804,8 @@ namespace CelesteMusicPlayer
             return await transport.InvokeAsync("device.enumerate", null, 10000).ConfigureAwait(false);
         }
 
-        /// <summary>切换输出模式：shared / exclusive / asio / system。⚠ 会真的切设备。</summary>
-        internal async Task<bool> ConfigureDeviceAsync(string outputMode)
+        /// <summary>切换输出模式与目标设备：shared / exclusive / asio / system。⚠ 独占与 ASIO 会真的切设备。</summary>
+        internal async Task<bool> ConfigureDeviceAsync(string outputMode, string? deviceId = null, string? deviceName = null, int sampleRate = 0)
         {
             EchoHostTransport? transport = _transport;
             if (transport == null)
@@ -813,9 +813,14 @@ namespace CelesteMusicPlayer
                 return false;
             }
 
+            var parameters = new Dictionary<string, object?> { ["outputMode"] = outputMode };
+            if (!string.IsNullOrWhiteSpace(deviceId)) parameters["deviceId"] = deviceId;
+            if (!string.IsNullOrWhiteSpace(deviceName)) parameters["deviceName"] = deviceName;
+            if (sampleRate > 0) parameters["sampleRate"] = sampleRate;
+
             JsonElement response = await transport.InvokeAsync(
                 "device.configure",
-                new Dictionary<string, object?> { ["outputMode"] = outputMode },
+                parameters,
                 15000).ConfigureAwait(false);
             return response.TryGetProperty("result", out var result)
                 && result.ValueKind == JsonValueKind.Object

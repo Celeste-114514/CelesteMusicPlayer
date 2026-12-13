@@ -9,16 +9,17 @@ namespace CelesteMusicPlayer;
 
 public sealed partial class AudioPlaybackEngine
 {
-    private sealed class EchoPlayback(EchoHostPlayer player, string path, int targetSampleRate,
+    private sealed class EchoPlayback(EchoHostPlayer player, string path, HiFiOutputBackend.OutputMode mode, int targetSampleRate,
         (double TrackGainDb, double AlbumGainDb, double Peak) replayGainTags)
     {
         internal readonly EchoHostPlayer Player = player;
         internal string Path = path;
+        internal readonly HiFiOutputBackend.OutputMode Mode = mode;
         internal readonly int TargetSampleRate = targetSampleRate;
         internal (double TrackGainDb, double AlbumGainDb, double Peak) ReplayGainTags = replayGainTags;
         internal string? NextGaplessPath;
         internal (double TrackGainDb, double AlbumGainDb, double Peak) NextReplayGainTags = (0, 0, 1);
-        internal readonly ChainFormatState Format = new() { SharedMode = true };
+        internal readonly ChainFormatState Format = new() { SharedMode = mode == HiFiOutputBackend.OutputMode.WasapiShared };
         internal readonly TaskCompletionSource<bool> FirstOutput = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal volatile bool Ready;
         internal bool Ended;
@@ -40,6 +41,23 @@ public sealed partial class AudioPlaybackEngine
     private CancellationTokenSource? _echoRecovery;
     private int _echoStopGeneration;
     internal bool EchoActive => Volatile.Read(ref _echo) is { Ready: true };
+    internal HiFiOutputBackend.OutputMode EchoOutputMode => Volatile.Read(ref _echo)?.Mode ?? HiFiOutputBackend.OutputMode.WasapiShared;
+    internal string? EchoActualOutputFormat
+    {
+        get
+        {
+            var session = Volatile.Read(ref _echo);
+            if (session is not { Ready: true }) return null;
+            string modeLabel = session.Mode switch
+            {
+                HiFiOutputBackend.OutputMode.WasapiExclusive => "ECHO · WASAPI 独占",
+                HiFiOutputBackend.OutputMode.Asio => "ECHO · ASIO",
+                _ => "ECHO · WASAPI 共享"
+            };
+            int sr = session.Player.SampleRate;
+            return sr > 0 ? $"{modeLabel} · {sr}Hz" : modeLabel;
+        }
+    }
     internal bool EchoEqActive => Volatile.Read(ref _echo)?.EqActive == true;
     internal bool EchoReplayGainActive => Volatile.Read(ref _echo)?.ReplayGainActive == true;
     internal bool EchoChannelBalanceActive => Volatile.Read(ref _echo)?.ChannelBalanceActive == true;
@@ -48,7 +66,17 @@ public sealed partial class AudioPlaybackEngine
     internal bool EchoStereoFieldActive => Volatile.Read(ref _echo)?.StereoFieldActive == true;
     internal bool EchoMatrixActive => Volatile.Read(ref _echo)?.MatrixActive == true;
     internal bool EchoRoomCorrectionActive => Volatile.Read(ref _echo)?.RoomCorrectionActive == true;
-    private static bool EchoRequested => Environment.GetEnvironmentVariable("CELESTE_ECHO_SHARED") == "1";
+    private static bool EchoRequested =>
+        Environment.GetEnvironmentVariable("CELESTE_ECHO_SHARED") == "1"
+        || Environment.GetEnvironmentVariable("CELESTE_ECHO_NATIVE") == "1"
+        || AppSettingsStore.Load().EchoNativePlayback;
+
+    private static bool IsEchoSupportedExtension(string path)
+        => Path.GetExtension(path).ToLowerInvariant() is
+            ".flac" or ".mp3" or ".m4a" or ".wav" or ".aiff" or ".aif"
+            or ".ogg" or ".opus" or ".ape" or ".wv" or ".tta" or ".tak"
+            or ".aac" or ".ac3" or ".eac3" or ".caf" or ".au" or ".mka"
+            or ".mp2" or ".mpc" or ".amr";
 
     internal Task<bool> PlayMainTrackAsync(string path, Action<string>? status, double startSeconds, double lengthSeconds,
         bool allowEcho, (double TrackGainDb, double AlbumGainDb, double Peak) replayGainTags)
@@ -60,16 +88,15 @@ public sealed partial class AudioPlaybackEngine
     private async Task<bool> TryPlayEchoAsync(string path, int request, ReplayGainState replayGain,
         (double TrackGainDb, double AlbumGainDb, double Peak) replayGainTags, CancellationToken cancellationToken)
     {
-        if (_outputMode != HiFiOutputBackend.OutputMode.WasapiShared
+        if (!IsEchoSupportedExtension(path)
             || _hifiOut?.IsBypassAll == true
-            || Path.GetExtension(path).ToLowerInvariant() is not (".flac" or ".mp3" or ".m4a")
             || !File.Exists(path))
             return false;
 
         var host = Path.Combine(AppContext.BaseDirectory, "Assets", "echo-host", "echo-audio-host.exe");
         if (!File.Exists(host))
         {
-            StartupLog.Write("[ECHO 共享] 候选宿主缺失，使用现有播放路径");
+            StartupLog.Write("[ECHO] 候选宿主缺失，使用现有播放路径");
             return false;
         }
 
@@ -77,37 +104,55 @@ public sealed partial class AudioPlaybackEngine
         bool started = false;
         try
         {
-            if (!EchoDspCompatible(AppSettingsStore.Load()))
+            var appSettings = AppSettingsStore.Load();
+            if (!EchoDspCompatible(appSettings))
             {
-                StartupLog.Write("[ECHO 共享] 当前 DSP 或播放设置使用现有播放路径");
+                StartupLog.Write("[ECHO] 当前 DSP 或播放设置使用现有播放路径");
                 return false;
             }
 
-            // ECHO uses the console endpoint. Only opt in when it matches the user's current output.
-            using var devices = new MMDeviceEnumerator();
-            using var endpoint = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
-            var expected = _devicePreference ?? HiFiOutputBackend.GetDefaultWasapiDeviceId();
-            if (!string.Equals(endpoint.ID, expected, StringComparison.OrdinalIgnoreCase))
+            var mode = _outputMode;
+            string modeArg = mode switch
             {
-                StartupLog.Write("[ECHO 共享] 当前输出和 ECHO 默认端点不同，使用现有播放路径");
-                return false;
-            }
-
+                HiFiOutputBackend.OutputMode.WasapiExclusive => "exclusive",
+                HiFiOutputBackend.OutputMode.Asio => "asio",
+                _ => "shared"
+            };
+            string? targetDeviceId = null;
+            string? targetDeviceName = null;
+            string endpointDisplayName = string.Empty;
             int mixSampleRate = 48000;
-            try
+
+            if (mode == HiFiOutputBackend.OutputMode.Asio)
             {
-                int endpointRate = endpoint.AudioClient.MixFormat.SampleRate;
-                if (endpointRate > 0) mixSampleRate = endpointRate;
+                targetDeviceId = _devicePreference;
+                targetDeviceName = _devicePreference;
+                endpointDisplayName = string.IsNullOrWhiteSpace(_devicePreference) ? "ASIO 默认驱动" : _devicePreference;
             }
-            catch { }
+            else
+            {
+                using var devices = new MMDeviceEnumerator();
+                using var endpoint = !string.IsNullOrWhiteSpace(_devicePreference)
+                    ? devices.GetDevice(_devicePreference)
+                    : devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
+                targetDeviceId = endpoint.ID;
+                targetDeviceName = endpoint.FriendlyName;
+                endpointDisplayName = endpoint.FriendlyName;
+                try
+                {
+                    int endpointRate = endpoint.AudioClient.MixFormat.SampleRate;
+                    if (endpointRate > 0) mixSampleRate = endpointRate;
+                }
+                catch { }
+            }
 
             StopNativeDsd();
             _hifiOut ??= _backendFactory();
             _hifiOut.Stop();
             StopCore();
             var player = new EchoHostPlayer(host);
-            session = new EchoPlayback(player, path, mixSampleRate, replayGainTags);
-            session.Format.DeviceEndpointName = endpoint.FriendlyName;
+            session = new EchoPlayback(player, path, mode, mixSampleRate, replayGainTags);
+            session.Format.DeviceEndpointName = endpointDisplayName;
             var owned = session;
             player.PositionChanged += seconds => EchoPosition(owned, seconds);
             player.Ended += () => EchoEnded(owned);
@@ -138,11 +183,13 @@ public sealed partial class AudioPlaybackEngine
             _hifiOut.SetChannelBalance(balance);
             _hifiOut.SetRack(rack);
             _hifiOut.SetRoomCorrection(room);
+            float startVolume = mode == HiFiOutputBackend.OutputMode.WasapiShared || SoftwareVolumeEnabled
+                ? (float)_userVolume : 1.0f;
             // Apply attenuation and rack modules before opening the device and before the first PCM is submitted.
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             startup.CancelAfter(TimeSpan.FromSeconds(5));
-            if (!await player.ConfigureDeviceAsync("shared").WaitAsync(startup.Token).ConfigureAwait(false)
-                || !await player.SetVolumeAsync((float)_userVolume).WaitAsync(startup.Token).ConfigureAwait(false)
+            if (!await player.ConfigureDeviceAsync(modeArg, targetDeviceId, targetDeviceName).WaitAsync(startup.Token).ConfigureAwait(false)
+                || !await player.SetVolumeAsync(startVolume).WaitAsync(startup.Token).ConfigureAwait(false)
                 || !await UpdateEchoEqAsync(owned, curve).WaitAsync(startup.Token).ConfigureAwait(false)
                 || !await UpdateEchoSafetyAsync(owned, safety).WaitAsync(startup.Token).ConfigureAwait(false)
                 || !await UpdateEchoChannelBalanceAsync(owned, balance).WaitAsync(startup.Token).ConfigureAwait(false)
@@ -230,7 +277,7 @@ public sealed partial class AudioPlaybackEngine
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(nextPath)
-            || Path.GetExtension(nextPath).ToLowerInvariant() is not (".flac" or ".mp3" or ".m4a")
+            || !IsEchoSupportedExtension(nextPath)
             || !File.Exists(nextPath))
         {
             return false;

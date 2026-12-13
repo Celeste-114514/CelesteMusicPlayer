@@ -81,7 +81,24 @@ try
         && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0,
         "设备枚举未返回可用设备：" + devices.GetRawText());
     Console.WriteLine($"PASS 设备枚举（{list.GetArrayLength()} 台）");
-    await CheckCommandAsync("ConfigureDeviceAsync", "shared");
+    string? defaultDevId = null;
+    string? defaultDevName = null;
+    foreach (var dev in list.EnumerateArray())
+    {
+        if (dev.TryGetProperty("isDefault", out var isDef) && isDef.ValueKind == JsonValueKind.True)
+        {
+            if (dev.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String) defaultDevId = idProp.GetString();
+            if (dev.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String) defaultDevName = nameProp.GetString();
+            break;
+        }
+    }
+    await CheckCommandAsync("ConfigureDeviceAsync", "shared", defaultDevId, defaultDevName, 0);
+    // 验证 A5 设置开关 Clone 同步（铁律防漏拷贝）
+    var cloneMethod = typeof(AppSettingsStore).GetMethod("Clone", BindingFlags.Static | BindingFlags.NonPublic)
+        ?? throw new MissingMethodException(nameof(AppSettingsStore), "Clone");
+    var cloneCheck = (AppSettingsState)cloneMethod.Invoke(null, [new AppSettingsState { EchoNativePlayback = true }])!;
+    Require(cloneCheck.EchoNativePlayback, "AppSettingsStore.Clone 未同步 EchoNativePlayback");
+    Console.WriteLine("PASS 指定声卡配置与 EchoNativePlayback 设置克隆校验");
     await CheckCommandAsync("SetVolumeAsync", 0.1f);
     var replayGainTags = (-6.0, -3.0, 1.0);
     await CheckCommandAsync("SetReplayGainAsync", new ReplayGainState { Mode = ReplayGainMode.Track }, replayGainTags);
@@ -269,7 +286,7 @@ try
         HookG("LogLine", new Action<string>(line => Console.WriteLine("  [无缝宿主] " + line)));
 
         playerType.GetMethod("EnsureStarted", Members)!.Invoke(gaplessPlayer, null);
-        Require(await CallGAsync<bool>("ConfigureDeviceAsync", "shared"), "无缝宿主 ConfigureDeviceAsync 失败");
+        Require(await CallGAsync<bool>("ConfigureDeviceAsync", "shared", null, null, 0), "无缝宿主 ConfigureDeviceAsync 失败");
         Require(await CallGAsync<bool>("SetVolumeAsync", 0.1f), "无缝宿主 SetVolumeAsync 失败");
         double gaplessTail = duration - 2.0;
         long gaplessStart = Stopwatch.GetTimestamp();
