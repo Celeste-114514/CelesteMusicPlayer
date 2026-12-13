@@ -399,7 +399,19 @@ namespace CelesteMusicPlayer
                 case "tags":
                     if (msg.TryGetProperty("operation", out var tagOperation) && tagOperation.GetString() == "addPaths")
                         return await AddTagPathsAsync(msg).ConfigureAwait(false);
-                    return await RunOnUiAsync(() => _owner.WebTagsAsync(msg, _trackIndex)).ConfigureAwait(false);
+                    return await RunOnUiAsync(async () =>
+                    {
+                        var result = await _owner.WebTagsAsync(msg, _trackIndex);
+                        if (result is TagRenameResult renamed)
+                        {
+                            foreach (var pair in renamed.remap)
+                            {
+                                if (_trackIndex.TryRemove(pair.Key, out var item)) _trackIndex[pair.Value] = item;
+                                if (_tagWorkspace.TryRemove(pair.Key, out var local)) _tagWorkspace[pair.Value] = local;
+                            }
+                        }
+                        return result;
+                    }).ConfigureAwait(false);
 
                 case "trackAction":
                     return await RunOnUiAsync(() => _owner.WebTrackActionAsync(msg, this)).ConfigureAwait(false);

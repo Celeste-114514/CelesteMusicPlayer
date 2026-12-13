@@ -96,7 +96,7 @@ namespace CelesteMusicPlayer
         bool SaveToSongFolder,
         string LyricFolder);
 
-    public sealed record LyricBatchProgress(int Index, int Done, int Total, string Status);
+    public sealed record LyricBatchProgress(int Index, int Done, int Total, string Status, int Saved = 0, int Skipped = 0, int Failed = 0);
 
     public sealed record LyricBatchSummary(
         int Total, int Saved, int Skipped, int NoLyric, int NoMatch, int Failed, bool Canceled);
@@ -666,7 +666,7 @@ namespace CelesteMusicPlayer
                 }
 
                 LyricBatchSong song = songs[i];
-                progress?.Report(new LyricBatchProgress(i, i, songs.Count, "下载中…"));
+                progress?.Report(new LyricBatchProgress(i, i, songs.Count, "下载中…", saved, skipped, failed + noMatch + noLyric));
 
                 string status;
                 try
@@ -674,7 +674,7 @@ namespace CelesteMusicPlayer
                     if (options.SkipExisting && File.Exists(ResolveSidecarPath(song.FilePath, options)))
                     {
                         skipped++;
-                        progress?.Report(new LyricBatchProgress(i, i + 1, songs.Count, "已跳过"));
+                        progress?.Report(new LyricBatchProgress(i, i + 1, songs.Count, "已跳过", saved, skipped, failed + noMatch + noLyric));
                         continue;
                     }
 
@@ -684,7 +684,7 @@ namespace CelesteMusicPlayer
                     if (hits.Count == 0)
                     {
                         noMatch++;
-                        progress?.Report(new LyricBatchProgress(i, i + 1, songs.Count, "没找到"));
+                        progress?.Report(new LyricBatchProgress(i, i + 1, songs.Count, "没找到", saved, skipped, failed + noMatch + noLyric));
                         continue;
                     }
 
@@ -692,7 +692,7 @@ namespace CelesteMusicPlayer
                     if (best < 0)
                     {
                         noMatch++;
-                        progress?.Report(new LyricBatchProgress(i, i + 1, songs.Count, "没有匹配"));
+                        progress?.Report(new LyricBatchProgress(i, i + 1, songs.Count, "没有匹配", saved, skipped, failed + noMatch + noLyric));
                         continue;
                     }
 
@@ -701,7 +701,7 @@ namespace CelesteMusicPlayer
                     if (string.IsNullOrWhiteSpace(lyric))
                     {
                         noLyric++;
-                        progress?.Report(new LyricBatchProgress(i, i + 1, songs.Count, "无歌词"));
+                        progress?.Report(new LyricBatchProgress(i, i + 1, songs.Count, "无歌词", saved, skipped, failed + noMatch + noLyric));
                         continue;
                     }
 
@@ -731,7 +731,7 @@ namespace CelesteMusicPlayer
                     status = "出错";
                 }
 
-                progress?.Report(new LyricBatchProgress(i, i + 1, songs.Count, status));
+                progress?.Report(new LyricBatchProgress(i, i + 1, songs.Count, status, saved, skipped, failed + noMatch + noLyric));
             }
 
             return new LyricBatchSummary(songs.Count, saved, skipped, noLyric, noMatch, failed, canceled);

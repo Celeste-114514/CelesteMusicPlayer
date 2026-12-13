@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../bridge/pipe_client.dart';
 import '../models/library_models.dart';
 import '../models/tag_editor_model.dart';
+
+part 'tag_tools.dart';
 
 class TagEditorPage extends StatefulWidget {
   const TagEditorPage(
@@ -30,6 +33,21 @@ class _TagEditorPageState extends State<TagEditorPage> {
   bool showPaths = false, showCoverPath = false, lyrics = false, extras = false;
   String? error;
   int revision = -1;
+  final tools = _Tools();
+  bool compare = false;
+  void redraw(VoidCallback fn) => setState(fn);
+  Future<void> execute(Future<void> Function() action) async {
+    if (model.busy) return;
+    model.busy = true;
+    model.changed();
+    try {
+      await run(action);
+    } finally {
+      model.busy = false;
+      model.syncFields();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -40,6 +58,9 @@ class _TagEditorPageState extends State<TagEditorPage> {
 
   void update() {
     if (!mounted) return;
+    if (!model.busy &&
+        (tools.tab == '在线匹配' || tools.tab == '歌词搜索') &&
+        !listEquals(tools.selection, model.selected.toList())) fill();
     if (revision != model.revision) {
       revision = model.revision;
       for (final k in fields.keys) {
@@ -60,6 +81,7 @@ class _TagEditorPageState extends State<TagEditorPage> {
 
   @override
   void dispose() {
+    tools.dispose();
     model.removeListener(update);
     model.dispose();
     for (final c in fields.values) {
@@ -188,235 +210,272 @@ class _TagEditorPageState extends State<TagEditorPage> {
                                   color: Theme.of(context).colorScheme.error)),
                         if (model.busy) const LinearProgressIndicator(),
                       ])),
+              toolbar(),
+              if (tools.tab != null)
+                Flexible(
+                    flex: 3,
+                    child: SingleChildScrollView(
+                        key: ValueKey((tools.tab, tools.selectionVersion)),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: panel())),
               Expanded(
+                  flex: 5,
                   child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                    SizedBox(
-                        width: 320,
-                        child: Card(
-                            child: SingleChildScrollView(
-                                padding: const EdgeInsets.all(12),
-                                child: Column(children: [
-                                  for (final key in [
-                                    'title',
-                                    'artist',
-                                    'album',
-                                    'albumArtist'
-                                  ])
-                                    field(key),
-                                  Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        for (final key in [
-                                          'year',
-                                          'track',
-                                          'disc'
-                                        ])
-                                          Expanded(
-                                              child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                          right: 4),
-                                                  child: field(key)))
-                                      ]),
-                                  for (final key in [
-                                    'genre',
-                                    'composer',
-                                    'comment'
-                                  ])
-                                    field(key, lines: key == 'comment' ? 2 : 1),
-                                  TextButton(
-                                      onPressed: () =>
-                                          setState(() => lyrics = !lyrics),
-                                      child: Text(lyrics ? '收起歌词' : '展开歌词')),
-                                  if (lyrics) field('lyrics', lines: 6),
-                                  TextButton(
-                                      onPressed: () =>
-                                          setState(() => extras = !extras),
-                                      child: const Text('更多真实标签字段')),
-                                  if (extras)
-                                    for (final key in [
-                                      'trackCount',
-                                      'discCount',
-                                      'bpm',
-                                      'syncedLyrics'
-                                    ])
-                                      field(key,
-                                          lines: key == 'syncedLyrics' ? 4 : 1),
-                                  _EmbeddedCover(data: cover),
-                                  if (model.selected.length > 1)
-                                    const Text('显示首个选中曲目的内嵌封面'),
-                                  Wrap(children: [
-                                    TextButton(
-                                        onPressed: model.editable
-                                            ? () => setState(() =>
-                                                showCoverPath = !showCoverPath)
-                                            : null,
-                                        child: const Text('替换本地封面')),
-                                    TextButton(
-                                        onPressed: model.editable
-                                            ? () => run(() =>
-                                                model.cover('coverDelete'))
-                                            : null,
-                                        child: const Text('移除封面')),
-                                    TextButton(
-                                        onPressed: model.busy
-                                            ? null
-                                            : () => run(model.refresh),
-                                        child: const Text('刷新封面'))
-                                  ]),
-                                  if (showCoverPath)
-                                    Column(children: [
-                                      TextField(
-                                          controller: coverPath,
-                                          decoration: const InputDecoration(
-                                              labelText: '本地图片绝对路径')),
+                        SizedBox(
+                            width: 320,
+                            child: Card(
+                                child: SingleChildScrollView(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Column(children: [
+                                      for (final key in [
+                                        'title',
+                                        'artist',
+                                        'album',
+                                        'albumArtist'
+                                      ])
+                                        field(key),
+                                      Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            for (final key in [
+                                              'year',
+                                              'track',
+                                              'disc'
+                                            ])
+                                              Expanded(
+                                                  child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.only(
+                                                              right: 4),
+                                                      child: field(key)))
+                                          ]),
+                                      for (final key in [
+                                        'genre',
+                                        'composer',
+                                        'comment'
+                                      ])
+                                        field(key,
+                                            lines: key == 'comment' ? 2 : 1),
                                       TextButton(
-                                          onPressed: model.editable
-                                              ? () => run(() => model.cover(
-                                                  'coverSet',
-                                                  path: coverPath.text.trim()))
-                                              : null,
-                                          child: const Text('写入封面'))
-                                    ]),
-                                ])))),
-                    Expanded(
-                        child: Card(
-                            child: Column(children: [
-                      Row(children: [
-                        TextButton(
-                            onPressed: model.busy
-                                ? null
-                                : () => run(() => model.selectAll()),
-                            child: const Text('全选')),
-                        TextButton(
-                            onPressed: model.busy
-                                ? null
-                                : () =>
-                                    run(() => model.selectAll(invert: true)),
-                            child: const Text('反选')),
-                        if (model.rows.isEmpty) const Text('添加独立文件夹或文件开始编辑')
-                      ]),
-                      Expanded(
-                          child: LayoutBuilder(
-                              builder: (context, box) => SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: SizedBox(
-                                      width: 1510,
-                                      child: Column(children: [
-                                        SizedBox(
-                                            height: 38,
-                                            child: Row(children: [
-                                              SizedBox(
-                                                  width: 44,
-                                                  child: Checkbox(
-                                                      value: ids.isNotEmpty &&
-                                                          ids.every(model
-                                                              .selected
-                                                              .contains),
-                                                      onChanged: model.busy
-                                                          ? null
-                                                          : (_) => run(() =>
-                                                              model.selectAll(
-                                                                  invert: ids.every(model
+                                          onPressed: () =>
+                                              setState(() => lyrics = !lyrics),
+                                          child:
+                                              Text(lyrics ? '收起歌词' : '展开歌词')),
+                                      if (lyrics) field('lyrics', lines: 6),
+                                      TextButton(
+                                          onPressed: () =>
+                                              setState(() => extras = !extras),
+                                          child: const Text('更多真实标签字段')),
+                                      if (extras)
+                                        for (final key in [
+                                          'trackCount',
+                                          'discCount',
+                                          'bpm',
+                                          'syncedLyrics'
+                                        ])
+                                          field(key,
+                                              lines: key == 'syncedLyrics'
+                                                  ? 4
+                                                  : 1),
+                                      _EmbeddedCover(data: cover),
+                                      if (model.selected.length > 1)
+                                        const Text('显示首个选中曲目的内嵌封面'),
+                                      Wrap(children: [
+                                        TextButton(
+                                            onPressed: model.editable
+                                                ? () => setState(() =>
+                                                    showCoverPath =
+                                                        !showCoverPath)
+                                                : null,
+                                            child: const Text('替换本地封面')),
+                                        TextButton(
+                                            onPressed: model.editable
+                                                ? () => run(() =>
+                                                    model.cover('coverDelete'))
+                                                : null,
+                                            child: const Text('移除封面')),
+                                        TextButton(
+                                            onPressed: model.busy
+                                                ? null
+                                                : () => run(model.refresh),
+                                            child: const Text('刷新封面'))
+                                      ]),
+                                      if (showCoverPath)
+                                        Column(children: [
+                                          TextField(
+                                              controller: coverPath,
+                                              decoration: const InputDecoration(
+                                                  labelText: '本地图片绝对路径')),
+                                          TextButton(
+                                              onPressed: model.editable
+                                                  ? () => run(() => model.cover(
+                                                      'coverSet',
+                                                      path: coverPath.text
+                                                          .trim()))
+                                                  : null,
+                                              child: const Text('写入封面'))
+                                        ]),
+                                    ])))),
+                        Expanded(
+                            child: Card(
+                                child: Column(children: [
+                          Row(children: [
+                            TextButton(
+                                onPressed: model.busy
+                                    ? null
+                                    : () => run(() => model.selectAll()),
+                                child: const Text('全选')),
+                            TextButton(
+                                onPressed: model.busy
+                                    ? null
+                                    : () => run(
+                                        () => model.selectAll(invert: true)),
+                                child: const Text('反选')),
+                            if (model.rows.isEmpty) const Text('添加独立文件夹或文件开始编辑')
+                          ]),
+                          Expanded(
+                              child: LayoutBuilder(
+                                  builder: (context, box) =>
+                                      SingleChildScrollView(
+                                          scrollDirection: Axis.horizontal,
+                                          child: SizedBox(
+                                              width: 1510,
+                                              child: Column(children: [
+                                                SizedBox(
+                                                    height: 38,
+                                                    child: Row(children: [
+                                                      SizedBox(
+                                                          width: 44,
+                                                          child: Checkbox(
+                                                              value: ids
+                                                                      .isNotEmpty &&
+                                                                  ids.every(model
                                                                       .selected
-                                                                      .contains))))),
-                                              header('状态', 'dirty', 44),
-                                              header('文件名', 'file', 210),
-                                              header('标题', 'title', 220),
-                                              header('艺术家', 'artist', 180),
-                                              header('专辑', 'album', 220),
-                                              header('轨道', 'track', 70),
-                                              header('年份', 'year', 80),
-                                              header('流派', 'genre', 130),
-                                              header('格式', 'format', 100),
-                                              header('时长', 'duration', 110)
-                                            ])),
-                                        Expanded(
-                                            child: ListView.builder(
-                                                itemExtent: 36,
-                                                itemCount: ids.length,
-                                                itemBuilder: (context, i) {
-                                                  final id = ids[i];
-                                                  return GestureDetector(
-                                                      key: ValueKey(
-                                                          'tag-row-$id'),
-                                                      behavior: HitTestBehavior
-                                                          .opaque,
-                                                      onTap: () => run(() => model.select(
-                                                          id,
-                                                          ctrl: HardwareKeyboard
-                                                              .instance
-                                                              .isControlPressed,
-                                                          shift: HardwareKeyboard
-                                                              .instance
-                                                              .isShiftPressed)),
-                                                      onDoubleTap: () async {
-                                                        await run(() =>
-                                                            model.select(id));
-                                                        titleFocus
-                                                            .requestFocus();
-                                                      },
-                                                      child: ColoredBox(
-                                                          color: model.selected
-                                                                  .contains(id)
-                                                              ? Theme.of(
-                                                                      context)
-                                                                  .colorScheme
-                                                                  .secondaryContainer
-                                                              : Colors
-                                                                  .transparent,
-                                                          child: Row(children: [
-                                                            SizedBox(
-                                                                width: 44,
-                                                                child: Checkbox(
-                                                                    value: model
-                                                                        .selected
-                                                                        .contains(
-                                                                            id),
-                                                                    onChanged: model
-                                                                            .busy
-                                                                        ? null
-                                                                        : (_) => run(() => model.select(
+                                                                      .contains),
+                                                              onChanged: model
+                                                                      .busy
+                                                                  ? null
+                                                                  : (_) => run(() =>
+                                                                      model.selectAll(
+                                                                          invert: ids.every(model
+                                                                              .selected
+                                                                              .contains))))),
+                                                      header('状态', 'dirty', 44),
+                                                      header(
+                                                          '文件名', 'file', 210),
+                                                      header(
+                                                          '标题', 'title', 220),
+                                                      header(
+                                                          '艺术家', 'artist', 180),
+                                                      header(
+                                                          '专辑', 'album', 220),
+                                                      header('轨道', 'track', 70),
+                                                      header('年份', 'year', 80),
+                                                      header(
+                                                          '流派', 'genre', 130),
+                                                      header(
+                                                          '格式', 'format', 100),
+                                                      header(
+                                                          '时长', 'duration', 110)
+                                                    ])),
+                                                Expanded(
+                                                    child: ListView.builder(
+                                                        itemExtent: 36,
+                                                        itemCount: ids.length,
+                                                        itemBuilder:
+                                                            (context, i) {
+                                                          final id = ids[i];
+                                                          return GestureDetector(
+                                                              key: ValueKey(
+                                                                  'tag-row-$id'),
+                                                              behavior: HitTestBehavior
+                                                                  .opaque,
+                                                              onTap: () => run(() => model.select(
+                                                                  id,
+                                                                  ctrl: HardwareKeyboard
+                                                                      .instance
+                                                                      .isControlPressed,
+                                                                  shift: HardwareKeyboard
+                                                                      .instance
+                                                                      .isShiftPressed)),
+                                                              onDoubleTap:
+                                                                  () async {
+                                                                await run(() =>
+                                                                    model.select(
+                                                                        id));
+                                                                titleFocus
+                                                                    .requestFocus();
+                                                              },
+                                                              child: ColoredBox(
+                                                                  color: model
+                                                                          .selected
+                                                                          .contains(
+                                                                              id)
+                                                                      ? Theme.of(context)
+                                                                          .colorScheme
+                                                                          .secondaryContainer
+                                                                      : Colors
+                                                                          .transparent,
+                                                                  child: Row(
+                                                                      children: [
+                                                                        SizedBox(
+                                                                            width:
+                                                                                44,
+                                                                            child:
+                                                                                Checkbox(value: model.selected.contains(id), onChanged: model.busy ? null : (_) => run(() => model.select(id, toggle: true)))),
+                                                                        SizedBox(
+                                                                            width:
+                                                                                44,
+                                                                            child: model.drafts.containsKey(id)
+                                                                                ? const Icon(Icons.circle, size: 8)
+                                                                                : null),
+                                                                        cell(
                                                                             id,
-                                                                            toggle:
-                                                                                true)))),
-                                                            SizedBox(
-                                                                width: 44,
-                                                                child: model
-                                                                        .drafts
-                                                                        .containsKey(
-                                                                            id)
-                                                                    ? const Icon(
-                                                                        Icons
-                                                                            .circle,
-                                                                        size: 8)
-                                                                    : null),
-                                                            cell(id, 'file',
-                                                                210),
-                                                            cell(id, 'title',
-                                                                220),
-                                                            cell(id, 'artist',
-                                                                180),
-                                                            cell(id, 'album',
-                                                                220),
-                                                            cell(id, 'track',
-                                                                70),
-                                                            cell(
-                                                                id, 'year', 80),
-                                                            cell(id, 'genre',
-                                                                130),
-                                                            cell(id, 'format',
-                                                                100),
-                                                            cell(id, 'duration',
-                                                                110),
-                                                          ])));
-                                                })),
-                                      ]))))),
-                    ]))),
-                  ])),
+                                                                            'file',
+                                                                            210),
+                                                                        cell(
+                                                                            id,
+                                                                            'title',
+                                                                            220),
+                                                                        cell(
+                                                                            id,
+                                                                            'artist',
+                                                                            180),
+                                                                        cell(
+                                                                            id,
+                                                                            'album',
+                                                                            220),
+                                                                        cell(
+                                                                            id,
+                                                                            'track',
+                                                                            70),
+                                                                        cell(
+                                                                            id,
+                                                                            'year',
+                                                                            80),
+                                                                        cell(
+                                                                            id,
+                                                                            'genre',
+                                                                            130),
+                                                                        cell(
+                                                                            id,
+                                                                            'format',
+                                                                            100),
+                                                                        cell(
+                                                                            id,
+                                                                            'duration',
+                                                                            110),
+                                                                      ])));
+                                                        })),
+                                              ]))))),
+                        ]))),
+                      ])),
+              if (compare || model.drafts.isNotEmpty) comparison(),
+              if (compare && model.drafts.isNotEmpty)
+                Expanded(flex: 3, child: changes()),
             ]))));
   }
 
@@ -427,13 +486,16 @@ class _TagEditorPageState extends State<TagEditorPage> {
           child: Padding(
               padding: const EdgeInsets.all(6),
               child: Text(
-                  '$label${model.sortField == key ? (model.ascending ? " ?" : " ?") : ""}',
+                  '$label${model.sortField == key ? (model.ascending ? " ↑" : " ↓") : ""}',
                   maxLines: 1))));
   Widget cell(String id, String key, double width) => SizedBox(
       width: width,
       child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Text(model.value(id, key),
+          child: Text(
+              key == 'track' && model.value(id, 'trackCount').isNotEmpty
+                  ? '${model.value(id, key)}/${model.value(id, "trackCount")}'
+                  : model.value(id, key),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12))));

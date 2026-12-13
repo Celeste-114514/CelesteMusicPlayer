@@ -90,15 +90,93 @@ class TagEditorModel extends ChangeNotifier {
         text == '<保留>' ||
         text == '<keep>') return;
     for (final id in selected) {
-      final original = (tags[id]?[key] ?? '').toString();
-      if (text == original) {
-        drafts[id]?.remove(key);
-        if (drafts[id]?.isEmpty ?? false) drafts.remove(id);
-      } else {
-        (drafts[id] ??= {})[key] = text;
-      }
+      stage(id, key, text);
     }
     changed();
+  }
+
+  void stage(String id, String key, String text) {
+    if (!selected.contains(id) ||
+        !tagFields.containsKey(key) ||
+        key == 'syncedLyrics') return;
+    final original = (tags[id]?[key] ?? '').toString();
+    if (text == original) {
+      drafts[id]?.remove(key);
+      if (drafts[id]?.isEmpty ?? false) drafts.remove(id);
+    } else {
+      (drafts[id] ??= {})[key] = text;
+    }
+  }
+
+  void syncFields() {
+    revision++;
+    changed();
+  }
+
+  void revert(String id, String key) {
+    if (busy) return;
+    drafts[id]?.remove(key);
+    if (drafts[id]?.isEmpty ?? false) drafts.remove(id);
+    syncFields();
+  }
+
+  void number(int start, int digits, bool total, bool reset) {
+    if (!editable) return;
+    final ids = visible.where(selected.contains).toList();
+    final groups = <String, List<String>>{};
+    for (final id in ids) {
+      (groups[reset ? value(id, 'disc') : ''] ??= []).add(id);
+    }
+    for (final group in groups.values) {
+      for (var i = 0; i < group.length; i++) {
+        stage(group[i], 'track', (start + i).toString().padLeft(digits, '0'));
+        if (total) stage(group[i], 'trackCount', group.length.toString());
+      }
+    }
+    syncFields();
+  }
+
+  String filename(String id, String template) {
+    final file = value(id, 'file');
+    final ext = file.contains('.') ? file.substring(file.lastIndexOf('.')) : '';
+    final name = template
+        .replaceAllMapped(RegExp(r'%([a-zA-Z]+)%'), (m) => value(id, m[1]!))
+        .trim();
+    if (name.isEmpty || name.toLowerCase().endsWith(ext.toLowerCase()))
+      return name;
+    return name + ext;
+  }
+
+  Future<void> rename(String template) async {
+    final jobs = [
+      for (final id in selected) {'id': id, 'file': filename(id, template)}
+    ];
+    final data = await request('rename', {'rows': jobs});
+    final remap = data['remap'] as Map? ?? {};
+    client.clearCoverCache(selected);
+    for (final job in jobs) {
+      final id = job['id']!;
+      final next = remap[id]?.toString() ?? id;
+      final info = {'id': next, 'file': job['file']!};
+      rows[next] = rows.remove(id)!..addAll(info);
+      tags[next] = tags.remove(id)!..addAll(info);
+      if (drafts.containsKey(id)) drafts[next] = drafts.remove(id)!;
+      if (anchor == id) anchor = next;
+    }
+    selected
+      ..clear()
+      ..addAll(jobs.map((job) => remap[job['id']]?.toString() ?? job['id']!));
+    await readSelected();
+  }
+
+  Future<void> transform(Map<String, dynamic> options) async {
+    final data =
+        await request('batchTransform', {'ids': selected.toList(), ...options});
+    for (final row in data['rows'] as List) {
+      for (final entry in (row['fields'] as Map).entries) {
+        stage(row['id'], entry.key, entry.value.toString());
+      }
+    }
   }
 
   void filter(String text) {

@@ -15,6 +15,8 @@ using Windows.Storage.Streams;
 
 namespace CelesteMusicPlayer;
 
+internal sealed record TagRenameResult(bool ok, int count, Dictionary<string, string> remap);
+
 /// <summary>
 /// 网页标签编辑（<c>tags</c> 命令）需要宿主提供的能力。
 ///
@@ -455,7 +457,7 @@ internal sealed class WebTagService(IWebTagHost host)
 
     private static object OnlineCandidate(OnlineTagCandidate c, int index) => new
     {
-        index, title = c.Title, artist = c.Artist, album = c.Album, albumArtist = c.AlbumArtist, year = c.Year,
+        index, coverUrl = c.CoverUrl, title = c.Title, artist = c.Artist, album = c.Album, albumArtist = c.AlbumArtist, year = c.Year,
         track = c.Track, trackCount = c.TrackCount, disc = c.Disc, discCount = c.DiscCount, genre = c.Genre,
         source = c.SourceLabel, duration = c.DurationText
     };
@@ -525,7 +527,7 @@ internal sealed class WebTagService(IWebTagHost host)
                 MainWindow.InvalidateCoverCache(job.Old); host.OnTagsSaved(job.New);
             }
             host.SavePlayQueue();
-            return new { ok = true, count = jobs.Length, remap = tracks.Where(pair => pair.Key != WebTrackIdentity.Of(pair.Value)).ToDictionary(pair => pair.Key, pair => WebTrackIdentity.Of(pair.Value)) };
+            return new TagRenameResult(true, jobs.Length, tracks.Where(pair => pair.Key != WebTrackIdentity.Of(pair.Value)).ToDictionary(pair => pair.Key, pair => WebTrackIdentity.Of(pair.Value)));
         }
         finally { WebTagFileService.ReleaseWriteGate(); }
     }
