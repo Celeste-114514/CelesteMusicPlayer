@@ -120,7 +120,7 @@ void main() {
   }
 
   testWidgets(
-      'eight root settings entries and cache/system pages stay separate',
+      'seven root settings entries and cache/system pages stay separate',
       (tester) async {
     final client = Pack2Client();
     await mount(
@@ -137,16 +137,18 @@ void main() {
             albumCount: 0,
             client: client));
     for (final label in [
-      '界面与外观',
-      '播放与音频',
-      'DSP 与参数 EQ',
+      '自定义与外观',
+      '播放与音频输出',
       '歌词与封面',
-      '管理媒体源',
-      '离线、缓存与在线服务',
+      '媒体源与曲库',
+      '缓存与在线服务',
       '常规、快捷键与系统',
-      '高级与关于'
+      '备份、诊断与关于'
     ]) {
-      expect(find.text(label), findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byType(ListTile), matching: find.text(label)),
+          findsWidgets);
     }
     await mount(
         tester,

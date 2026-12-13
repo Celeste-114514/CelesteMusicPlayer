@@ -1,3 +1,6 @@
+import 'dart:io';
+import '../window/native_file_picker.dart';
+import 'inline_choice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/ui_profile.dart';
@@ -6,7 +9,7 @@ import '../widgets/artwork_generator.dart';
 
 class InterfaceCustomizerPage extends StatelessWidget {
   final UiProfileController? controller;
-  final VoidCallback onBack;
+  final VoidCallback? onBack;
   const InterfaceCustomizerPage(
       {super.key, this.controller, required this.onBack});
   @override
@@ -33,24 +36,13 @@ class InterfaceCustomizerPage extends StatelessWidget {
                           ]))));
           Widget select(String label, String key, List<String> values,
                   List<String> labels) =>
-              Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 16,
-                      children: [
-                        Text(label),
-                        DropdownButton<String>(
-                            value: p.toJson()[key],
-                            items: [
-                              for (var i = 0; i < values.length; i++)
-                                DropdownMenuItem(
-                                    value: values[i], child: Text(labels[i]))
-                            ],
-                            onChanged: (v) {
-                              if (v != null) c.patch({key: v});
-                            })
-                      ]));
+              inlineChoice<String>(
+                  label,
+                  p.toJson()[key],
+                  {
+                    for (var i = 0; i < values.length; i++) values[i]: labels[i]
+                  },
+                  (v) => c.patch({key: v}));
           Widget toggle(String label, String key) => SwitchListTile(
               title: Text(label),
               value: p.toJson()[key],
@@ -77,6 +69,22 @@ class InterfaceCustomizerPage extends StatelessWidget {
                                     ])),
                             actions: [
                               TextButton(
+                                  onPressed: () async {
+                                    try {
+                                      final path = await NativeFilePicker.open(
+                                          '导入界面 JSON', ['json']);
+                                      if (path == null || !ctx.mounted) return;
+                                      final text =
+                                          await File(path).readAsString();
+                                      if (!ctx.mounted) return;
+                                      c.importJson(text);
+                                      Navigator.pop(ctx);
+                                    } catch (e) {
+                                      if (ctx.mounted) set(() => error = '$e');
+                                    }
+                                  },
+                                  child: const Text('导入 JSON 文件')),
+                              TextButton(
                                   onPressed: () => Navigator.pop(ctx),
                                   child: const Text('取消')),
                               FilledButton(
@@ -98,10 +106,12 @@ class InterfaceCustomizerPage extends StatelessWidget {
               p, MediaQuery.platformBrightnessOf(context),
               dynamicCoverSeed: c.dynamicCoverSeed);
           return Column(children: [
-            Row(children: [
-              IconButton(onPressed: onBack, icon: const Icon(Icons.arrow_back)),
-              const Text('界面与外观')
-            ]),
+            if (onBack != null)
+              Row(children: [
+                IconButton(
+                    onPressed: onBack, icon: const Icon(Icons.arrow_back)),
+                const Text('自定义与外观')
+              ]),
             Expanded(
                 child: ListView(padding: const EdgeInsets.all(18), children: [
               if (c.error != null) Text(c.error!),
@@ -121,6 +131,20 @@ class InterfaceCustomizerPage extends StatelessWidget {
                               const SnackBar(content: Text('界面 JSON 已复制')));
                       },
                       child: const Text('导出 JSON')),
+                  TextButton(
+                      onPressed: () async {
+                        try {
+                          final path = await NativeFilePicker.save(
+                              '导出界面 JSON', 'json', 'celeste-interface');
+                          if (path != null)
+                            await File(path).writeAsString(p.encode());
+                        } catch (e) {
+                          if (context.mounted)
+                            ScaffoldMessenger.of(context)
+                                .showSnackBar(SnackBar(content: Text('$e')));
+                        }
+                      },
+                      child: const Text('导出 JSON 文件')),
                   TextButton(onPressed: c.reset, child: const Text('恢复默认'))
                 ])
               ]),
@@ -290,24 +314,23 @@ class InterfaceCustomizerPage extends StatelessWidget {
                                           .toList()
                                     })),
                             title: Text(s.title),
-                            trailing: Padding(
+                            subtitle: Padding(
                                 padding: const EdgeInsets.only(right: 28),
-                                child: DropdownButton<String>(
-                                    value: s.style,
-                                    items: [
+                                child: inlineChoice<String>(
+                                    '区块样式',
+                                    s.style,
+                                    {
                                       for (final (i, style)
                                           in sectionStyles.indexed)
-                                        DropdownMenuItem(
-                                            value: style,
-                                            child: Text([
-                                              '封面墙',
-                                              '横向大卡',
-                                              '宽幅横条',
-                                              '紧凑横条',
-                                              '列表'
-                                            ][i]))
-                                    ],
-                                    onChanged: (style) => c.patch({
+                                        style: [
+                                          '封面墙',
+                                          '横向大卡',
+                                          '宽幅横条',
+                                          '紧凑横条',
+                                          '列表'
+                                        ][i]
+                                    },
+                                    (style) => c.patch({
                                           'homeSections': p.homeSections
                                               .map((v) => (v.id == s.id
                                                       ? v.copyWith(style: style)

@@ -226,11 +226,13 @@ void main() {
         AudioSettingsPage(
             client: client, palette: SymfoniumPalette.dark, onOpenDsp: () {}),
         brightness: Brightness.dark);
-    final sleep = find.byWidgetPredicate((w) =>
-        w is DropdownButtonFormField<int> && w.decoration.labelText == '睡眠定时器');
+    final sleep = find.text('睡眠定时器');
     await tester.ensureVisible(sleep);
     await tester.pumpAndSettle();
-    tester.widget<DropdownButtonFormField<int>>(sleep).onChanged!(45);
+    await tester.tap(sleep);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('45 分钟'));
+    await tester.tap(find.text('45 分钟'));
     await tester.pumpAndSettle();
     expect(
         client.calls,
@@ -372,8 +374,7 @@ void main() {
         contains(allOf(containsPair('operation', 'rackMove'),
             containsPair('index', 0), containsPair('delta', 1))));
   });
-  testWidgets('settings routes playback and first level DSP entry to new pages',
-      (tester) async {
+  testWidgets('settings opens DSP from playback', (tester) async {
     final client = AudioDspClient();
     await host(
         tester,
@@ -388,12 +389,12 @@ void main() {
             onRefreshAudioReadout: () {},
             trackCount: 0,
             albumCount: 0));
-    await tester.tap(find.text('播放与音频'));
+    await tester.tap(find.text('播放与音频输出'));
     await tester.pumpAndSettle();
     expect(find.byType(AudioSettingsPage), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.arrow_back));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('DSP 与参数 EQ'));
+    final dsp = find.textContaining('打开 12 项 DSP');
+    await tester.ensureVisible(dsp);
+    await tester.tap(dsp);
     await tester.pumpAndSettle();
     expect(find.byType(DspPage), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

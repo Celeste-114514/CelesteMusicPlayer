@@ -1,3 +1,4 @@
+import 'inline_choice.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../bridge/pipe_client.dart';
@@ -110,6 +111,7 @@ class _AudioSettingsPageState extends State<AudioSettingsPage> {
       toggle(label, prefs[name] == true, (v) => pref(name, v));
   @override
   Widget build(BuildContext context) {
+    String display(String text) => text.replaceAll('ECHO', '原生音频');
     final p = widget.palette;
     final mode = settings['selectedMode']?.toString() ?? 'Shared';
     return Material(
@@ -119,8 +121,11 @@ class _AudioSettingsPageState extends State<AudioSettingsPage> {
             if (widget.onBack != null)
               IconButton(
                   onPressed: widget.onBack, icon: const Icon(Icons.arrow_back)),
-            const Expanded(
-                child: Text('播放与音频设置', style: TextStyle(fontSize: 24))),
+            if (widget.onBack == null)
+              const Spacer()
+            else
+              const Expanded(
+                  child: Text('播放与音频输出', style: TextStyle(fontSize: 24))),
             IconButton(
                 tooltip: '刷新音频状态',
                 onPressed: busy ? null : load,
@@ -128,7 +133,7 @@ class _AudioSettingsPageState extends State<AudioSettingsPage> {
           ]),
           if (busy) const LinearProgressIndicator(),
           if (error != null)
-            Text(error!,
+            Text(display(error!),
                 style: TextStyle(color: Theme.of(context).colorScheme.error)),
           AudioCard(palette: p, title: '实时音频信号链路', children: [
             Chip(
@@ -137,8 +142,8 @@ class _AudioSettingsPageState extends State<AudioSettingsPage> {
                         ? 'Bit-Perfect · 已确认'
                         : 'Bit-Perfect · 未达成')
                     : 'Bit-Perfect · 待确认')),
-            Text('${chain['verdictReason'] ?? '等待后端确认'}'),
-            Text('${chain['summaryLine'] ?? '—'}'),
+            Text(display('${chain['verdictReason'] ?? '等待后端确认'}')),
+            Text(display('${chain['summaryLine'] ?? '—'}')),
             const SizedBox(height: 12),
             SizedBox(
                 height: 140,
@@ -161,12 +166,12 @@ class _AudioSettingsPageState extends State<AudioSettingsPage> {
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('${n['title']}',
+                                Text(display('${n['title']}'),
                                     style: TextStyle(
                                         color: color,
                                         fontWeight: FontWeight.bold)),
-                                Text('${n['stateText'] ?? ''}'),
-                                Text('${n['detail'] ?? ''}'),
+                                Text(display('${n['stateText'] ?? ''}')),
+                                Text(display('${n['detail'] ?? ''}')),
                                 if (n['latencyMs'] != null)
                                   Text('${n['latencyMs']} ms')
                               ]));
@@ -174,11 +179,11 @@ class _AudioSettingsPageState extends State<AudioSettingsPage> {
             ExpansionTile(title: const Text('详细技术字段与诊断'), children: [
               for (final key in ['fields', 'dacFields', 'stabilityFields'])
                 ...audioRows(chain[key]).map((f) => ListTile(
-                    title: Text('${f['label']}: ${f['value'] ?? '—'}'),
-                    subtitle: Text('${f['note'] ?? ''}'))),
+                    title: Text(display('${f['label']}: ${f['value'] ?? '—'}')),
+                    subtitle: Text(display('${f['note'] ?? ''}')))),
               ...audioRows(chain['diagnostics']).map((d) => ListTile(
-                  title: Text('${d['category']} · ${d['title']}'),
-                  subtitle: Text('${d['reason']}\n${d['advice']}'))),
+                  title: Text(display('${d['category']} · ${d['title']}')),
+                  subtitle: Text(display('${d['reason']}\n${d['advice']}')))),
             ]),
           ]),
           AudioCard(palette: p, title: '输出设备与模式', children: [
@@ -197,12 +202,12 @@ class _AudioSettingsPageState extends State<AudioSettingsPage> {
                             ? null
                             : (_) => change('setMode', {'mode': e.key})))
                     .toList()),
-            audioSelect<String>(
+            inlineChoice<String>(
                 '输出设备',
                 settings['selectedDeviceId']?.toString(),
                 {
                   for (final d in audioRows(settings['devices']))
-                    '${d['id']}': '${d['name']}'
+                    '${d['id']}': display('${d['name']}')
                 },
                 busy
                     ? null
@@ -226,7 +231,7 @@ class _AudioSettingsPageState extends State<AudioSettingsPage> {
             const Text('引擎、解码和缓冲设置在下一次起播时生效。'),
             const SizedBox(height: 12),
             const Text('解码与 DSD'),
-            audioSelect<String>(
+            inlineChoice<String>(
                 'DSD 输出方式',
                 prefs['DsdOutputMode']?.toString(),
                 const {
@@ -235,7 +240,7 @@ class _AudioSettingsPageState extends State<AudioSettingsPage> {
                   'Native': 'ASIO 原生 DSD'
                 },
                 busy ? null : (v) => pref('DsdOutputMode', v)),
-            audioSelect<String>(
+            inlineChoice<String>(
                 'DoP 容器摆位',
                 prefs['DopContainerMode']?.toString(),
                 const {'Packed24': '24位紧凑', 'Container32': '32位标准集装箱'},
@@ -269,7 +274,7 @@ class _AudioSettingsPageState extends State<AudioSettingsPage> {
                 step: 250,
                 enabled: !busy,
                 onCommit: (v) => pref('CrossfadeMs', v.round())),
-            Text('${settings['abHint'] ?? 'A-B 循环'}'),
+            Text(display('${settings['abHint'] ?? 'A-B 循环'}')),
             Wrap(
                 spacing: 8,
                 children: {
@@ -284,7 +289,7 @@ class _AudioSettingsPageState extends State<AudioSettingsPage> {
                             busy ? null : () => change('ab', {'action': e.key}),
                         child: Text(e.value)))
                     .toList()),
-            audioSelect<int>(
+            inlineChoice<int>(
                 '睡眠定时器',
                 settings['sleepSelection'] == 8 &&
                         settings['sleepMinutes'] == 45

@@ -1,3 +1,4 @@
+import 'settings_search_index.dart';
 import 'interface_customizer_page.dart';
 import 'settings_subpages.dart';
 import 'audio_settings_page.dart';
@@ -429,120 +430,215 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
   @override
   void didUpdateWidget(covariant SymfoniumSettingsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.client != oldWidget.client) {
+      defs = [];
+      requested = false;
+      if (search.text.trim().isNotEmpty) loadIndex();
+    }
     if (widget.initialSubPage != oldWidget.initialSubPage &&
         widget.initialSubPage != null) {
+      search.clear();
+      target = null;
       _subPage = widget.initialSubPage;
     }
   }
 
+  final search = TextEditingController();
+  String? target;
+  List<Map> defs = [];
+  bool requested = false;
+  Future<void> loadIndex() async {
+    final client = widget.client;
+    if (requested || client == null) return;
+    requested = true;
+    try {
+      final reply = await client.sendCommand('settings', {'operation': 'get'});
+      final data = reply['data'];
+      if (!mounted || widget.client != client) return;
+      if (data is Map && data['defs'] is List)
+        setState(() => defs = (data['defs'] as List).whereType<Map>().toList());
+      else
+        requested = false;
+    } catch (_) {
+      requested = false;
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
-    final p = widget.palette;
-    final Widget page = switch (_subPage) {
-      'lyrics' ||
-      'sources' ||
-      'cache' ||
-      'system' ||
-      'dsp' when widget.client == null =>
-        Column(children: [
-          SymfoniumSubHeader(
-              palette: p,
-              title: '设置',
-              icon: Icons.settings_outlined,
-              onBack: () => setState(() => _subPage = null)),
-          const Material(child: ListTile(title: Text('后台尚未连接，请连接后重试'))),
-        ]),
-      'interface' => KeyedSubtree(
-          key: const ValueKey('settings_interface'),
-          child: InterfaceCustomizerPage(
-              onBack: () => setState(() => _subPage = null))),
-      'playback' => KeyedSubtree(
-          key: const ValueKey('settings_playback'),
-          child: widget.client == null
-              ? _buildPlaybackSubPage(p)
-              : AudioSettingsPage(
-                  client: widget.client!,
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  void select(String? id, [String? item]) {
+    search.clear();
+    setState(() {
+      _subPage = id;
+      target = item;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final wide = box.maxWidth >= 760;
+        final p = widget.palette;
+        final id = _subPage == 'about' ? 'advanced' : _subPage ?? 'interface';
+        final selected = id == 'dsp' ? 'playback' : id;
+        final info = sections[selected] ?? sections['interface']!;
+        final query = search.text.trim();
+        final rail = Material(
+            color: p.rail,
+            child: Column(children: [
+              Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TextField(
+                      controller: search,
+                      onChanged: (v) {
+                        if (v.trim().isNotEmpty) loadIndex();
+                        setState(() {});
+                      },
+                      style: TextStyle(color: p.onBg),
+                      decoration: InputDecoration(
+                          isDense: true,
+                          filled: true,
+                          fillColor: p.surfaceHigh,
+                          hintText: '搜索设置项…',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          suffixIcon: search.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: '清空',
+                                  onPressed: () {
+                                    search.clear();
+                                    setState(() {});
+                                  },
+                                  icon: const Icon(Icons.clear)),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(24),
+                              borderSide: BorderSide.none)))),
+              Expanded(
+                  child: ListView(
+                      key: ValueKey(query),
+                      primary: false,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      children: [
+                    if (query.isEmpty)
+                      for (final e in sections.entries)
+                        ListTile(
+                            dense: true,
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 12),
+                            minLeadingWidth: 20,
+                            shape: const StadiumBorder(),
+                            selected: wide && selected == e.key,
+                            selectedColor: p.accent,
+                            selectedTileColor: p.surfaceHigh,
+                            textColor: p.onBg,
+                            iconColor: p.onBg,
+                            leading: Icon(e.value.$1, size: 20),
+                            title: Text(e.value.$2),
+                            subtitle: Text(e.value.$3,
+                                style: TextStyle(color: p.muted, fontSize: 11)),
+                            onTap: () => select(e.key))
+                    else
+                      ...results(query, p)
+                  ]))
+            ]));
+        if (!wide && _subPage == null) return rail;
+        final VoidCallback? back = wide ? null : () => select(null);
+        final Widget page = switch (id) {
+          'lyrics' ||
+          'sources' ||
+          'cache' ||
+          'system' ||
+          'dsp' when widget.client == null =>
+            Column(children: [
+              SymfoniumSubHeader(
                   palette: p,
-                  onBack: () => setState(() => _subPage = null),
-                  onOpenDsp: () => setState(() => _subPage = 'dsp'))),
-      'dsp' => DspPage(
-          client: widget.client!,
-          palette: p,
-          onBack: () => setState(() => _subPage = null)),
-      'lyrics' => LyricsSettingsPage(
-          client: widget.client!,
-          palette: p,
-          onBack: () => setState(() => _subPage = null)),
-      'sources' => MediaSourcesPage(
-          client: widget.client!,
-          palette: p,
-          onBack: () => setState(() => _subPage = null)),
-      'system' => GeneralSystemSettingsPage(
-          client: widget.client!,
-          palette: p,
-          onBack: () => setState(() => _subPage = null)),
-      'cache' => CacheOnlineSettingsPage(
-          client: widget.client!,
-          palette: p,
-          onBack: () => setState(() => _subPage = null)),
-      'about' || 'advanced' => widget.client == null
-          ? _buildAboutSubPage(p)
-          : AdvancedAboutPage(
+                  title: '设置',
+                  icon: Icons.settings_outlined,
+                  onBack: back),
+              const Material(child: ListTile(title: Text('后台尚未连接，请连接后重试'))),
+            ]),
+          'interface' => KeyedSubtree(
+              key: const ValueKey('settings_interface'),
+              child: InterfaceCustomizerPage(onBack: back)),
+          'playback' => KeyedSubtree(
+              key: const ValueKey('settings_playback'),
+              child: widget.client == null
+                  ? _buildPlaybackSubPage(p, back)
+                  : AudioSettingsPage(
+                      client: widget.client!,
+                      palette: p,
+                      onBack: back,
+                      onOpenDsp: () => select('dsp'))),
+          'dsp' => DspPage(
               client: widget.client!,
               palette: p,
-              onBack: () => setState(() => _subPage = null)),
-      _ => KeyedSubtree(
-          key: const ValueKey('settings_root'), child: _buildSettingsRoot(p)),
-    };
-
-    return CelestePageSwitcher(
-      kind: _subPage == null ? PageTransitionKind.pop : PageTransitionKind.push,
-      child: page,
-    );
+              onBack: () => select('playback')),
+          'lyrics' => LyricsSettingsPage(
+              client: widget.client!, palette: p, onBack: back),
+          'sources' =>
+            MediaSourcesPage(client: widget.client!, palette: p, onBack: back),
+          'system' => GeneralSystemSettingsPage(
+              client: widget.client!, palette: p, onBack: back),
+          'cache' => CacheOnlineSettingsPage(
+              client: widget.client!, palette: p, onBack: back),
+          'about' || 'advanced' => widget.client == null
+              ? _buildAboutSubPage(p, back)
+              : AdvancedAboutPage(
+                  client: widget.client!, palette: p, onBack: back),
+          _ => const SizedBox.shrink(),
+        };
+        final detail = Column(children: [
+          if (wide && id != 'dsp')
+            ListTile(
+                title: Text(info.$2,
+                    style: TextStyle(
+                        color: p.onBg,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600)),
+                subtitle: Text(info.$3, style: TextStyle(color: p.muted))),
+          if (target != null)
+            Material(
+                color: p.surfaceHigh,
+                child: ListTile(
+                    dense: true,
+                    leading: Icon(Icons.search, color: p.accent),
+                    title: Text('定位到「$target」'),
+                    trailing: IconButton(
+                        tooltip: '关闭定位提示',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => setState(() => target = null)))),
+          Expanded(child: KeyedSubtree(key: ValueKey(id), child: page))
+        ]);
+        if (!wide) return detail;
+        return Row(children: [
+          SizedBox(width: 240, child: rail),
+          VerticalDivider(width: 1, color: p.muted.withValues(alpha: .25)),
+          Expanded(child: detail)
+        ]);
+      });
+  Iterable<Widget> results(String query, SymfoniumPalette p) sync* {
+    bool found = false;
+    for (final e in sections.entries) {
+      final names = matches(e.key, query, defs).toList();
+      if (names.isEmpty) continue;
+      found = true;
+      yield Padding(
+          padding: const EdgeInsets.all(10),
+          child: Text(e.value.$2, style: TextStyle(color: p.accent)));
+      for (final name in names)
+        yield ListTile(
+            dense: true,
+            textColor: p.onBg,
+            title: Text(name),
+            onTap: () => select(e.key, name));
+    }
+    if (!found) yield const Center(child: Text('未找到相关设置'));
   }
 
-  Widget _buildSettingsRoot(SymfoniumPalette p) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
-      children: [
-        Row(
-          children: [
-            Text('Celeste',
-                style: TextStyle(
-                    color: p.onBg, fontSize: 18, fontWeight: FontWeight.w600)),
-            const Spacer(),
-            IconButton(
-              tooltip: '关于',
-              onPressed: () => setState(() => _subPage = 'about'),
-              icon: Icon(Icons.help_outline_rounded, color: p.muted, size: 20),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _groupTitle(p, '设置'),
-        _groupedCard(p, [
-          _SettingRowData(Icons.palette_outlined, '界面与外观', '主题、材质与页面自由编排',
-              () => setState(() => _subPage = 'interface')),
-          _SettingRowData(Icons.radio_outlined, '播放与音频', '音频引擎与输出链路',
-              () => setState(() => _subPage = 'playback')),
-          _SettingRowData(Icons.graphic_eq, 'DSP 与参数 EQ', '听音方案与参数均衡器',
-              () => setState(() => _subPage = 'dsp')),
-          _SettingRowData(Icons.lyrics_outlined, '歌词与封面', '歌词与封面获取',
-              () => setState(() => _subPage = 'lyrics')),
-          _SettingRowData(Icons.devices_outlined, '管理媒体源', '本地文件夹与 7 种网络源',
-              () => setState(() => _subPage = 'sources')),
-          _SettingRowData(Icons.storage_outlined, '离线、缓存与在线服务',
-              '缓存清理、在线搜索与 Last.fm', () => setState(() => _subPage = 'cache')),
-          _SettingRowData(Icons.keyboard_outlined, '常规、快捷键与系统',
-              '启动、热键与 Windows 系统集成', () => setState(() => _subPage = 'system')),
-          _SettingRowData(Icons.info_outline, '高级与关于', '备份、恢复、诊断与更新',
-              () => setState(() => _subPage = 'advanced')),
-        ]),
-      ],
-    );
-  }
-
-  Widget _buildPlaybackSubPage(SymfoniumPalette p) {
+  Widget _buildPlaybackSubPage(SymfoniumPalette p, VoidCallback? back) {
     final r = widget.audioReadout;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 18, 24),
@@ -550,7 +646,7 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
         SymfoniumSubHeader(
           palette: p,
           title: '播放与 音频链路',
-          onBack: () => setState(() => _subPage = null),
+          onBack: back,
           trailing: FilledButton.tonalIcon(
             onPressed: widget.onRefreshAudioReadout,
             icon: const Icon(Icons.refresh_rounded, size: 17),
@@ -596,14 +692,11 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
     );
   }
 
-  Widget _buildAboutSubPage(SymfoniumPalette p) {
+  Widget _buildAboutSubPage(SymfoniumPalette p, VoidCallback? back) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 18, 24),
       children: [
-        SymfoniumSubHeader(
-            palette: p,
-            title: '关于 Celeste',
-            onBack: () => setState(() => _subPage = null)),
+        SymfoniumSubHeader(palette: p, title: '关于 Celeste', onBack: back),
         _cardContainer(
           p,
           Padding(
@@ -640,30 +733,6 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
     );
   }
 
-  Widget _groupedCard(SymfoniumPalette p, List<_SettingRowData> items) {
-    return _cardContainer(
-      p,
-      Column(
-        children: [
-          for (int i = 0; i < items.length; i++) ...[
-            if (i > 0) _divider(p),
-            ListTile(
-              leading: Icon(items[i].icon,
-                  color: p.onBg.withValues(alpha: 0.82), size: 20),
-              title: Text(items[i].title,
-                  style: TextStyle(color: p.onBg, fontSize: 14)),
-              subtitle: items[i].subtitle != null
-                  ? Text(items[i].subtitle!,
-                      style: TextStyle(color: p.muted, fontSize: 12))
-                  : null,
-              onTap: items[i].onTap,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   Widget _cardContainer(SymfoniumPalette p, Widget child) {
     return Material(
       color: widget.isDark
@@ -674,16 +743,4 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
       child: child,
     );
   }
-
-  Widget _divider(SymfoniumPalette p) =>
-      Divider(height: 1, color: p.bg.withValues(alpha: 0.55));
-}
-
-class _SettingRowData {
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final VoidCallback? onTap;
-
-  const _SettingRowData(this.icon, this.title, this.subtitle, this.onTap);
 }

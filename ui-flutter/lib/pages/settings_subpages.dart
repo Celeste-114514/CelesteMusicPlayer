@@ -1,3 +1,6 @@
+import '../window/native_file_picker.dart';
+import 'inline_choice.dart';
+import 'settings_search_index.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -30,7 +33,7 @@ class MediaSourcesPage extends SettingsSubpage {
       required super.client,
       required super.palette,
       required super.onBack})
-      : super(section: 'sources', title: '管理媒体源');
+      : super(section: 'sources', title: '媒体源与曲库');
 }
 
 class CacheOnlineSettingsPage extends SettingsSubpage {
@@ -39,7 +42,7 @@ class CacheOnlineSettingsPage extends SettingsSubpage {
       required super.client,
       required super.palette,
       required super.onBack})
-      : super(section: 'cache', title: '离线、缓存与在线服务');
+      : super(section: 'cache', title: '缓存与在线服务');
 }
 
 class GeneralSystemSettingsPage extends SettingsSubpage {
@@ -57,14 +60,14 @@ class AdvancedAboutPage extends SettingsSubpage {
       required super.client,
       required super.palette,
       required super.onBack})
-      : super(section: 'advanced', title: '高级与关于');
+      : super(section: 'advanced', title: '备份、诊断与关于');
 }
 
 /// The host schema owns labels, ranges, enum values and persistence semantics.
 class SettingsSubpage extends StatefulWidget {
   final CelestePipeClient client;
   final SymfoniumPalette palette;
-  final VoidCallback onBack;
+  final VoidCallback? onBack;
   final String section, title;
   const SettingsSubpage(
       {super.key,
@@ -237,27 +240,6 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
       .toString()
       .replaceAll('ECHO', '原生音频')
       .replaceAll('（原生音频 风格）', '');
-  bool include(Map d) {
-    final id = '${d['id']}', group = '${d['group']}';
-    if (id.startsWith('Dsd') || id.startsWith('Dop')) return false;
-    return switch (widget.section) {
-      'lyrics' => group == 'lyrics' || group == 'desktopLyrics',
-      'sources' => group == 'library',
-      'system' => ['general', 'mini', 'system'].contains(group),
-      'cache' => group == 'storage' ||
-          [
-            'TranscodeCacheLimitMb',
-            'WebDavCacheLimitMb',
-            'OnlineSearchDefaultSource',
-            'EnableLastFm',
-            'LastFmNowPlaying',
-            'LastFmLeastSeconds',
-            'LastFmLeastPercent'
-          ].contains(id),
-      _ => false,
-    };
-  }
-
   Widget field(Map d) {
     final id = '${d['id']}', label = clean(d['label']);
     final value = (snapshot['values'] as Map? ?? {})[id];
@@ -318,6 +300,32 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
         onCommit: (v) => patch(id, step >= 1 ? v.round() : v),
       );
     }
+    if (d['kind'] == 'folder' || d['kind'] == 'file') {
+      final currentPath = clean(value);
+      final editable = !busy && d['readOnly'] != true;
+      return ListTile(
+        title: Text(label),
+        subtitle: Text([currentPath, clean(d['note'])].where((v) => v.isNotEmpty).join('\n')),
+        trailing: currentPath.isEmpty ? const Icon(Icons.folder_open) : IconButton(
+          tooltip: '清空路径',
+          onPressed: editable ? () => patch(id, '') : null,
+          icon: const Icon(Icons.clear),
+        ),
+        onTap: editable ? () => act(() async {
+          final path = d['kind'] == 'folder'
+              ? await NativeFilePicker.folder(label)
+              : await NativeFilePicker.open(label, id == 'DesktopLyricFontFile'
+                  ? ['ttf', 'otf', 'woff', 'woff2'] : NativeFilePicker.images);
+          if (path != null && mounted) {
+            final r = await settings('patch', {
+              'revision': snapshot['revision'],
+              'changes': {id: path}
+            });
+            if (r['conflict'] == true) throw StateError(r['message'].toString());
+          }
+        }) : null,
+      );
+    }
     return button(label, () async {
       final text = await input(label, value?.toString() ?? '');
       if (text == null || !mounted) return;
@@ -353,10 +361,11 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
                         : () => act(() => settings('folders',
                             {'action': 'remove', 'path': f['path']})))),
           button('添加本地媒体源', () async {
-            final path = await input('输入完整文件夹路径', '');
-            if (path != null && path.trim().isNotEmpty)
-              await act(() =>
-                  settings('folders', {'action': 'add', 'path': path.trim()}));
+            await act(() async {
+              final path = await NativeFilePicker.folder('添加本地媒体源');
+              if (path != null && mounted)
+                await settings('folders', {'action': 'add', 'path': path});
+            });
           }),
         ]),
         card('网络音乐源', [
@@ -535,30 +544,33 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
                   showResult: true))
         ]),
       ];
-  Future<void> exportPreferences() async {
-    final path = await input('备份文件完整路径（.json）', '');
-    if (path != null && path.isNotEmpty)
-      await act(() => settings('export', {'path': path}), showResult: true);
-  }
+  Future<void> exportPreferences() => act(() async {
+    final path = await NativeFilePicker.save('导出设置备份', 'json', 'celeste-settings');
+    if (path != null && mounted) await settings('export', {'path': path});
+  });
 
-  Future<void> importPreferences() async {
-    final path = await input('恢复文件完整路径（.json）', '');
-    if (path != null && path.isNotEmpty)
-      await act(() => settings('import', {'path': path}), showResult: true);
-  }
+  Future<void> importPreferences() => act(() async {
+    final path = await NativeFilePicker.open('恢复设置备份', ['json']);
+    if (path != null && mounted) {
+      final result = await settings('import', {'path': path});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(clean(result['message'] ?? '设置备份已恢复'))));
+    }
+  });
 
   @override
   Widget build(BuildContext context) {
     final defs = (snapshot['defs'] as List? ?? [])
         .whereType<Map>()
-        .where(include)
+        .where((d) => belongsTo(widget.section, d))
         .toList();
     return Column(children: [
-      SymfoniumSubHeader(
-          palette: widget.palette,
-          title: widget.title,
-          icon: Icons.settings_outlined,
-          onBack: widget.onBack),
+      if (widget.onBack != null)
+        SymfoniumSubHeader(
+            palette: widget.palette,
+            title: widget.title,
+            icon: Icons.settings_outlined,
+            onBack: widget.onBack),
       if (busy) const LinearProgressIndicator(),
       Expanded(
           child: loading
@@ -647,31 +659,37 @@ class _SourceDialogState extends State<_SourceDialog> {
             width: 480,
             child: SingleChildScrollView(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-              DropdownButtonFormField<String>(
-                  initialValue: provider,
-                  decoration: const InputDecoration(labelText: '来源类型'),
-                  items: [
-                    for (final e in networkProviders.entries)
-                      DropdownMenuItem(value: e.key, child: Text(e.value))
-                  ],
-                  onChanged: widget.source != null
+              inlineChoice<String>(
+                  '来源类型',
+                  provider,
+                  networkProviders,
+                  widget.source != null
                       ? null
-                      : (v) => setState(() => provider = v!)),
+                      : (v) => setState(() => provider = v)),
               if (['jellyfin', 'emby'].contains(provider))
-                DropdownButtonFormField<String>(
-                    initialValue: auth,
-                    decoration: const InputDecoration(labelText: '认证方式'),
-                    items: const [
-                      DropdownMenuItem(value: 'password', child: Text('密码')),
-                      DropdownMenuItem(value: 'token', child: Text('令牌'))
-                    ],
-                    onChanged: (v) => setState(() => auth = v!)),
+                inlineChoice<String>(
+                    '认证方式',
+                    auth,
+                    const {'password': '密码', 'token': '令牌'},
+                    (v) => setState(() => auth = v)),
               for (final key in visible)
                 TextField(
                     controller: fields[key],
                     obscureText: ['secret', 'clientSecret', 'refreshToken']
                         .contains(key),
                     decoration: InputDecoration(
+                        suffixIcon: mount && key == 'endpoint' ? IconButton(
+                          tooltip: '选择 Windows 文件夹',
+                          icon: const Icon(Icons.folder_open),
+                          onPressed: () async {
+                            try {
+                              final path = await NativeFilePicker.folder('选择 Windows 文件夹');
+                              if (mounted && path != null) fields[key]!.text = path;
+                            } catch (e) {
+                              if (mounted) setState(() => validationError = '$e');
+                            }
+                          },
+                        ) : null,
                         labelText: labels[key],
                         helperText: key == 'secret' &&
                                 widget.source?['hasSecret'] == true
@@ -774,7 +792,8 @@ class _InlineSettingSliderState extends State<_InlineSettingSlider> {
             min: widget.min,
             max: widget.max,
             divisions: divs,
-            onChanged: widget.enabled ? (n) => setState(() => _draft = n) : null,
+            onChanged:
+                widget.enabled ? (n) => setState(() => _draft = n) : null,
             onChangeEnd: widget.enabled
                 ? (n) {
                     setState(() => _draft = null);
