@@ -224,28 +224,43 @@ class SymfoniumHomePage extends StatelessWidget {
             key: ValueKey('home-section-${section.id}-${section.style}'),
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             sliver: SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: section.style == 'list'
-                        ? 1
-                        : section.style == 'banner'
-                            ? 2
-                            : section.style == 'strip'
-                                ? 3
-                                : section.style == 'bigCard'
-                                    ? 4
-                                    : profile.libraryColumns.clamp(4, 8),
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio:
-                        section.style == 'grid' || section.style == 'bigCard'
-                            ? 0.80
-                            : 1.0,
-                    mainAxisExtent: switch (section.style) {
-                      'list' => 72,
-                      'strip' => 80,
-                      'banner' => 140,
-                      _ => null
-                    }),
+                gridDelegate: switch (section.style) {
+                  'list' => const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 1,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 12,
+                      mainAxisExtent: 72,
+                    ),
+                  'strip' => const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 340,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 12,
+                      mainAxisExtent: 76,
+                    ),
+                  'banner' => const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 460,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      mainAxisExtent: 136,
+                    ),
+                  'bigCard' => const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 250,
+                      mainAxisSpacing: 14,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 0.80,
+                    ),
+                  _ => SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: switch (profile.libraryColumns) {
+                        <= 3 => 220,
+                        4 => 180,
+                        5 => 165,
+                        _ => 150,
+                      },
+                      mainAxisSpacing: 14,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 0.78,
+                    ),
+                },
                 delegate: SliverChildBuilderDelegate((c, i) => card(section, i),
                     childCount: (section.id == 'artists'
                             ? randomArtists.length

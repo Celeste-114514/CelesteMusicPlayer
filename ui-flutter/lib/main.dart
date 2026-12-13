@@ -872,10 +872,33 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       }
     }
 
+    Widget railIcon(String id) {
+      final isTabSelected = _pageStack.isEmpty &&
+          {'home': 0, 'library': 1, 'search': 2, 'settings': 3}[id] ==
+              _navIndex;
+      final isTagsSelected =
+          id == 'tags' && _pageStack.isNotEmpty && _pageStack.last is _TagEditorRoute;
+      final selected = isTabSelected || isTagsSelected;
+      return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: IconButton(
+              tooltip: navigationLabels[id],
+              style: IconButton.styleFrom(
+                  backgroundColor: selected ? p.tonal : Colors.transparent),
+              onPressed: () => open(id),
+              icon: Icon(icons[id],
+                  color: selected ? p.onBg : p.accent)));
+    }
+
+    final topItems = UiProfileController.instance.profile.navItems
+        .where((id) => id != 'settings' && id != 'tags')
+        .toList();
+
     return Container(
         width: 64,
         height: double.infinity,
         color: p.rail,
+        padding: const EdgeInsets.only(bottom: 12),
         child: Column(children: [
           GestureDetector(
             behavior: HitTestBehavior.translucent,
@@ -887,25 +910,10 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
               child: SingleChildScrollView(
                   child: Column(children: [
             const SizedBox(height: 8),
-            for (final id in UiProfileController.instance.profile.navItems)
-              Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: IconButton(
-                      tooltip: navigationLabels[id],
-                      style: IconButton.styleFrom(
-                          backgroundColor: (_pageStack.isEmpty &&
-                                  {
-                                        'home': 0,
-                                        'library': 1,
-                                        'search': 2,
-                                        'settings': 3
-                                      }[id] ==
-                                      _navIndex)
-                              ? p.tonal
-                              : Colors.transparent),
-                      onPressed: () => open(id),
-                      icon: Icon(icons[id], color: p.accent)))
-          ])))
+            for (final id in topItems) railIcon(id),
+          ]))),
+          railIcon('tags'),
+          railIcon('settings'),
         ]));
   }
 
