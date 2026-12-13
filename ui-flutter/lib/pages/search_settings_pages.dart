@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../bridge/pipe_client.dart';
 import '../models/library_models.dart';
+import '../theme/motion_system.dart';
 import '../theme/symfonium_theme.dart';
 import '../widgets/symfonium_widgets.dart';
 import 'home_page.dart';
@@ -277,10 +278,12 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
   }
 
   Widget _chip(SymfoniumPalette p, String key, String label, IconData icon, bool selected) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
+    return TactilePress(
       onTap: () => _toggleFilter(key),
-      child: Container(
+      pressedScale: 0.94,
+      child: AnimatedContainer(
+        duration: CelesteMotion.fast,
+        curve: CelesteMotion.standardCurve,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: selected ? p.tonal.withValues(alpha: 0.72) : p.surfaceHigh.withValues(alpha: 0.55),
@@ -364,10 +367,20 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    if (_subPage == 'interface') return _buildInterfaceSubPage(p);
-    if (_subPage == 'playback') return _buildPlaybackSubPage(p);
-    if (_subPage == 'about') return _buildAboutSubPage(p);
+    final Widget page = switch (_subPage) {
+      'interface' => KeyedSubtree(key: const ValueKey('settings_interface'), child: _buildInterfaceSubPage(p)),
+      'playback' => KeyedSubtree(key: const ValueKey('settings_playback'), child: _buildPlaybackSubPage(p)),
+      'about' => KeyedSubtree(key: const ValueKey('settings_about'), child: _buildAboutSubPage(p)),
+      _ => KeyedSubtree(key: const ValueKey('settings_root'), child: _buildSettingsRoot(p)),
+    };
 
+    return CelestePageSwitcher(
+      kind: _subPage == null ? PageTransitionKind.pop : PageTransitionKind.push,
+      child: page,
+    );
+  }
+
+  Widget _buildSettingsRoot(SymfoniumPalette p) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
       children: [
@@ -420,14 +433,47 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
           title: '界面与主页自定义',
           onBack: () => setState(() => _subPage = null),
         ),
-        _groupTitle(p, '外观'),
+        _groupTitle(p, '外观与动效'),
         _cardContainer(
           p,
-          SwitchListTile(
-            title: Text('深色主题（Symfonium Dark）', style: TextStyle(color: p.onBg, fontSize: 14)),
-            subtitle: Text('切换 Material 3 深色 / 浅色模式', style: TextStyle(color: p.muted, fontSize: 12)),
-            value: widget.isDark,
-            onChanged: (_) => widget.onToggleTheme(),
+          Column(
+            children: [
+              SwitchListTile(
+                title: Text('深色主题（Symfonium Dark）', style: TextStyle(color: p.onBg, fontSize: 14)),
+                subtitle: Text('切换 Material 3 深色 / 浅色模式', style: TextStyle(color: p.muted, fontSize: 12)),
+                value: widget.isDark,
+                onChanged: (_) => widget.onToggleTheme(),
+              ),
+              _divider(p),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('全局动效速度', style: TextStyle(color: p.onBg, fontSize: 14)),
+                          const SizedBox(height: 2),
+                          Text('控制页面转场、悬停缩放、播放页展开与微交互速度', style: TextStyle(color: p.muted, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                    SegmentedButton<double>(
+                      segments: const [
+                        ButtonSegment(value: 1.0, label: Text('标准')),
+                        ButtonSegment(value: 0.7, label: Text('疾速')),
+                        ButtonSegment(value: 0.0, label: Text('减弱')),
+                      ],
+                      selected: {CelesteMotion.speedScale},
+                      onSelectionChanged: (vals) {
+                        setState(() => CelesteMotion.speedScale = vals.first);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 16),
