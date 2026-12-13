@@ -18,6 +18,7 @@ import 'pages/library_pages.dart';
 import 'pages/now_playing_overlay.dart';
 import 'pages/queue_drawer.dart';
 import 'pages/search_settings_pages.dart';
+import 'pages/dsp_page.dart';
 import 'theme/motion_system.dart';
 import 'theme/smooth_scroll.dart';
 import 'theme/symfonium_theme.dart';
@@ -746,7 +747,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                     onOpenQueue: () =>
                                         setState(() => _showQueueDrawer = true),
                                     onOpenDsp: () =>
-                                        _switchTab(3, settingsSub: 'dsp'),
+                                        _switchTab(4),
                                     onOpenAudioSettings: () =>
                                         _switchTab(3, settingsSub: 'playback'),
                                     onSeekSeconds: (sec) => _client
@@ -836,7 +837,6 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     };
   }
 
-  /// 严格对齐 Symfonium 左侧 64px 4 图标导航轨（顶部：主页 / 媒体库 / 搜索；底部：设置）。
   Widget _buildLeftRail(SymfoniumPalette p) {
     final icons = {
       'home': Icons.home_outlined,
@@ -912,6 +912,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
             const SizedBox(height: 8),
             for (final id in topItems) railIcon(id),
           ]))),
+          SoundRailButton(
+              p, _navIndex == 4 && _pageStack.isEmpty, () => _switchTab(4)),
           railIcon('tags'),
           railIcon('settings'),
         ]));
@@ -1029,6 +1031,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           onOpenArtist: (ar) => _pushPage(_ArtistDetailRoute(ar)),
           onPlayTrack: _playTrack,
         );
+      case 4:
+        return DspPage(client: _client, palette: p, onBack: () => _switchTab(0));
       default:
         return SymfoniumSettingsPage(
           client: _client,
@@ -1244,4 +1248,23 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         );
     }
   }
+}
+
+class SoundRailButton extends StatelessWidget {
+  const SoundRailButton(this.palette, this.selected, this.open, {super.key});
+  final SymfoniumPalette palette;
+  final bool selected;
+  final VoidCallback open;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: IconButton(
+          tooltip: '音效处理',
+          isSelected: selected,
+          style: IconButton.styleFrom(
+              backgroundColor: selected ? palette.tonal : Colors.transparent),
+          onPressed: open,
+          icon: Icon(Icons.equalizer_rounded,
+              color: selected ? palette.onBg : palette.accent)));
 }

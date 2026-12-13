@@ -28,7 +28,6 @@ enum LibraryCategory {
   labels,
 }
 
-/// 严格还原 Symfonium 媒体库 12 宫格入口页（图 7：5 列大圆角卡片 + 居中蓝色大图标）。
 class LibraryHubPage extends StatelessWidget {
   final SymfoniumPalette palette;
   final ValueChanged<LibraryCategory> onSelectCategory;
@@ -74,12 +73,11 @@ class LibraryHubPage extends StatelessWidget {
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(18, 6, 18, 20),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount:
-                  UiProfileController.instance.profile.libraryColumns,
-              mainAxisSpacing: _profileSpacing,
-              crossAxisSpacing: _profileSpacing,
-              childAspectRatio: 1.38,
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 200,
+              mainAxisExtent: 108,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
             ),
             itemCount: entries.length,
             itemBuilder: (context, index) {
@@ -93,7 +91,7 @@ class LibraryHubPage extends StatelessWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(icon, color: p.accent, size: 42),
+                      Icon(icon, color: p.accent, size: 33),
                       const SizedBox(height: 12),
                       Text(label,
                           style: TextStyle(
@@ -112,7 +110,6 @@ class LibraryHubPage extends StatelessWidget {
   }
 }
 
-/// 严格还原 Symfonium 专辑 5 列网格页（图 4）。
 class AlbumsGridPage extends StatefulWidget {
   final SymfoniumPalette palette;
   final CelestePipeClient client;
@@ -241,9 +238,8 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount:
-                  UiProfileController.instance.profile.libraryColumns,
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 225,
               mainAxisSpacing: _profileSpacing,
               crossAxisSpacing: _profileSpacing,
               childAspectRatio: 0.79,
@@ -694,9 +690,8 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount:
-                  UiProfileController.instance.profile.libraryColumns,
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 225,
               mainAxisSpacing: _profileSpacing,
               crossAxisSpacing: _profileSpacing,
               childAspectRatio: 0.85,
@@ -1000,9 +995,8 @@ class ArtistDetailPage extends StatelessWidget {
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 22),
           sliver: SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount:
-                  UiProfileController.instance.profile.libraryColumns,
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 205,
               mainAxisSpacing: _profileSpacing,
               crossAxisSpacing: _profileSpacing,
               childAspectRatio: 0.78,
@@ -1198,9 +1192,8 @@ class _GenresGridPageState extends State<GenresGridPage> {
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount:
-                  UiProfileController.instance.profile.libraryColumns,
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 220,
               mainAxisSpacing: _profileSpacing,
               crossAxisSpacing: _profileSpacing,
               mainAxisExtent: 64,

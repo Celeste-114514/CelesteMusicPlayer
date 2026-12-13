@@ -222,6 +222,7 @@ extension _Rack on _Studio {
                       }
                     })))
             ])),
+            card(_OpraPanel(widget.client, send, opraRevision)),
             card(Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

@@ -8,6 +8,7 @@ import '../widgets/artwork_generator.dart';
 import '../widgets/studio_audio_widgets.dart';
 import 'audio_dsp_widgets.dart';
 part 'fluid_rack.dart';
+part 'opra_panel.dart';
 part 'fluid_curve.dart';
 
 typedef _Json = Map<String, dynamic>;
@@ -37,10 +38,8 @@ class FluidEqWorkbench extends StatefulWidget {
   final CelestePipeClient client;
   final SymfoniumPalette palette;
   final VoidCallback? back;
-  final Widget legacy;
   final bool rack;
-  const FluidEqWorkbench(
-      this.client, this.palette, this.back, this.legacy, this.rack,
+  const FluidEqWorkbench(this.client, this.palette, this.back, this.rack,
       {super.key});
   @override
   State<FluidEqWorkbench> createState() => _Studio();
@@ -54,8 +53,9 @@ class _Studio extends State<FluidEqWorkbench> {
   String? active, error;
   String effect = 'bassForge';
   late int tab = widget.rack ? 1 : 0;
+  int opraRevision = 0;
   int style = 0, sub = 0, index = 0, ticks = 0;
-  bool legacy = false, inspector = true, polling = false, sending = false;
+  bool inspector = true, polling = false, sending = false;
   final name = TextEditingController(), path = TextEditingController();
   Timer? timer;
   final pulse = ValueNotifier(0);
@@ -94,8 +94,8 @@ class _Studio extends State<FluidEqWorkbench> {
     super.dispose();
   }
 
-  Future<_Json> request(_Json msg) =>
-      audioRequest(widget.client, 'fluidEq', msg);
+  Future<_Json> request(_Json msg) => audioRequest(
+      widget.client, msg['operation'] == 'opraApply' ? 'opra' : 'fluidEq', msg);
   void send(String op, [_Json args = const {}]) {
     final msg = {'operation': op, ...args};
     if (pending.isNotEmpty &&
@@ -119,8 +119,7 @@ class _Studio extends State<FluidEqWorkbench> {
         final result = await request(msg);
         if (!mounted) return;
         if (result['bands'] == null && data.isEmpty) {
-          setState(() => legacy = true);
-          return;
+          throw StateError('无法读取 FluidEQ，请检查后台连接后重试');
         }
         if (result['bands'] != null) {
           final oldPath = data['effects']?['convolver']?['path'];
@@ -142,6 +141,15 @@ class _Studio extends State<FluidEqWorkbench> {
           }
         }
         switch (msg['operation']) {
+          case 'opraApply':
+          case 'applyCorrection':
+            if (msg['operation'] == 'opraApply') opraRevision++;
+            beforeBypass = null;
+            active = null;
+            index = 0;
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(_clean(
+                    '已应用到 FluidEQ · ${result["appliedTitle"] ?? "本地曲线"}'))));
           case 'savePreset':
           case 'applyPreset':
             if (msg['operation'] == 'applyPreset') beforeBypass = null;
@@ -159,7 +167,6 @@ class _Studio extends State<FluidEqWorkbench> {
         pending.clear();
         if (confirmed.isNotEmpty) restore();
         beforeBypass = null;
-        if (data.isEmpty && error!.contains('未知')) legacy = true;
       }
       if (mounted)
         setState(() {
@@ -221,7 +228,7 @@ class _Studio extends State<FluidEqWorkbench> {
   }
 
   Future<void> poll() async {
-    if (polling || legacy) return;
+    if (polling) return;
     polling = true;
     try {
       final r = await request({
@@ -279,7 +286,6 @@ class _Studio extends State<FluidEqWorkbench> {
       ]);
   @override
   Widget build(BuildContext context) {
-    if (legacy) return widget.legacy;
     if (data.isEmpty)
       return Material(
           child: Center(
@@ -406,34 +412,47 @@ class _Studio extends State<FluidEqWorkbench> {
       }), pad: 3));
   Widget eq() => LayoutBuilder(builder: (_, b) {
         final show = inspector && b.maxWidth >= 620;
-        return Row(spacing: 8, children: [
-          Expanded(
-              child: Column(spacing: 8, children: [
-            Expanded(flex: 56, child: card(live(() => curve()))),
-            Expanded(
-                flex: 44,
-                child: card(LayoutBuilder(builder: (_, area) {
-                  final body = Column(children: [
-                    choices(['你的均衡', '预设', '音色', if (!show) '精调'], sub,
-                        (i) => setState(() => sub = i)),
+        return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 8,
+                      children: [
                     Expanded(
-                        child: switch (sub) {
-                      0 => faders(),
-                      1 => presets(false),
-                      2 => tones(),
-                      _ => details()
-                    })
-                  ]);
-                  return area.maxHeight < 215
-                      ? SingleChildScrollView(
-                          child: SizedBox(height: 215, child: body))
-                      : body;
-                }), pad: 5))
-          ])),
-          if (show) SizedBox(width: 276, child: details())
-        ]);
+                        flex: 56,
+                        child: KeyedSubtree(
+                            key: const ValueKey('curveCard'),
+                            child: card(live(() => curve())))),
+                    Expanded(
+                        flex: 44,
+                        child: card(LayoutBuilder(builder: (_, area) {
+                          final body = Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                choices(['你的均衡', '预设', '音色', if (!show) '精调'],
+                                    sub, (i) => setState(() => sub = i)),
+                                Expanded(
+                                    child: switch (sub) {
+                                  0 => faders(),
+                                  1 => presets(false),
+                                  2 => tones(),
+                                  _ => details()
+                                })
+                              ]);
+                          return area.maxHeight < 215
+                              ? SingleChildScrollView(
+                                  child: SizedBox(height: 215, child: body))
+                              : body;
+                        }), pad: 5))
+                  ])),
+              if (show) SizedBox(width: 276, child: details())
+            ]);
       });
-  Widget faders() => Column(children: [
+  Widget faders() =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         strip([
           Text('${bands.length} 段 · dB'),
           button('添加频段', () => send('addBand', {'frequency': 1000})),
@@ -445,18 +464,25 @@ class _Studio extends State<FluidEqWorkbench> {
                   ]))
         ]),
         Expanded(
-            child: strip([
-          for (final (i, b) in bands.indexed)
-            StudioVerticalFader(
-                p,
-                audioNumber(b['frequency']),
-                audioNumber(b['gainDb']),
-                audioNumber(b['q']),
-                i == index,
-                b['enabled'] == true,
-                (v) => band(i, {'gainDb': v}),
-                () => setState(() => index = i))
-        ]))
+            child: LayoutBuilder(
+                builder: (_, box) => SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: ConstrainedBox(
+                        constraints: BoxConstraints(minWidth: box.maxWidth),
+                        child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                            children: [
+                              for (final (i, b) in bands.indexed)
+                                StudioVerticalFader(
+                                    p,
+                                    audioNumber(b['frequency']),
+                                    audioNumber(b['gainDb']),
+                                    audioNumber(b['q']),
+                                    i == index,
+                                    b['enabled'] == true,
+                                    (v) => band(i, {'gainDb': v}),
+                                    () => setState(() => index = i))
+                            ])))))
       ]);
   void replace(List<_Json> rows) {
     index = index.clamp(0, m.max(0, rows.length - 1));
@@ -464,10 +490,12 @@ class _Studio extends State<FluidEqWorkbench> {
   }
 
   Widget details() => SingleChildScrollView(
-          child: Column(
-              spacing: 8,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+      key: const ValueKey('details'),
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+          spacing: 8,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             card(
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               title('EQ 模式'),
@@ -596,6 +624,5 @@ class _Studio extends State<FluidEqWorkbench> {
                 button('覆盖保存', () => send('savePreset', {'name': n})),
                 button('删除方案', () => send('deletePreset', {'name': n}))
               ])),
-            button('传统 DSP 模块', () => setState(() => legacy = true))
           ]));
 }

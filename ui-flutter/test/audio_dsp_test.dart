@@ -249,7 +249,9 @@ void main() {
       (tester) async {
     final client = AudioDspClient();
     await host(
-        tester, DspPage(client: client, palette: SymfoniumPalette.light));
+        tester,
+        legacyDspForTest(
+            DspPage(client: client, palette: SymfoniumPalette.light)));
     const expected = [
       'profiles',
       'rack',
@@ -300,10 +302,10 @@ void main() {
     final client = AudioDspClient();
     await host(
         tester,
-        DspPage(
+        legacyDspForTest(DspPage(
             client: client,
             palette: SymfoniumPalette.dark,
-            initialModule: 'headroom'),
+            initialModule: 'headroom')),
         brightness: Brightness.dark);
     await tester.tap(find.byKey(const ValueKey('DspPowerHeadroom')));
     await tester.pumpAndSettle();
@@ -342,10 +344,10 @@ void main() {
     final client = AudioDspClient();
     await host(
         tester,
-        DspPage(
+        legacyDspForTest(DspPage(
             client: client,
             palette: SymfoniumPalette.light,
-            initialModule: 'profiles'));
+            initialModule: 'profiles')));
     await tester.enterText(find.byType(TextField), '夜间');
     await tester.tap(find.text('新建听音方案'));
     await tester.pumpAndSettle();

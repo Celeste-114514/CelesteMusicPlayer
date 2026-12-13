@@ -268,6 +268,11 @@ internal sealed class FluidEqService : IDisposable
                 bands.Add(band);
                 break;
             case "removeBand": bands.RemoveAt(Index()); break;
+            case "applyCorrection":
+                s["enabled"] = true;
+                s["preampDb"] = msg["preampDb"]!.DeepClone();
+                next.Remove("selectedPreset");
+                goto case "replaceBands";
             case "replaceBands":
                 s["bands"] = msg["bands"]?.AsArray().DeepClone() ?? throw new ArgumentException("缺少频段");
                 break;
@@ -321,6 +326,44 @@ internal sealed class FluidEqService : IDisposable
         }
         finally { foreach (var item in prepared) item?.Dispose(); }
         return preview;
+    }
+
+    private static readonly Lazy<OpraService> Opra = new(() => new OpraService());
+
+    internal static async System.Threading.Tasks.Task<object> OpraAsync(JsonElement msg)
+    {
+        var db = Opra.Value;
+        string Read(string key) => msg.GetProperty(key).GetString() ?? "";
+        string op = Read("operation");
+        var status = await db.EnsureLoadedAsync(op == "opraRefresh").ConfigureAwait(false);
+        if (op is "opraInit" or "opraRefresh")
+        {
+            var history = OpraHistoryStore.Load();
+            return new { status, vendors = db.GetTopVendors(), history.Recent, history.Favorites };
+        }
+        if (op == "opraSearch")
+            return new { products = await db.SearchAsync(Read("query"), 200).ConfigureAwait(false) };
+        if (op == "opraPresets")
+            return new { presets = db.GetEqsForProduct(Read("productId")) };
+
+        var c = db.BuildCorrection(Read("eqId")) ?? throw new ArgumentException("校正曲线不可用，请重新选择");
+        var item = new OpraHistoryItem(c.EqId, c.ProductId, c.ProductName, c.VendorName,
+            c.Author, c.ImportedBandCount, c.Curve.PreampDb);
+        string title = c.VendorName + " " + c.ProductName;
+        if (op == "opraFavorite")
+            return new { favorite = OpraHistoryStore.ToggleFavorite(item) };
+        var bands = c.Curve.Bands.Where(b => b.Enabled)
+            .Select(b => new { frequency = b.FrequencyHz, gainDb = b.GainDb, q = b.Q, enabled = true }).ToArray();
+        if (op == "opraPreview")
+            return new { c.EqId, title, c.Author, c.Details, c.Curve.PreampDb, count = bands.Length, c.Warnings };
+        if (op != "opraApply") throw new ArgumentException("未知 OPRA 操作");
+        if (bands.Length == 0) throw new ArgumentException("曲线没有启用的频段");
+        var result = (JsonObject)Execute(JsonSerializer.SerializeToElement(new {
+            operation = "applyCorrection", bands, preampDb = c.Curve.PreampDb
+        }));
+        OpraHistoryStore.AddRecent(item);
+        result["appliedTitle"] = title;
+        return result;
     }
 
     internal static object Execute(JsonElement message)

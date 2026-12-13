@@ -53,13 +53,12 @@ class DspPage extends StatelessWidget {
       this.initialModule = 'eq'});
   @override
   Widget build(BuildContext context) {
-    final legacy = _LegacyDsp(this);
-    return initialModule == 'eq' || initialModule == 'rack'
-        ? FluidEqWorkbench(
-            client, palette, onBack, legacy, initialModule == 'rack')
-        : legacy;
+    return FluidEqWorkbench(client, palette, onBack, initialModule == 'rack');
   }
 }
+
+@visibleForTesting
+Widget legacyDspForTest(DspPage page) => _LegacyDsp(page);
 
 class _LegacyDsp extends StatefulWidget {
   final DspPage page;

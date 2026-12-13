@@ -1,3 +1,5 @@
+import 'package:celeste_ui/main.dart' show SoundRailButton;
+import 'package:celeste_ui/pages/library_pages.dart';
 import 'package:celeste_ui/bridge/pipe_client.dart';
 import 'package:celeste_ui/pages/dsp_page.dart';
 import 'package:celeste_ui/theme/symfonium_theme.dart';
@@ -60,6 +62,60 @@ class FakeStudio extends CelestePipeClient {
       [Map<String, dynamic>? extra]) async {
     final msg = {'command': command, ...?extra};
     calls.add(msg);
+    if (command == 'opra') {
+      final data = switch (msg['operation']) {
+        'opraSearch' => {
+            'products': [
+              {
+                'productId': 'p',
+                'vendorName': 'Demo',
+                'name': 'HD600',
+                'eqCount': 1
+              }
+            ]
+          },
+        'opraPresets' => {
+            'presets': [
+              {
+                'eqId': 'eq',
+                'author': 'AutoEQ Lab',
+                'bandCount': 5,
+                'preampDb': -3
+              }
+            ]
+          },
+        'opraPreview' => {
+            'eqId': 'eq',
+            'title': 'HD600',
+            'count': 5,
+            'author': 'AutoEQ Lab',
+            'preampDb': -3,
+            'details': '测量说明'
+          },
+        'opraApply' => {
+            ...state,
+            'enabled': true,
+            'preampDb': -3,
+            'appliedTitle': 'HD600'
+          },
+        _ => {
+            'status': {'vendorCount': 1, 'productCount': 1, 'eqCount': 1},
+            if (calls.any((c) => c['operation'] == 'opraApply'))
+              'recent': [
+                {
+                  'eqId': 'eq',
+                  'vendorName': 'Demo',
+                  'productName': 'HD600',
+                  'author': 'AutoEQ Lab'
+                }
+              ],
+            'vendors': [
+              {'name': 'Demo'}
+            ]
+          }
+      };
+      return {'ok': true, 'data': data};
+    }
     if (reject && msg['operation'] == 'setGlobal')
       return {'ok': false, 'error': '写入失败'};
     final patch = {...?extra}
@@ -99,6 +155,30 @@ class FakeStudio extends CelestePipeClient {
 }
 
 void main() {
+  testWidgets('音效入口与宽屏媒体库', (t) async {
+    t.view.physicalSize = const Size(2400, 960);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final p = SymfoniumPalette.light;
+    bool open = false;
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Row(children: [
+      Align(
+          alignment: Alignment.bottomLeft,
+          child: SoundRailButton(p, false, () => open = true)),
+      Expanded(child: LibraryHubPage(palette: p, onSelectCategory: (_) {}))
+    ]))));
+    await t.tap(find.byTooltip('音效处理'));
+    expect(open, isTrue);
+    final size = t.getSize(find
+        .descendant(of: find.byType(GridView), matching: find.byType(InkWell))
+        .first);
+    expect(size.height, 108);
+    expect(size.width, lessThanOrEqualTo(200));
+  });
+
   for (final page in [0, 1, 2, 3]) {
     testWidgets('FluidEQ studio page $page', (t) async {
       t.view.physicalSize = const Size(1520, 960);
@@ -107,11 +187,12 @@ void main() {
       addTearDown(t.view.resetDevicePixelRatio);
       final client = FakeStudio();
       await t.pumpWidget(MaterialApp(
-          home: DspPage(
-              client: client,
-              palette: page.isEven
-                  ? SymfoniumPalette.dark
-                  : SymfoniumPalette.light)));
+          home: Scaffold(
+              body: DspPage(
+                  client: client,
+                  palette: page.isEven
+                      ? SymfoniumPalette.dark
+                      : SymfoniumPalette.light))));
       await t.pumpAndSettle();
       Future<void> tap(Finder f) async {
         await t.ensureVisible(f);
@@ -136,8 +217,14 @@ void main() {
           reason: '$op $field');
       if (page > 0)
         await tap(find.text(['', 'DSP 机架', '耳机校正与卷积', '方案与链路'][page]));
+      expect(find.text('传统 DSP 模块'), findsNothing);
       switch (page) {
         case 0:
+          final panel = t.getRect(key('details'));
+          expect(panel.width, 276);
+          expect(panel.top, t.getRect(key('curveCard')).top);
+          expect(panel.bottom, lessThanOrEqualTo(960));
+          expect(t.takeException(), isNull);
           await tap(find.byTooltip('总电源'));
           sent('setGlobal', 'enabled', true);
           client.reject = true;
@@ -193,10 +280,26 @@ void main() {
           await drag(key('param-ceilingDb'));
           sent('setEffect', 'effect', 'limiter');
         case 2:
-          await t.enterText(find.byType(TextField), r'X:\mock.wav');
+          await t.enterText(find.byType(TextField).first, r'X:\mock.wav');
           await tap(find.text('加载脉冲'));
           sent('setEffect', 'path', r'X:\mock.wav');
           sent('setEffect', 'effect', 'convolver');
+          await t.enterText(find.byType(TextField).last, 'HD600');
+          await t.pump(const Duration(milliseconds: 300));
+          await t.pumpAndSettle();
+          await tap(find.text('Demo HD600 · 1 条曲线'));
+          expect(find.text('AutoEQ'), findsOneWidget);
+          await tap(find.textContaining('AutoEQ Lab'));
+          expect(find.text('测量说明'), findsOneWidget);
+          await tap(find.text('应用到 FluidEQ'));
+          expect(
+              client.calls.any((c) =>
+                  c['command'] == 'opra' &&
+                  c['operation'] == 'opraApply' &&
+                  c['eqId'] == 'eq'),
+              isTrue);
+          expect(find.textContaining('已应用到 FluidEQ'), findsOneWidget);
+          expect(find.text('Demo HD600 · AutoEQ Lab'), findsOneWidget);
           await tap(find.text('Studio Flat'));
           sent('replaceBands', 'bands');
         case 3:

@@ -156,7 +156,7 @@ class CelestePipeClient {
     }
 
     return completer.future.timeout(
-      const Duration(seconds: 15),
+      Duration(seconds: command == 'opra' ? 75 : 15),
       onTimeout: () {
         _pending.remove(reqId);
         return {'ok': false, 'error': '命令超时: $command'};

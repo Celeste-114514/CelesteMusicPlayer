@@ -34,35 +34,86 @@ class GeneratedArtwork extends StatelessWidget {
         : images[i % images.length];
     Widget tile(int i) =>
         ClipRRect(borderRadius: BorderRadius.circular(8), child: image(i));
-    Widget quad(bool elevated) => Column(children: [
-          for (int r = 0; r < 2; r++)
-            Expanded(
-                child: Row(children: [
-              for (int c = 0; c < 2; c++)
-                Expanded(
-                    child: Padding(
-                        padding: EdgeInsets.all(elevated ? 4 : 0),
-                        child: elevated
-                            ? DecoratedBox(
-                                decoration: const BoxDecoration(boxShadow: [
-                                  BoxShadow(
-                                      color: Colors.black54,
-                                      blurRadius: 8,
-                                      offset: Offset(2, 4))
-                                ]),
-                                child: tile(r * 2 + c))
-                            : image(r * 2 + c)))
-            ]))
+    // 单张封面时直接铺满单图，避免把同一张封面重复拼贴成 4 格。
+    if (images.length == 1 && style != 'minimalMono') {
+      return AspectRatio(
+        aspectRatio: 1,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: images.first,
+        ),
+      );
+    }
+    Widget classicLayout() {
+      final n = images.isEmpty ? 4 : images.length;
+      if (n == 2) {
+        return Row(children: [
+          Expanded(child: image(0)),
+          Expanded(child: image(1)),
         ]);
+      }
+      if (n == 3) {
+        return Row(children: [
+          Expanded(child: image(0)),
+          Expanded(
+              child: Column(children: [
+            Expanded(child: image(1)),
+            Expanded(child: image(2)),
+          ])),
+        ]);
+      }
+      return Column(children: [
+        for (int r = 0; r < 2; r++)
+          Expanded(
+              child: Row(children: [
+            for (int c = 0; c < 2; c++) Expanded(child: image(r * 2 + c))
+          ]))
+      ]);
+    }
+
+    // UAPP 叠层逻辑：底层完整铺满第 1 张封面，其余不重复封面依次带阴影叠放上去。
+    Widget uappStack() {
+      final count = images.isEmpty ? 4 : images.length.clamp(1, 4);
+      return LayoutBuilder(builder: (context, c) {
+        final w = c.maxWidth;
+        final h = c.maxHeight;
+        final overlays = count - 1;
+        return Stack(fit: StackFit.expand, children: [
+          image(0),
+          ColoredBox(color: Colors.black.withValues(alpha: 0.16)),
+          for (int i = 1; i < count; i++)
+            Positioned(
+              left: w * (0.06 + (i - 1) * (0.24 / (overlays < 1 ? 1 : overlays))),
+              top: h * (0.06 + (i - 1) * (0.24 / (overlays < 1 ? 1 : overlays))),
+              width: w * (0.76 - (i - 1) * 0.04),
+              height: h * (0.76 - (i - 1) * 0.04),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: const [
+                    BoxShadow(
+                        color: Colors.black54,
+                        blurRadius: 10,
+                        offset: Offset(2, 4))
+                  ],
+                ),
+                child: tile(i),
+              ),
+            ),
+        ]);
+      });
+    }
+
+    final fanCount = images.isEmpty ? 3 : images.length.clamp(1, 3);
     return AspectRatio(
         aspectRatio: 1,
         child: ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: switch (style) {
-              'classicQuad' => quad(false),
+              'classicQuad' => classicLayout(),
               'vinylFan' => LayoutBuilder(
                   builder: (context, c) => Stack(children: [
-                        for (int i = 2; i >= 0; i--)
+                        for (int i = fanCount - 1; i >= 0; i--)
                           Positioned(
                               left: c.maxWidth * (0.08 + i * 0.10),
                               top: c.maxHeight * (0.08 + i * 0.10),
@@ -95,13 +146,7 @@ class GeneratedArtwork extends StatelessWidget {
                                   style: const TextStyle(
                                       fontSize: 48, color: Colors.white)))
                           : tile(0))),
-              _ => Stack(fit: StackFit.expand, children: [
-                  ImageFiltered(
-                      imageFilter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                      child: image(0)),
-                  ColoredBox(color: Colors.black.withValues(alpha: 0.45)),
-                  Padding(padding: const EdgeInsets.all(12), child: quad(true))
-                ])
+              _ => uappStack()
             }));
   }
 }
