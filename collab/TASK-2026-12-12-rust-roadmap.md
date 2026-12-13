@@ -17,11 +17,13 @@
 - 音质读数（编码、位深、采样率、码率）进索引。
 - 接口要与界面无关，供桥接/Rust 界面直接使用。
 
-## P3 Rust 界面原型 + 桥接
+## P3 Flutter（Windows 原生）新界面 + C# 命名管道桥接（2026-12-13 定案）
 
-- C#：把 `WebShellWindow.OnMessage` 的命令分发抽成与传输无关的路由；新增命名管道传输（换行分隔 JSON，复用 `celeste.command`/`celeste.reply`/推送消息）。
-- Rust：`ui-rust/` 下 Slint 原型，按 Symfonium 平板风格做主页 + 常驻播放条，连真实曲库与播放控制，显示真实封面。
-- 对比现有 WebView2：冷启动、内存、滚动、中文显示与输入。结论写回本文件。
+> 2026-12-13 用户拍板：原候选 Rust/Slint 改为 **Flutter（Windows 桌面原生）**，优先还原 **Symfonium 平板版（Material 3 + 动态取色 + 高度可自定义布局）**，并借鉴 `BiliPai` 采用「骨架统一、材质可换」架构，预留纯色 Material 3 / 磨砂 / 液态玻璃（Liquid Glass）材质层与可读性对比度兜底。旧网页「漫游」版式不沿用，重新设计。
+
+- C#：把 `WebShellWindow.OnMessage` 的命令分发抽成与传输无关的路由；新增本机命名管道传输（换行分隔 JSON，复用 `celeste.command`/`celeste.reply`/推送消息），支持无窗口后台服务模式启动。
+- Flutter：`ui-flutter/` 下 Windows 桌面工程，按 Symfonium 平板风格重新设计主页（可编排区块）、曲库、专辑/艺术家、横屏播放详情页与悬浮播放条，连真实曲库、P2 元数据索引与 ECHO 原生播放控制，显示真实封面与动态取色。
+- 对比现有 WebView2：冷启动、整机内存、滚动帧率、中文输入法与动态材质表现。结论写回本文件。
 
 ## 记录
 
