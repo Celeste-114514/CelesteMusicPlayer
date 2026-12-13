@@ -1,3 +1,5 @@
+import 'artwork_generator.dart';
+import 'symfonium_widgets.dart';
 import 'track_context_menu.dart';
 import 'cascading_context_menu.dart';
 import 'dart:convert';
@@ -109,6 +111,7 @@ Future<void> showAlbumContextMenu(
             item('copyTitle', Icons.copy, '复制「艺术家 - 专辑名」'),
             item('copyFull', Icons.list, '复制完整曲目清单'),
           ]),
+          item('editArtwork', Icons.add_photo_alternate_outlined, '更改本地缩略图'),
           item('cover', Icons.image_outlined, '复制专辑封面'),
           const ContextMenuDivider(),
           ContextMenuSubmenu(label: '更多操作', icon: Icons.more_horiz, items: [
@@ -119,6 +122,19 @@ Future<void> showAlbumContextMenu(
           ]),
         ]);
     if (action == null || !context.mounted) return;
+    if (action == 'editArtwork') {
+      await showArtworkEditorDialog(context,
+          artworkId: 'album:${album.name}',
+          title: album.name,
+          images: album.tracks
+              .map((t) => t.id)
+              .toSet()
+              .take(4)
+              .map((id) =>
+                  CoverImage(client: client, trackId: id, palette: palette))
+              .toList());
+      return;
+    }
     if (action.startsWith('rating:')) {
       if (await command('trackAction', {
         'operation': 'rating',

@@ -1,7 +1,9 @@
+import '../models/ui_profile.dart';
 import 'package:flutter/material.dart';
 
 /// 纯正 Symfonium Material Design 3 色板（初版深/浅两套，保持极简干净与高对比度）。
 class SymfoniumPalette {
+  final ColorScheme? scheme;
   final Color bg;
   final Color rail;
   final Color surfaceHigh;
@@ -17,6 +19,7 @@ class SymfoniumPalette {
   Color get border => muted.withValues(alpha: 0.22);
 
   const SymfoniumPalette({
+    this.scheme,
     required this.bg,
     required this.rail,
     required this.surfaceHigh,
@@ -58,6 +61,68 @@ class SymfoniumPalette {
     defaultBarAccent: Color(0xFFA6323B),
   );
 
+  factory SymfoniumPalette.fromProfile(
+      UiProfile profile, Brightness systemBrightness,
+      {Color? dynamicCoverSeed}) {
+    final brightness = profile.themeMode == 'system'
+        ? systemBrightness
+        : profile.isDark
+            ? Brightness.dark
+            : Brightness.light;
+    final seed = profile.colorSource == 'dynamicCover'
+        ? dynamicCoverSeed ?? const Color(0xff5b8cff)
+        : profile.colorSource == 'customSeed'
+            ? Color(profile.seedColorValue)
+            : const Color(0xff5b8cff);
+    final variant = switch (profile.paletteStyle) {
+      'neutral' => DynamicSchemeVariant.neutral,
+      'vibrant' => DynamicSchemeVariant.vibrant,
+      'expressive' => DynamicSchemeVariant.expressive,
+      'monochrome' => DynamicSchemeVariant.monochrome,
+      _ => DynamicSchemeVariant.tonalSpot
+    };
+    final c = ColorScheme.fromSeed(
+        seedColor: seed,
+        brightness: brightness,
+        dynamicSchemeVariant: variant,
+        contrastLevel: switch (profile.contrastLevel) {
+          'low' => -0.5,
+          'high' => 0.8,
+          _ => 0
+        });
+    final opacity = switch (profile.surfaceMaterial) {
+      'frosted' => 0.88,
+      'liquidGlass' => 0.72,
+      _ => 1.0
+    };
+    return SymfoniumPalette(
+        scheme: c.copyWith(
+            surface: profile.themeMode == 'amoled' ? Colors.black : c.surface),
+        bg: profile.themeMode == 'amoled' ? Colors.black : c.surface,
+        rail: c.surfaceContainer,
+        surfaceHigh: c.surfaceContainerHigh.withValues(alpha: opacity),
+        tonal: c.primaryContainer,
+        tonalText: c.onPrimaryContainer,
+        accent: c.primary,
+        onBg: c.onSurface,
+        muted: c.onSurfaceVariant,
+        barBg: c.surfaceContainer,
+        defaultBarFill: c.secondaryContainer,
+        defaultBarAccent: c.onSecondaryContainer);
+  }
+  ThemeData toTheme(Brightness brightness) => ThemeData(
+      useMaterial3: true,
+      brightness: brightness,
+      scaffoldBackgroundColor: bg,
+      colorScheme: scheme ??
+          ColorScheme.fromSeed(seedColor: accent, brightness: brightness)
+              .copyWith(
+                  primary: accent,
+                  onSurface: onBg,
+                  surface: bg,
+                  primaryContainer: tonal,
+                  onPrimaryContainer: tonalText),
+      fontFamily: 'Microsoft YaHei UI');
   static ThemeData buildTheme(Brightness brightness) {
     final p = brightness == Brightness.dark ? dark : light;
     return ThemeData(

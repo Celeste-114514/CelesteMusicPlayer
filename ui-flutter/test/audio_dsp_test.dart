@@ -386,7 +386,7 @@ void main() {
             onRefreshAudioReadout: () {},
             trackCount: 0,
             albumCount: 0));
-    await tester.tap(find.text('播放'));
+    await tester.tap(find.text('播放与音频'));
     await tester.pumpAndSettle();
     expect(find.byType(AudioSettingsPage), findsOneWidget);
     await tester.tap(find.byIcon(Icons.arrow_back));

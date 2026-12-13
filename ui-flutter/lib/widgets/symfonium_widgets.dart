@@ -1,3 +1,5 @@
+import '../models/ui_profile.dart';
+import 'artwork_generator.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -11,6 +13,7 @@ import '../theme/symfonium_theme.dart';
 class CoverImage extends StatefulWidget {
   final CelestePipeClient client;
   final String trackId;
+  final String? artworkId;
   final double? size;
   final double radius;
   final bool circle;
@@ -22,6 +25,7 @@ class CoverImage extends StatefulWidget {
     super.key,
     required this.client,
     required this.trackId,
+    this.artworkId,
     this.size,
     this.radius = 6,
     this.circle = false,
@@ -44,6 +48,11 @@ class _CoverImageState extends State<CoverImage> {
     super.initState();
     widget.client.coverChanges.addListener(_reloadCover);
     _load();
+    UiProfileController.instance.addListener(_profileChanged);
+  }
+
+  void _profileChanged() {
+    if (mounted) setState(() {});
   }
 
   void _reloadCover() {
@@ -53,6 +62,7 @@ class _CoverImageState extends State<CoverImage> {
 
   @override
   void dispose() {
+    UiProfileController.instance.removeListener(_profileChanged);
     widget.client.coverChanges.removeListener(_reloadCover);
     super.dispose();
   }
@@ -89,6 +99,29 @@ class _CoverImageState extends State<CoverImage> {
 
   @override
   Widget build(BuildContext context) {
+    final override = UiProfileController
+        .instance.profile.artworkOverrides[widget.artworkId] as Map?;
+    if (override != null && override['source'] != 'generated') {
+      final content = SizedBox(
+          width: widget.size,
+          height: widget.size,
+          child: CustomArtworkImage(data: override));
+      return widget.circle
+          ? ClipOval(child: content)
+          : ClipRRect(
+              borderRadius: BorderRadius.circular(widget.radius),
+              child: content);
+    }
+    if (override?['source'] == 'generated')
+      return SizedBox(
+          width: widget.size,
+          height: widget.size,
+          child: GeneratedArtwork(style: override!['style'], images: [
+            CoverImage(
+                client: widget.client,
+                trackId: widget.trackId,
+                palette: widget.palette)
+          ]));
     Widget content;
     if (_path != null && File(_path!).existsSync()) {
       content = Image.file(
@@ -212,6 +245,7 @@ class _AlbumCoverTileState extends State<AlbumCoverTile> {
                           child: CoverImage(
                             client: widget.client,
                             trackId: widget.album.coverTrackId,
+                            artworkId: 'album:${widget.album.name}',
                             radius: 8,
                             decodeSize: 240,
                             palette: p,
@@ -267,8 +301,10 @@ class _AlbumCoverTileState extends State<AlbumCoverTile> {
                   widget.album.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textAlign:
-                      widget.centerText ? TextAlign.center : TextAlign.start,
+                  textAlign: (widget.centerText ||
+                          UiProfileController.instance.profile.centerGridText)
+                      ? TextAlign.center
+                      : TextAlign.start,
                   style: TextStyle(
                       color: p.onBg,
                       fontSize: 12.5,
@@ -279,8 +315,10 @@ class _AlbumCoverTileState extends State<AlbumCoverTile> {
                   sub,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textAlign:
-                      widget.centerText ? TextAlign.center : TextAlign.start,
+                  textAlign: (widget.centerText ||
+                          UiProfileController.instance.profile.centerGridText)
+                      ? TextAlign.center
+                      : TextAlign.start,
                   style: TextStyle(color: p.muted, fontSize: 11),
                 ),
               ],

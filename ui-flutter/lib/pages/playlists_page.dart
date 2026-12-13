@@ -1,3 +1,4 @@
+import '../widgets/artwork_generator.dart';
 import 'package:flutter/material.dart';
 import '../bridge/pipe_client.dart';
 import '../models/library_models.dart';
@@ -35,23 +36,12 @@ class PlaylistCollage extends StatelessWidget {
             .add(t.album.isEmpty ? t.id : '${t.displayArtist}\u0000${t.album}'))
         .take(4)
         .toList();
-    Widget cover(TrackItem? t) => CoverImage(
+    return ProfileArtwork(
+        artworkId: 'playlist:${playlist.name}',
+        title: playlist.name,
+        trackIds: covers.map((t) => t.id).toList(),
         client: client,
-        trackId: t?.id ?? '',
-        palette: palette,
-        fallbackIcon: playlist.smart ? Icons.favorite : Icons.queue_music);
-    return ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: covers.length < 4
-            ? cover(covers.firstOrNull)
-            : Column(children: [
-                for (var row = 0; row < 2; row++)
-                  Expanded(
-                      child: Row(children: [
-                    for (var col = 0; col < 2; col++)
-                      Expanded(child: cover(covers[row * 2 + col]))
-                  ]))
-              ]));
+        palette: palette);
   }
 }
 

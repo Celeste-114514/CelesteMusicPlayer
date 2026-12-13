@@ -1,3 +1,5 @@
+import '../models/ui_profile.dart';
+import '../widgets/artwork_generator.dart';
 import '../widgets/artist_context_menu.dart';
 import '../widgets/track_context_menu.dart';
 import 'package:flutter/material.dart';
@@ -35,6 +37,7 @@ class HomeSectionConfig {
 
 /// 严格还原 Symfonium 平板端默认主页（7 大可自定义区块）。
 class SymfoniumHomePage extends StatelessWidget {
+  final UiProfile? profile;
   final SymfoniumPalette palette;
   final CelestePipeClient client;
   final HomeSectionConfig config;
@@ -69,6 +72,7 @@ class SymfoniumHomePage extends StatelessWidget {
 
   const SymfoniumHomePage({
     super.key,
+    this.profile,
     required this.palette,
     required this.client,
     required this.config,
@@ -106,9 +110,154 @@ class SymfoniumHomePage extends StatelessWidget {
     required this.onPlayTrack,
   });
 
+  Widget _profileHome(BuildContext context, UiProfile profile) {
+    final p = palette;
+    final albums = {
+      'recent': recentAlbums,
+      'rediscover': rediscoverAlbums,
+      'lastPlayed': lastPlayedAlbums,
+      'random': randomAlbums,
+      'continue': lastPlayedAlbums
+    };
+    Widget card(HomeSection section, int i) {
+      final isArtist = section.id == 'artists',
+          isTrack = section.id == 'tracks';
+      final a = isArtist ? randomArtists[i] : null;
+      final t = isTrack ? mostPlayedTracks[i] : null;
+      final al = albums[section.id]?[i];
+      final title = a?.name ?? t?.title ?? al!.name;
+      final artwork = a != null
+          ? ClipOval(
+              child: ProfileArtwork(
+                  artworkId: 'artist:${a.name}',
+                  title: a.name,
+                  trackIds: a.albums.map((a) => a.coverTrackId).toList(),
+                  client: client,
+                  palette: p))
+          : CoverImage(
+              client: client, trackId: t?.id ?? al!.coverTrackId, palette: p);
+      void open() {
+        if (a != null) {
+          onOpenArtist(a);
+        } else if (t != null) {
+          onPlayTrack(t);
+        } else {
+          onOpenAlbum(al!);
+        }
+      }
+
+      final horizontal = ['strip', 'list', 'banner'].contains(section.style);
+      final content = horizontal
+          ? Row(children: [
+              SizedBox(
+                  width: section.style == 'banner' ? 120 : 56,
+                  height: section.style == 'banner' ? 120 : 56,
+                  child: artwork),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Text(title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.onBg)))
+            ])
+          : Column(children: [
+              Expanded(child: artwork),
+              const SizedBox(height: 6),
+              Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.onBg))
+            ]);
+      return GestureDetector(
+          onSecondaryTapDown: (d) {
+            if (a != null) {
+              showArtistContextMenu(context,
+                  position: d.globalPosition,
+                  artist: a,
+                  client: client,
+                  palette: p);
+            } else if (al != null) {
+              showAlbumContextMenu(context,
+                  position: d.globalPosition,
+                  album: al,
+                  client: client,
+                  palette: p,
+                  onPlay: onPlayAlbum);
+            }
+          },
+          child: ProfileMaterial(
+              color: section.style == 'banner' ? p.tonal : p.surfaceHigh,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                  onTap: open,
+                  child: Padding(
+                      padding: const EdgeInsets.all(8), child: content))));
+    }
+
+    return CustomScrollView(slivers: [
+      if (profile.showHero) SliverToBoxAdapter(child: _hero(p)),
+      if (profile.showStats)
+        SliverToBoxAdapter(
+            child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Row(children: [
+                  _stat(p, Icons.people_outline, '艺术家', artistCount,
+                      onOpenAllArtists),
+                  _stat(p, Icons.album_outlined, '专辑', albumCount,
+                      onOpenAllAlbums),
+                  _stat(p, Icons.music_note, '曲目', trackCount, onOpenAllTracks),
+                  _stat(p, Icons.folder_outlined, '文件夹', folderCount,
+                      onOpenFolders)
+                ]))),
+      for (final section in profile.homeSections.where((s) => s.visible)) ...[
+        _sectionHeader(p, section.title, onMore: () {
+          if (section.id == 'artists') {
+            onArtistSubset(section.title, randomArtists);
+          } else if (section.id == 'tracks') {
+            onTrackSubset(section.title, mostPlayedTracks);
+          } else {
+            onAlbumSubset(section.title, albums[section.id] ?? []);
+          }
+        }),
+        SliverPadding(
+            key: ValueKey('home-section-${section.id}-${section.style}'),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            sliver: SliverGrid(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: section.style == 'list'
+                        ? 1
+                        : section.style == 'banner'
+                            ? 2
+                            : section.style == 'strip'
+                                ? 3
+                                : section.style == 'bigCard'
+                                    ? 3
+                                    : profile.libraryColumns,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    mainAxisExtent: switch (section.style) {
+                      'list' => 72,
+                      'strip' => 80,
+                      'banner' => 140,
+                      'bigCard' => 260,
+                      _ => 190
+                    }),
+                delegate: SliverChildBuilderDelegate((c, i) => card(section, i),
+                    childCount: (section.id == 'artists'
+                            ? randomArtists.length
+                            : section.id == 'tracks'
+                                ? mostPlayedTracks.length
+                                : albums[section.id]?.length ?? 0)
+                        .clamp(0, 16)))),
+      ],
+      const SliverToBoxAdapter(child: SizedBox(height: 30))
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    if (profile != null) return _profileHome(context, profile!);
     return CustomScrollView(
       slivers: [
         if (config.showHero) SliverToBoxAdapter(child: _hero(p)),
@@ -257,15 +406,14 @@ class SymfoniumHomePage extends StatelessWidget {
                                 width: 126,
                                 child: Column(
                                   children: [
-                                    CoverImage(
-                                      client: client,
-                                      trackId: artist.coverTrackId,
-                                      size: 124,
-                                      circle: true,
-                                      palette: p,
-                                      fallbackIcon:
-                                          Icons.person_outline_rounded,
-                                    ),
+                                    ProfileArtwork(
+                                        artworkId: 'artist:${artist.name}',
+                                        title: artist.name,
+                                        trackIds: artist.albums
+                                            .map((a) => a.coverTrackId)
+                                            .toList(),
+                                        client: client,
+                                        palette: p),
                                     const SizedBox(height: 8),
                                     Text(
                                       artist.name,
@@ -353,6 +501,7 @@ class SymfoniumHomePage extends StatelessWidget {
                                         CoverImage(
                                             client: client,
                                             trackId: album.coverTrackId,
+                                            artworkId: 'album:${album.name}',
                                             radius: 8,
                                             palette: p),
                                         Positioned(
@@ -610,6 +759,7 @@ class _RediscoverBigCard extends StatelessWidget {
                 CoverImage(
                     client: client,
                     trackId: album.coverTrackId,
+                    artworkId: 'album:${album.name}',
                     radius: 10,
                     decodeSize: 480,
                     palette: palette),
@@ -695,6 +845,7 @@ class _LastPlayedBannerCard extends StatelessWidget {
                 CoverImage(
                     client: client,
                     trackId: album.coverTrackId,
+                    artworkId: 'album:${album.name}',
                     radius: 10,
                     decodeSize: 480,
                     palette: palette),
@@ -764,6 +915,7 @@ class _WideStripAlbumCard extends StatelessWidget {
                 CoverImage(
                     client: client,
                     trackId: album.coverTrackId,
+                    artworkId: 'album:${album.name}',
                     radius: 8,
                     palette: palette),
                 Container(color: Colors.black.withValues(alpha: 0.68)),
@@ -772,6 +924,7 @@ class _WideStripAlbumCard extends StatelessWidget {
                     CoverImage(
                         client: client,
                         trackId: album.coverTrackId,
+                        artworkId: 'album:${album.name}',
                         size: 58,
                         radius: 6,
                         palette: palette),

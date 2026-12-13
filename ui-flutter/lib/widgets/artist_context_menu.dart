@@ -1,3 +1,5 @@
+import 'artwork_generator.dart';
+import 'symfonium_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../bridge/pipe_client.dart';
@@ -98,12 +100,26 @@ Future<void> showArtistContextMenu(
               icon: Icons.playlist_add,
               items: playlistMenuEntries(names)),
           const ContextMenuDivider(),
+          item('editArtwork', Icons.add_photo_alternate_outlined, '更改本地头像/缩略图'),
           item('copy', Icons.copy, '复制艺术家信息'),
           item('refresh', Icons.refresh, '刷新/移除已缓存图像'),
           if (onSelect != null)
             item('select', Icons.check_circle_outline, '进入多选'),
         ]);
     if (action == null || !context.mounted) return;
+    if (action == 'editArtwork') {
+      await showArtworkEditorDialog(context,
+          artworkId: 'artist:${artist.name}',
+          title: artist.name,
+          images: artist.tracks
+              .map((t) => t.id)
+              .toSet()
+              .take(4)
+              .map((id) =>
+                  CoverImage(client: client, trackId: id, palette: palette))
+              .toList());
+      return;
+    }
     if (action == 'copy') {
       await Clipboard.setData(ClipboardData(
           text:

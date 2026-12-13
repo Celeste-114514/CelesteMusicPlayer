@@ -1,3 +1,4 @@
+import 'interface_customizer_page.dart';
 import 'settings_subpages.dart';
 import 'audio_settings_page.dart';
 import 'dsp_page.dart';
@@ -441,6 +442,7 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
       'lyrics' ||
       'sources' ||
       'cache' ||
+      'system' ||
       'dsp' when widget.client == null =>
         Column(children: [
           SymfoniumSubHeader(
@@ -452,7 +454,8 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
         ]),
       'interface' => KeyedSubtree(
           key: const ValueKey('settings_interface'),
-          child: _buildInterfaceSubPage(p)),
+          child: InterfaceCustomizerPage(
+              onBack: () => setState(() => _subPage = null))),
       'playback' => KeyedSubtree(
           key: const ValueKey('settings_playback'),
           child: widget.client == null
@@ -474,7 +477,11 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
           client: widget.client!,
           palette: p,
           onBack: () => setState(() => _subPage = null)),
-      'cache' => CacheSystemSettingsPage(
+      'system' => GeneralSystemSettingsPage(
+          client: widget.client!,
+          palette: p,
+          onBack: () => setState(() => _subPage = null)),
+      'cache' => CacheOnlineSettingsPage(
           client: widget.client!,
           palette: p,
           onBack: () => setState(() => _subPage = null)),
@@ -514,145 +521,23 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
         const SizedBox(height: 8),
         _groupTitle(p, '设置'),
         _groupedCard(p, [
-          _SettingRowData(Icons.touch_app_outlined, '界面', '深浅主题与主页 7 大区块编排',
+          _SettingRowData(Icons.palette_outlined, '界面与外观', '主题、材质与页面自由编排',
               () => setState(() => _subPage = 'interface')),
-          _SettingRowData(Icons.radio_outlined, '播放', '原生音频引擎与输出链路状态', () {
-            widget.onRefreshAudioReadout();
-            setState(() => _subPage = 'playback');
-          }),
-          _SettingRowData(Icons.graphic_eq, 'DSP 与参数 EQ', '12 项模块、听音方案与参数均衡器',
+          _SettingRowData(Icons.radio_outlined, '播放与音频', '音频引擎与输出链路',
+              () => setState(() => _subPage = 'playback')),
+          _SettingRowData(Icons.graphic_eq, 'DSP 与参数 EQ', '听音方案与参数均衡器',
               () => setState(() => _subPage = 'dsp')),
-          _SettingRowData(Icons.arrow_circle_down_outlined, '离线、缓存和下载',
-              '缓存、在线服务与 Windows 集成', () => setState(() => _subPage = 'cache')),
-          _SettingRowData(Icons.tune_rounded, '高级', '恢复默认、诊断与版本更新',
+          _SettingRowData(Icons.lyrics_outlined, '歌词与封面', '歌词与封面获取',
+              () => setState(() => _subPage = 'lyrics')),
+          _SettingRowData(Icons.devices_outlined, '管理媒体源', '本地文件夹与 7 种网络源',
+              () => setState(() => _subPage = 'sources')),
+          _SettingRowData(Icons.storage_outlined, '离线、缓存与在线服务',
+              '缓存清理、在线搜索与 Last.fm', () => setState(() => _subPage = 'cache')),
+          _SettingRowData(Icons.keyboard_outlined, '常规、快捷键与系统',
+              '启动、热键与 Windows 系统集成', () => setState(() => _subPage = 'system')),
+          _SettingRowData(Icons.info_outline, '高级与关于', '备份、恢复、诊断与更新',
               () => setState(() => _subPage = 'advanced')),
         ]),
-        const SizedBox(height: 18),
-        _groupedCard(p, [
-          _SettingRowData(Icons.lyrics_outlined, '歌词与封面', '歌词、桌面歌词与封面获取',
-              () => setState(() => _subPage = 'lyrics'))
-        ]),
-        _groupTitle(p, '杂项'),
-        _groupedCard(p, [
-          _SettingRowData(
-              Icons.devices_outlined,
-              '管理媒体源',
-              '本地音乐库（${widget.trackCount} 首曲目 / ${widget.albumCount} 张专辑）',
-              () => setState(() => _subPage = 'sources')),
-          _SettingRowData(Icons.sync_rounded, '同步管理器', '实时监听 C# 后台曲库索引',
-              () => setState(() => _subPage = 'sources')),
-          _SettingRowData(Icons.history_rounded, '备份与还原', '偏好导入、导出与恢复默认',
-              () => setState(() => _subPage = 'advanced')),
-        ]),
-        const SizedBox(height: 18),
-        _groupTitle(p, '关于'),
-        _groupedCard(p, [
-          _SettingRowData(
-              Icons.article_outlined,
-              '更新日志',
-              'Flutter Windows 原生界面 + C# 命名管道桥接',
-              () => setState(() => _subPage = 'about')),
-          _SettingRowData(
-              Icons.info_outline_rounded,
-              '关于',
-              'Celeste Music Player (Symfonium M3)',
-              () => setState(() => _subPage = 'about')),
-        ]),
-      ],
-    );
-  }
-
-  Widget _buildInterfaceSubPage(SymfoniumPalette p) {
-    final c = widget.homeConfig;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 18, 24),
-      children: [
-        SymfoniumSubHeader(
-          palette: p,
-          title: '界面与主页自定义',
-          onBack: () => setState(() => _subPage = null),
-        ),
-        _groupTitle(p, '外观与动效'),
-        _cardContainer(
-          p,
-          Column(
-            children: [
-              SwitchListTile(
-                title: Text('深色主题（Symfonium Dark）',
-                    style: TextStyle(color: p.onBg, fontSize: 14)),
-                subtitle: Text('切换 Material 3 深色 / 浅色模式',
-                    style: TextStyle(color: p.muted, fontSize: 12)),
-                value: widget.isDark,
-                onChanged: (_) => widget.onToggleTheme(),
-              ),
-              _divider(p),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('全局动效速度',
-                              style: TextStyle(color: p.onBg, fontSize: 14)),
-                          const SizedBox(height: 2),
-                          Text('控制页面转场、悬停缩放、播放页展开与微交互速度',
-                              style: TextStyle(color: p.muted, fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                    SegmentedButton<double>(
-                      segments: const [
-                        ButtonSegment(value: 1.0, label: Text('标准')),
-                        ButtonSegment(value: 0.7, label: Text('疾速')),
-                        ButtonSegment(value: 0.0, label: Text('减弱')),
-                      ],
-                      selected: {CelesteMotion.speedScale},
-                      onSelectionChanged: (vals) {
-                        setState(() => CelesteMotion.speedScale = vals.first);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        _groupTitle(p, '主页区块开关'),
-        _cardContainer(
-          p,
-          Column(
-            children: [
-              _homeSwitch(p, '顶部徽标与快捷工具条', c.showHero, (v) => c.showHero = v),
-              _divider(p),
-              _homeSwitch(p, '三枚 Tonal 混播按钮（曲目/专辑/年代）', c.showMixes,
-                  (v) => c.showMixes = v),
-              _divider(p),
-              _homeSwitch(p, '最近添加的专辑（8 列高密度封面墙）', c.showRecentAlbums,
-                  (v) => c.showRecentAlbums = v),
-              _divider(p),
-              _homeSwitch(p, '重新发现专辑（横向沉浸大卡）', c.showRediscoverAlbums,
-                  (v) => c.showRediscoverAlbums = v),
-              _divider(p),
-              _homeSwitch(p, '最后播放的专辑（宽幅横幅）', c.showLastPlayed,
-                  (v) => c.showLastPlayed = v),
-              _divider(p),
-              _homeSwitch(p, '随机艺术家（圆形头像）', c.showRandomArtists,
-                  (v) => c.showRandomArtists = v),
-              _divider(p),
-              _homeSwitch(p, '随机专辑（扁平宽条）', c.showRandomAlbums,
-                  (v) => c.showRandomAlbums = v),
-              _divider(p),
-              _homeSwitch(p, '继续播放专辑', c.showContinuePlaying,
-                  (v) => c.showContinuePlaying = v),
-              _divider(p),
-              _homeSwitch(p, '最常播放的歌曲', c.showMostPlayedTracks,
-                  (v) => c.showMostPlayedTracks = v),
-            ],
-          ),
-        ),
       ],
     );
   }
@@ -743,20 +628,6 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _homeSwitch(
-      SymfoniumPalette p, String title, bool val, ValueChanged<bool> setter) {
-    return SwitchListTile(
-      dense: true,
-      title: Text(title, style: TextStyle(color: p.onBg, fontSize: 13.5)),
-      value: val,
-      onChanged: (v) {
-        setter(v);
-        widget.onHomeConfigChanged();
-        setState(() {});
-      },
     );
   }
 

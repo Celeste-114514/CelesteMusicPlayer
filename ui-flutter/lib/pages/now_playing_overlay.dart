@@ -1,3 +1,4 @@
+import '../models/ui_profile.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -75,7 +76,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   late final AnimationController _discCtrl;
 
   void _syncDisc() {
-    if (widget.playback.isPlaying && !CelesteMotion.reduced) {
+    if (widget.playback.isPlaying &&
+        !CelesteMotion.reduced &&
+        UiProfileController.instance.profile.nowPlayingDiscStyle == 'disc') {
       if (!_discCtrl.isAnimating) _discCtrl.repeat();
     } else {
       _discCtrl.stop(canceled: false);
@@ -494,12 +497,21 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                           ),
                           child: RotationTransition(
                               key: const ValueKey('rotating-disc'),
-                              turns: _discCtrl,
+                              turns: UiProfileController.instance.profile
+                                              .nowPlayingDiscStyle ==
+                                          'disc' &&
+                                      !UiProfileController
+                                          .instance.profile.reducedMotion
+                                  ? _discCtrl
+                                  : const AlwaysStoppedAnimation(0),
                               child: CoverImage(
                                 client: widget.client,
                                 trackId: pb.trackId,
                                 size: diameter,
-                                circle: true,
+                                circle: UiProfileController
+                                        .instance.profile.nowPlayingDiscStyle ==
+                                    'disc',
+                                radius: 20,
                                 decodeSize: 720,
                                 palette: p,
                               )),

@@ -1,3 +1,5 @@
+import '../models/ui_profile.dart';
+import '../widgets/artwork_generator.dart';
 import '../widgets/artist_context_menu.dart';
 import '../widgets/cascading_context_menu.dart';
 import '../widgets/track_context_menu.dart';
@@ -63,10 +65,11 @@ class LibraryHubPage extends StatelessWidget {
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(18, 6, 18, 20),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 240,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount:
+                  UiProfileController.instance.profile.libraryColumns,
+              mainAxisSpacing: _profileSpacing,
+              crossAxisSpacing: _profileSpacing,
               childAspectRatio: 1.38,
             ),
             itemCount: entries.length,
@@ -212,7 +215,9 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
           onToggleSort: () => setState(() => _asc = !_asc),
           onSwitchSortField: () =>
               setState(() => _sortMode = (_sortMode + 1) % labels.length),
-          rightCountText: '${list.length} 张专辑',
+          rightCountText: UiProfileController.instance.profile.showItemCounts
+              ? '${list.length} 张专辑'
+              : '',
           searchController: _searchCtrl,
           showSearch: _showSearch,
           onToggleSearch: () => setState(() {
@@ -227,10 +232,11 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 230,
-              mainAxisSpacing: 18,
-              crossAxisSpacing: 14,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount:
+                  UiProfileController.instance.profile.libraryColumns,
+              mainAxisSpacing: _profileSpacing,
+              crossAxisSpacing: _profileSpacing,
               childAspectRatio: 0.79,
             ),
             itemCount: list.length,
@@ -295,17 +301,21 @@ class AlbumDetailPage extends StatelessWidget {
         // 顶部通栏宽幅封面 Hero 头图 + 底部渐变 + 居中专辑名
         SliverToBoxAdapter(
           child: SizedBox(
-            height: 268,
+            height: _profileHeaderHeight,
             child: Stack(
               fit: StackFit.expand,
               children: [
-                CoverImage(
-                  client: client,
-                  trackId: album.coverTrackId,
-                  radius: 0,
-                  decodeSize: 480,
-                  palette: p,
-                ),
+                DetailArtworkBackdrop(
+                    client: client,
+                    trackId: album.coverTrackId,
+                    child: CoverImage(
+                      client: client,
+                      trackId: album.coverTrackId,
+                      artworkId: 'album:${album.name}',
+                      radius: 0,
+                      decodeSize: 480,
+                      palette: p,
+                    )),
                 DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -336,7 +346,10 @@ class AlbumDetailPage extends StatelessWidget {
                   bottom: 12,
                   child: Text(
                     album.name,
-                    textAlign: TextAlign.center,
+                    textAlign:
+                        UiProfileController.instance.profile.centerGridText
+                            ? TextAlign.center
+                            : TextAlign.start,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -411,8 +424,9 @@ class AlbumDetailPage extends StatelessWidget {
                     Text('曲目号 ↑',
                         style: TextStyle(color: p.muted, fontSize: 12)),
                     const Spacer(),
-                    Text('${album.tracks.length} 首曲目',
-                        style: TextStyle(color: p.muted, fontSize: 12)),
+                    if (UiProfileController.instance.profile.showItemCounts)
+                      Text('${album.tracks.length} 首曲目',
+                          style: TextStyle(color: p.muted, fontSize: 12)),
                   ],
                 ),
               ),
@@ -438,7 +452,10 @@ class AlbumDetailPage extends StatelessWidget {
                       width: 28,
                       child: Text(
                         t.trackNumber > 0 ? '${t.trackNumber}' : '${i + 1}',
-                        textAlign: TextAlign.center,
+                        textAlign:
+                            UiProfileController.instance.profile.centerGridText
+                                ? TextAlign.center
+                                : TextAlign.start,
                         style: TextStyle(
                           color: active ? p.accent : p.muted,
                           fontSize: 13,
@@ -651,7 +668,9 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
           sortLabel: '排序名',
           ascending: _asc,
           onToggleSort: () => setState(() => _asc = !_asc),
-          rightCountText: '${list.length} 位艺术家',
+          rightCountText: UiProfileController.instance.profile.showItemCounts
+              ? '${list.length} 位艺术家'
+              : '',
           searchController: _searchCtrl,
           showSearch: _showSearch,
           onToggleSearch: () => setState(() {
@@ -666,10 +685,11 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 230,
-              mainAxisSpacing: 18,
-              crossAxisSpacing: 16,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount:
+                  UiProfileController.instance.profile.libraryColumns,
+              mainAxisSpacing: _profileSpacing,
+              crossAxisSpacing: _profileSpacing,
               childAspectRatio: 0.85,
             ),
             itemCount: list.length,
@@ -703,14 +723,14 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
                       Expanded(
                         child: AspectRatio(
                           aspectRatio: 1,
-                          child: CoverImage(
-                            client: widget.client,
-                            trackId: artist.coverTrackId,
-                            circle: true,
-                            decodeSize: 240,
-                            palette: p,
-                            fallbackIcon: Icons.person_outline_rounded,
-                          ),
+                          child: ProfileArtwork(
+                              artworkId: 'artist:${artist.name}',
+                              title: artist.name,
+                              trackIds: artist.albums
+                                  .map((a) => a.coverTrackId)
+                                  .toList(),
+                              client: widget.client,
+                              palette: p),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -718,7 +738,10 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
                         artist.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
+                        textAlign:
+                            UiProfileController.instance.profile.centerGridText
+                                ? TextAlign.center
+                                : TextAlign.start,
                         style: TextStyle(
                             color: p.onBg,
                             fontSize: 13,
@@ -855,18 +878,20 @@ class ArtistDetailPage extends StatelessWidget {
       slivers: [
         SliverToBoxAdapter(
           child: SizedBox(
-            height: 250,
+            height: _profileHeaderHeight,
             child: Stack(
               fit: StackFit.expand,
               children: [
-                CoverImage(
-                  client: client,
-                  trackId: artist.coverTrackId,
-                  radius: 0,
-                  decodeSize: 480,
-                  palette: p,
-                  fallbackIcon: Icons.person_outline_rounded,
-                ),
+                DetailArtworkBackdrop(
+                    client: client,
+                    trackId: artist.coverTrackId,
+                    child: ProfileArtwork(
+                        artworkId: 'artist:${artist.name}',
+                        title: artist.name,
+                        trackIds:
+                            artist.albums.map((a) => a.coverTrackId).toList(),
+                        client: client,
+                        palette: p)),
                 DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -899,7 +924,10 @@ class ArtistDetailPage extends StatelessWidget {
                     children: [
                       Text(
                         artist.name,
-                        textAlign: TextAlign.center,
+                        textAlign:
+                            UiProfileController.instance.profile.centerGridText
+                                ? TextAlign.center
+                                : TextAlign.start,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -909,7 +937,9 @@ class ArtistDetailPage extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '${artist.albums.length} 张专辑 · ${artist.tracks.length} 首曲目 · ${fmtDuration(artist.totalDuration)}',
+                        UiProfileController.instance.profile.showItemCounts
+                            ? '${artist.albums.length} 张专辑 · ${artist.tracks.length} 首曲目 · ${fmtDuration(artist.totalDuration)}'
+                            : '',
                         style: TextStyle(color: p.muted, fontSize: 12.5),
                       ),
                     ],
@@ -961,10 +991,11 @@ class ArtistDetailPage extends StatelessWidget {
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 22),
           sliver: SliverGrid(
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 210,
-              mainAxisSpacing: 16,
-              crossAxisSpacing: 14,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount:
+                  UiProfileController.instance.profile.libraryColumns,
+              mainAxisSpacing: _profileSpacing,
+              crossAxisSpacing: _profileSpacing,
               childAspectRatio: 0.78,
             ),
             delegate: SliverChildBuilderDelegate(
@@ -1141,7 +1172,9 @@ class _GenresGridPageState extends State<GenresGridPage> {
           sortLabel: '名称',
           ascending: _asc,
           onToggleSort: () => setState(() => _asc = !_asc),
-          rightCountText: '${list.length} 个流派',
+          rightCountText: UiProfileController.instance.profile.showItemCounts
+              ? '${list.length} 个流派'
+              : '',
           searchController: _searchCtrl,
           showSearch: _showSearch,
           onToggleSearch: () => setState(() {
@@ -1156,10 +1189,11 @@ class _GenresGridPageState extends State<GenresGridPage> {
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 310,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount:
+                  UiProfileController.instance.profile.libraryColumns,
+              mainAxisSpacing: _profileSpacing,
+              crossAxisSpacing: _profileSpacing,
               mainAxisExtent: 64,
             ),
             itemCount: list.length,
@@ -1365,7 +1399,9 @@ class _TracksListPageState extends State<TracksListPage> {
           onToggleSort: () => setState(() => _asc = !_asc),
           onSwitchSortField: () =>
               setState(() => _sortMode = (_sortMode + 1) % labels.length),
-          rightCountText: '${list.length} 首曲目',
+          rightCountText: UiProfileController.instance.profile.showItemCounts
+              ? '${list.length} 首曲目'
+              : '',
           searchController: _searchCtrl,
           showSearch: _showSearch,
           onToggleSearch: () => setState(() {
@@ -1494,3 +1530,16 @@ class SimpleGroupGridPage<T> extends StatelessWidget {
     );
   }
 }
+
+double get _profileSpacing =>
+    switch (UiProfileController.instance.profile.librarySpacing) {
+      'compact' => 8,
+      'loose' => 24,
+      _ => 14
+    };
+double get _profileHeaderHeight =>
+    switch (UiProfileController.instance.profile.detailHeaderStyle) {
+      'compact' => 210,
+      'immersive' => 380,
+      _ => 268
+    };

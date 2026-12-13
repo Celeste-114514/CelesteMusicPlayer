@@ -33,13 +33,22 @@ class MediaSourcesPage extends SettingsSubpage {
       : super(section: 'sources', title: '管理媒体源');
 }
 
-class CacheSystemSettingsPage extends SettingsSubpage {
-  const CacheSystemSettingsPage(
+class CacheOnlineSettingsPage extends SettingsSubpage {
+  const CacheOnlineSettingsPage(
       {super.key,
       required super.client,
       required super.palette,
       required super.onBack})
-      : super(section: 'system', title: '离线、缓存与系统集成');
+      : super(section: 'cache', title: '离线、缓存与在线服务');
+}
+
+class GeneralSystemSettingsPage extends SettingsSubpage {
+  const GeneralSystemSettingsPage(
+      {super.key,
+      required super.client,
+      required super.palette,
+      required super.onBack})
+      : super(section: 'system', title: '常规、快捷键与系统');
 }
 
 class AdvancedAboutPage extends SettingsSubpage {
@@ -113,8 +122,9 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
         folders = await settings('folders', {'action': 'list'});
         sources = await request('sources', {'operation': 'list'});
       }
-      if (widget.section == 'system') {
+      if (widget.section == 'cache')
         cache = await settings('cache', {'action': 'stats'});
+      if (widget.section == 'system') {
         hotkeys = await settings('hotkeys', {'action': 'get'});
         associations = await settings('fileAssoc', {'action': 'get'});
       }
@@ -233,7 +243,8 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
     return switch (widget.section) {
       'lyrics' => group == 'lyrics' || group == 'desktopLyrics',
       'sources' => group == 'library',
-      'system' => ['general', 'mini', 'system', 'storage'].contains(group) ||
+      'system' => ['general', 'mini', 'system'].contains(group),
+      'cache' => group == 'storage' ||
           [
             'TranscodeCacheLimitMb',
             'WebDavCacheLimitMb',
@@ -386,7 +397,7 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
           await browseSource(source, next);
         }
       });
-  List<Widget> systemCards() => [
+  List<Widget> cacheCards() => [
         card('缓存与存储', [
           for (final entry in {'cover': '封面缓存', 'transcode': '转码缓存'}.entries)
             button(
@@ -405,8 +416,39 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
           button('清理最近播放', () => act(() => settings('clearRecent'))),
         ]),
         card('账号凭据状态', [
-          for (final e in (snapshot['accounts'] as Map? ?? {}).entries)
+          for (final e in (snapshot['accounts'] as Map? ?? {}).entries.where(
+              (e) => e.key.toString().toLowerCase().startsWith('lastfm')))
             ListTile(title: Text('${e.key}'), subtitle: Text(clean(e.value)))
+        ]),
+      ];
+  List<Widget> systemCards() => [
+        card('播放窗口与任务栏', [
+          for (final d in <Map<String, dynamic>>[
+            {'id': 'MiniPlayerAlwaysOnTop', 'label': '迷你播放器置顶', 'kind': 'bool'},
+            {
+              'id': 'OpenMiniPlayerOnStartup',
+              'label': '启动时打开迷你播放器',
+              'kind': 'bool'
+            },
+            {'id': 'TaskbarPlayerEnabled', 'label': '任务栏播放条', 'kind': 'bool'},
+            {'id': 'ShowTaskbarProgress', 'label': '任务栏显示播放进度', 'kind': 'bool'},
+            {
+              'id': 'MiniPlayerBackground',
+              'label': '迷你播放器底色',
+              'kind': 'select',
+              'options': ['Cover|跟随封面', 'Dark|深色', 'Frosted|毛玻璃']
+            },
+            {
+              'id': 'ScatteredPlayBackground',
+              'label': '零散播放窗口背景',
+              'kind': 'select',
+              'options': ['Cover|跟随封面', 'Dark|深色', 'Light|浅色', 'Frosted|毛玻璃']
+            },
+          ])
+            if ((snapshot['values'] as Map? ?? {}).containsKey(d['id']) &&
+                !(snapshot['defs'] as List? ?? [])
+                    .any((v) => v['id'] == d['id']))
+              field(d),
         ]),
         card('全局热键', [
           for (final e in (hotkeys['defaults'] as Map? ?? {}).entries)
@@ -514,6 +556,7 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
                             .map(field)
                             .toList()),
                   if (widget.section == 'system') ...systemCards(),
+                  if (widget.section == 'cache') ...cacheCards(),
                   if (widget.section == 'advanced') ...advancedCards(),
                 ]))
     ]);

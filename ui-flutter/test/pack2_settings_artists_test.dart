@@ -232,8 +232,8 @@ void main() {
   testWidgets('cache system reads stats and patches without obsolete cache',
       (tester) async {
     final c = Pack2Client();
-    await mount(
-        tester, CacheSystemSettingsPage(palette: p, client: c, onBack: () {}));
+    await mount(tester,
+        GeneralSystemSettingsPage(palette: p, client: c, onBack: () {}));
     expect(find.textContaining('DSD'), findsNothing);
     expect(find.textContaining('ECHO'), findsNothing);
     await tester.tap(find.text('接入系统媒体控制'));
@@ -245,7 +245,7 @@ void main() {
         isTrue);
     expect(
         c.commands
-            .any((v) => v['operation'] == 'cache' && v['action'] == 'stats'),
+            .any((v) => v['operation'] == 'hotkeys' && v['action'] == 'get'),
         isTrue);
   });
   testWidgets('advanced reset, diagnostics and update use real commands',

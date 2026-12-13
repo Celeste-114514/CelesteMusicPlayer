@@ -1,3 +1,4 @@
+import 'models/ui_profile.dart';
 import 'widgets/track_context_menu.dart';
 import 'dart:async';
 import 'dart:io';
@@ -22,8 +23,9 @@ import 'theme/symfonium_theme.dart';
 import 'widgets/symfonium_widgets.dart';
 import 'window/window_controls.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await UiProfileController.instance.load();
   runApp(const CelesteFlutterApp());
 }
 
@@ -35,26 +37,40 @@ class CelesteFlutterApp extends StatefulWidget {
 }
 
 class _CelesteFlutterAppState extends State<CelesteFlutterApp> {
-  ThemeMode _themeMode = ThemeMode.dark;
-
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Celeste Music Player',
-      debugShowCheckedModeBanner: false,
-      scrollBehavior: const CelesteSmoothScrollBehavior(),
-      themeMode: _themeMode,
-      theme: SymfoniumPalette.buildTheme(Brightness.light),
-      darkTheme: SymfoniumPalette.buildTheme(Brightness.dark),
-      home: SymfoniumShell(
-        isDark: _themeMode == ThemeMode.dark,
-        onToggleTheme: () => setState(() {
-          _themeMode =
-              _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-        }),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: UiProfileController.instance,
+      builder: (context, _) {
+        final c = UiProfileController.instance,
+            profile = UiProfileController.instance.profile;
+        final system = MediaQuery.platformBrightnessOf(context);
+        final dark = profile.themeMode == 'system'
+            ? system == Brightness.dark
+            : profile.isDark;
+        CelesteMotion.speedScale =
+            profile.reducedMotion ? 0 : 1 / profile.motionSpeed;
+        SymfoniumPalette palette(Brightness b) => SymfoniumPalette.fromProfile(
+            profile.copyWith({
+              'themeMode': b == Brightness.light
+                  ? 'light'
+                  : profile.themeMode == 'amoled'
+                      ? 'amoled'
+                      : 'dark'
+            }),
+            b,
+            dynamicCoverSeed: c.dynamicCoverSeed);
+        return MaterialApp(
+            title: 'Celeste Music Player',
+            debugShowCheckedModeBanner: false,
+            scrollBehavior: const CelesteSmoothScrollBehavior(),
+            themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+            theme: palette(Brightness.light).toTheme(Brightness.light),
+            darkTheme: palette(Brightness.dark).toTheme(Brightness.dark),
+            home: SymfoniumShell(
+                isDark: dark,
+                onToggleTheme: () =>
+                    c.patch({'themeMode': dark ? 'light' : 'dark'})));
+      });
 }
 
 /// 路由页面栈节点，支持从主页/媒体库/搜索层层钻取并逐级返回。
@@ -492,7 +508,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         provider: FileImage(File(path)),
         brightness: widget.isDark ? Brightness.dark : Brightness.light,
       );
-      if (!mounted) return;
+      if (!mounted || trackId != _lastColorTrackId) return;
+      UiProfileController.instance.setDynamicSeed(scheme.primary);
       setState(() {
         _dynamicBarFill = widget.isDark
             ? scheme.primaryContainer.withValues(alpha: 0.92)
@@ -588,7 +605,10 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
 
   @override
   Widget build(BuildContext context) {
-    final p = widget.isDark ? SymfoniumPalette.dark : SymfoniumPalette.light;
+    final profile = UiProfileController.instance.profile;
+    final p = SymfoniumPalette.fromProfile(
+        profile, MediaQuery.platformBrightnessOf(context),
+        dynamicCoverSeed: UiProfileController.instance.dynamicCoverSeed);
     return Scaffold(
       backgroundColor: p.bg,
       body: CallbackShortcuts(
@@ -606,7 +626,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                 children: [
                   Row(
                     children: [
-                      _buildLeftRail(p),
+                      if (!profile.navOnRight) _buildLeftRail(p),
                       Expanded(
                         child: Column(
                           children: [
@@ -668,6 +688,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                           ],
                         ),
                       ),
+                      if (profile.navOnRight) _buildLeftRail(p),
                     ],
                   ),
                   // 全屏「正在播放」沉浸页（底部平滑上拉展开）
@@ -807,68 +828,63 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
 
   /// 严格对齐 Symfonium 左侧 64px 4 图标导航轨（顶部：主页 / 媒体库 / 搜索；底部：设置）。
   Widget _buildLeftRail(SymfoniumPalette p) {
-    Widget railBtn(
-        int idx, IconData icon, IconData activeIcon, String tooltip) {
-      final selected = _navIndex == idx;
-      return Tooltip(
-        message: tooltip,
-        child: TactilePress(
-          onTap: () => _switchTab(idx),
-          pressedScale: 0.9,
-          child: AnimatedContainer(
-            duration: CelesteMotion.fast,
-            curve: CelesteMotion.emphasizedDecel,
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: selected
-                  ? p.tonal.withValues(alpha: 0.58)
-                  : Colors.transparent,
-              shape: BoxShape.circle,
-            ),
-            child: AnimatedSwitcher(
-              duration: CelesteMotion.micro,
-              child: Icon(
-                selected ? activeIcon : icon,
-                key: ValueKey<bool>(selected),
-                size: 21,
-                color: selected ? p.onBg : p.muted,
-              ),
-            ),
-          ),
-        ),
-      );
+    final icons = {
+      'home': Icons.home_outlined,
+      'library': Icons.library_music_outlined,
+      'search': Icons.search,
+      'settings': Icons.settings_outlined,
+      'albums': Icons.album_outlined,
+      'artists': Icons.people_outline,
+      'playlists': Icons.queue_music,
+      'folders': Icons.folder_outlined
+    };
+    void open(String id) {
+      switch (id) {
+        case 'home':
+          _switchTab(0);
+        case 'library':
+          _switchTab(1);
+        case 'search':
+          _switchTab(2);
+        case 'settings':
+          _switchTab(3);
+        default:
+          _switchTab(1);
+          _pushPage(_CategoryPage(switch (id) {
+            'albums' => LibraryCategory.albums,
+            'artists' => LibraryCategory.albumArtists,
+            'playlists' => LibraryCategory.playlists,
+            _ => LibraryCategory.files
+          }));
+      }
     }
 
     return Container(
-      width: 64,
-      color: p.rail,
-      padding: const EdgeInsets.only(bottom: 18),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            children: [
-              GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onPanStart: (_) => CelesteWindowControls.startDrag(),
-                onDoubleTap: () => CelesteWindowControls.toggleMaximize(),
-                child: const SizedBox(width: 64, height: 34),
-              ),
-              const SizedBox(height: 10),
-              railBtn(0, Icons.home_outlined, Icons.home_rounded, '主页'),
-              const SizedBox(height: 28),
-              railBtn(1, Icons.library_music_outlined,
-                  Icons.library_music_rounded, '媒体库'),
-              const SizedBox(height: 28),
-              railBtn(
-                  2, Icons.search_rounded, Icons.saved_search_rounded, '搜索'),
-            ],
-          ),
-          railBtn(3, Icons.settings_outlined, Icons.settings_rounded, '设置'),
-        ],
-      ),
-    );
+        width: 64,
+        color: p.rail,
+        child: SafeArea(
+            child: SingleChildScrollView(
+                child: Column(children: [
+          const SizedBox(height: 30),
+          for (final id in UiProfileController.instance.profile.navItems)
+            Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: IconButton(
+                    tooltip: navigationLabels[id],
+                    style: IconButton.styleFrom(
+                        backgroundColor: (_pageStack.isEmpty &&
+                                {
+                                      'home': 0,
+                                      'library': 1,
+                                      'search': 2,
+                                      'settings': 3
+                                    }[id] ==
+                                    _navIndex)
+                            ? p.tonal
+                            : Colors.transparent),
+                    onPressed: () => open(id),
+                    icon: Icon(icons[id], color: p.accent)))
+        ]))));
   }
 
   Widget _buildBody(SymfoniumPalette p) {
@@ -908,6 +924,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     switch (_navIndex) {
       case 0:
         return SymfoniumHomePage(
+          profile: UiProfileController.instance.profile,
           palette: p,
           client: _client,
           config: _homeConfig,
