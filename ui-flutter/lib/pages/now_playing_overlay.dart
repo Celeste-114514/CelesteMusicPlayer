@@ -1,5 +1,6 @@
 import '../models/ui_profile.dart';
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -75,10 +76,11 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _discCtrl;
 
+  UiProfile get prefs => UiProfileController.instance.profile;
   void _syncDisc() {
     if (widget.playback.isPlaying &&
         !CelesteMotion.reduced &&
-        UiProfileController.instance.profile.nowPlayingDiscStyle == 'disc') {
+        prefs.nowPlayingCoverRotate) {
       if (!_discCtrl.isAnimating) _discCtrl.repeat();
     } else {
       _discCtrl.stop(canceled: false);
@@ -256,7 +258,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     int active = -1;
     for (int i = 0; i < _lyrics.length; i++) {
       if (_lyrics[i].timeSeconds <= pos + 0.12) {
-        active = i;
+        if (!_lyrics[i].isTranslation) active = i;
       } else {
         break;
       }
@@ -268,7 +270,16 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     final idx = _computeActiveLyricIndex();
     if (idx >= 0 && idx != _lastActiveLyricIdx && _lyricScroll.hasClients) {
       _lastActiveLyricIdx = idx;
-      final target = (idx * 48.0 - 130.0)
+      final target = (_lyrics.take(idx).fold<double>(
+                  0,
+                  (sum, l) =>
+                      sum +
+                      prefs.lyricLineSpacing +
+                      1.4 *
+                          (l.isTranslation
+                              ? prefs.lyricTranslationSize
+                              : prefs.lyricMainSize)) -
+              130.0)
           .clamp(0.0, _lyricScroll.position.maxScrollExtent);
       _lyricScroll.animateTo(
         target,
@@ -284,6 +295,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     final bits = (a['bitDepth'] as num?)?.toInt() ?? 0;
     final rate = (a['sampleRate'] as num?)?.toInt() ?? 0;
     final kbps = (a['kbps'] as num?)?.toInt() ?? 0;
+    if ('$a'.toUpperCase().contains('DSD')) return 'DSD';
     if (bits >= 24 || rate > 48000) {
       final khz = rate / 1000.0;
       final khzStr = khz == khz.roundToDouble()
@@ -299,8 +311,12 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final fill = widget.dynamicFill ?? const Color(0xFF2B6F8C);
-    final accent = widget.dynamicAccent ?? const Color(0xFF6BA6C9);
+    final fill = !prefs.dynamicNowPlayingColor
+        ? p.tonal
+        : widget.dynamicFill ?? const Color(0xFF2B6F8C);
+    final accent = !prefs.dynamicNowPlayingColor
+        ? p.accent
+        : widget.dynamicAccent ?? const Color(0xFF6BA6C9);
     final pb = widget.playback;
     final duration = pb.durationSeconds > 0 ? pb.durationSeconds : 1.0;
     final position =
@@ -313,6 +329,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         children: [
           // 1. Symfonium 标志性多层弥散柔光渐变背景
           Positioned.fill(
+              child: ImageFiltered(
+            imageFilter: ImageFilter.blur(
+                sigmaX: prefs.nowPlayingBgBlur, sigmaY: prefs.nowPlayingBgBlur),
             child: AnimatedContainer(
               duration: CelesteMotion.emphasized,
               curve: CelesteMotion.standardCurve,
@@ -367,7 +386,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                 ],
               ),
             ),
-          ),
+          )),
 
           // 2. 主体内容
           SafeArea(
@@ -485,7 +504,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                           width: diameter,
                           height: diameter,
                           decoration: BoxDecoration(
-                            shape: BoxShape.circle,
+                            borderRadius: BorderRadius.circular(
+                                diameter * prefs.nowPlayingCoverRadius / 100),
                             boxShadow: [
                               BoxShadow(
                                 color: Colors.black.withValues(alpha: 0.45),
@@ -497,21 +517,18 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                           ),
                           child: RotationTransition(
                               key: const ValueKey('rotating-disc'),
-                              turns: UiProfileController.instance.profile
-                                              .nowPlayingDiscStyle ==
-                                          'disc' &&
-                                      !UiProfileController
-                                          .instance.profile.reducedMotion
+                              turns: prefs.nowPlayingCoverRotate &&
+                                      !prefs.reducedMotion
                                   ? _discCtrl
                                   : const AlwaysStoppedAnimation(0),
                               child: CoverImage(
                                 client: widget.client,
                                 trackId: pb.trackId,
                                 size: diameter,
-                                circle: UiProfileController
-                                        .instance.profile.nowPlayingDiscStyle ==
-                                    'disc',
-                                radius: 20,
+                                circle: prefs.nowPlayingCoverRadius == 50,
+                                radius: diameter *
+                                    prefs.nowPlayingCoverRadius /
+                                    100,
                                 decodeSize: 720,
                                 palette: p,
                               )),
@@ -550,6 +567,32 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         ),
       ],
     );
+  }
+
+  Widget _lineText(_LyricEntry line, int i, bool active, Color accent) {
+    final align = prefs.lyricCentered ? TextAlign.center : TextAlign.start;
+    if (!active || !prefs.lyricKaraoke)
+      return Text(line.text.isEmpty ? '♪' : line.text, textAlign: align);
+    final end = _lyrics
+            .skip(i + 1)
+            .where((l) => !l.isTranslation && l.timeSeconds > line.timeSeconds)
+            .firstOrNull
+            ?.timeSeconds ??
+        widget.playback.durationSeconds;
+    final elapsed = (_draggingSeconds ?? widget.playback.positionSeconds) -
+        line.timeSeconds;
+    final chars = line.text.characters;
+    final count = (chars.length *
+            (elapsed / math.max(.1, end - line.timeSeconds)).clamp(0, 1))
+        .ceil();
+    return Text.rich(
+        TextSpan(children: [
+          TextSpan(
+              text: chars.take(count).toString(),
+              style: TextStyle(color: accent)),
+          TextSpan(text: chars.skip(count).toString())
+        ]),
+        textAlign: align);
   }
 
   Widget _buildLyricsView(Color accent, int activeIdx) {
@@ -592,17 +635,20 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
 
     return ShaderMask(
       key: const ValueKey('lyrics_list'),
-      shaderCallback: (bounds) => const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          Colors.transparent,
-          Colors.white,
-          Colors.white,
-          Colors.transparent
-        ],
-        stops: [0.0, 0.12, 0.88, 1.0],
-      ).createShader(bounds),
+      shaderCallback: (bounds) => !prefs.lyricFadeDistant
+          ? const LinearGradient(colors: [Colors.white, Colors.white])
+              .createShader(bounds)
+          : const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.transparent,
+                Colors.white,
+                Colors.white,
+                Colors.transparent
+              ],
+              stops: [0.0, 0.12, 0.88, 1.0],
+            ).createShader(bounds),
       blendMode: BlendMode.dstIn,
       child: ListView.builder(
         controller: _lyricScroll,
@@ -615,7 +661,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             borderRadius: BorderRadius.circular(10),
             onTap: () => widget.onSeekSeconds(line.timeSeconds),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              padding: EdgeInsets.symmetric(
+                  horizontal: 12, vertical: prefs.lyricLineSpacing / 2),
               child: AnimatedDefaultTextStyle(
                 duration: CelesteMotion.fast,
                 curve: CelesteMotion.standardCurve,
@@ -624,11 +671,15 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                       ? Colors.white
                       : Colors.white
                           .withValues(alpha: line.isTranslation ? 0.4 : 0.5),
-                  fontSize: active ? 20 : (line.isTranslation ? 13.5 : 16),
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  fontSize: line.isTranslation
+                      ? prefs.lyricTranslationSize
+                      : prefs.lyricMainSize,
+                  fontWeight: prefs.lyricBold && !line.isTranslation
+                      ? FontWeight.w700
+                      : FontWeight.w400,
                   height: 1.4,
                 ),
-                child: Text(line.text.isEmpty ? '♪' : line.text),
+                child: _lineText(line, i, active, accent),
               ),
             ),
           );
@@ -767,13 +818,14 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
               style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.68), fontSize: 11.5),
             ),
-            Text(
-              _qualityCenterLabel(),
-              style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.64),
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500),
-            ),
+            if (prefs.showAudioQualityBadge)
+              Text(
+                _qualityCenterLabel(),
+                style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.64),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500),
+              ),
             GestureDetector(
               onTap: () =>
                   setState(() => _showRemainingTime = !_showRemainingTime),
@@ -1022,6 +1074,7 @@ class _InteractiveWaveformBarState extends State<_InteractiveWaveformBar> {
               width: double.infinity,
               child: CustomPaint(
                 painter: _WaveformPainter(
+                  style: UiProfileController.instance.profile.seekBarStyle,
                   peaks: widget.peaks,
                   progress: widget.progress,
                   hoverRatio: _hoverRatio,
@@ -1044,7 +1097,9 @@ class _WaveformPainter extends CustomPainter {
   final Color activeColor;
   final Color inactiveColor;
 
+  final String style;
   const _WaveformPainter({
+    required this.style,
     required this.peaks,
     required this.progress,
     required this.hoverRatio,
@@ -1054,6 +1109,20 @@ class _WaveformPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (style != 'waveform') {
+      final pen = Paint()
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round;
+      Offset point(double x) => Offset(
+          x, size.height / 2 + (style == 'wave' ? 5 * math.sin(x * .22) : 0));
+      for (double x = 0; x < size.width; x++) {
+        pen.color = x < size.width * progress ? activeColor : inactiveColor;
+        canvas.drawLine(point(x), point(x + 1), pen);
+      }
+      canvas.drawCircle(point((hoverRatio ?? progress) * size.width), 5,
+          pen..color = activeColor);
+      return;
+    }
     if (peaks.isEmpty) return;
     final count = peaks.length;
     final slotW = size.width / count;
@@ -1090,7 +1159,8 @@ class _WaveformPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _WaveformPainter oldDelegate) {
-    return oldDelegate.progress != progress ||
+    return oldDelegate.style != style ||
+        oldDelegate.progress != progress ||
         oldDelegate.hoverRatio != hoverRatio ||
         oldDelegate.activeColor != activeColor ||
         oldDelegate.peaks != peaks;

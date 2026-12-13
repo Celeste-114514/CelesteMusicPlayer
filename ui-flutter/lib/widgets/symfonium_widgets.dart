@@ -1,13 +1,14 @@
-import '../models/ui_profile.dart';
-import 'artwork_generator.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 
 import '../bridge/pipe_client.dart';
 import '../models/library_models.dart';
+import '../models/ui_profile.dart';
 import '../theme/motion_system.dart';
 import '../theme/symfonium_theme.dart';
+import 'artwork_generator.dart';
+import 'compact_search_field.dart';
 
 /// 异步解析并渲染本地缩略图封面，支持圆角或圆形裁切。
 class CoverImage extends StatefulWidget {
@@ -552,25 +553,12 @@ class SymfoniumSortBar extends StatelessWidget {
             child: (showSearch && searchController != null)
                 ? SizedBox(
                     width: 220,
-                    height: 30,
-                    child: TextField(
+                    child: CompactSearchField(
+                      height: 30,
                       controller: searchController,
                       autofocus: true,
                       onChanged: onSearchChanged,
-                      style: TextStyle(color: palette.onBg, fontSize: 12.5),
-                      decoration: InputDecoration(
-                        hintText: '页内筛选…',
-                        hintStyle:
-                            TextStyle(color: palette.muted, fontSize: 12),
-                        filled: true,
-                        fillColor: palette.surfaceHigh,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 0),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(15),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
+                      hint: '页内筛选…',
                     ),
                   )
                 : const SizedBox.shrink(),
@@ -607,7 +595,11 @@ class SymfoniumFloatingBar extends StatefulWidget {
   final ValueChanged<double> onSeekSeconds;
   final ValueChanged<double> onVolumeChanged;
 
+  final bool floating;
+  final double cornerRadius;
   const SymfoniumFloatingBar({
+    this.floating = true,
+    this.cornerRadius = 14,
     super.key,
     required this.palette,
     required this.client,
@@ -653,7 +645,9 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
             _seekHoverRatio = null;
           }),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+            padding: widget.floating
+                ? const EdgeInsets.fromLTRB(10, 4, 10, 8)
+                : EdgeInsets.zero,
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final totalWidth =
@@ -693,7 +687,8 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                         ),
                       ),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(
+                          widget.floating ? widget.cornerRadius : 0),
                       child: AnimatedContainer(
                         duration: CelesteMotion.standard,
                         curve: CelesteMotion.standardCurve,

@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'package:celeste_ui/pages/library_pages.dart';
+import 'package:celeste_ui/pages/now_playing_overlay.dart';
+import 'package:celeste_ui/widgets/symfonium_widgets.dart';
 import 'dart:io';
 import 'package:celeste_ui/models/ui_profile.dart';
 import 'package:celeste_ui/models/library_models.dart';
@@ -10,6 +14,23 @@ import 'package:celeste_ui/widgets/artwork_generator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'pack2_settings_artists_test.dart' show Pack2Client;
+
+class LyricClient extends Pack2Client {
+  @override
+  Future<Map<String, dynamic>> sendCommand(String command,
+          [Map<String, dynamic>? extra]) async =>
+      command == 'nowPlaying'
+          ? {
+              'ok': true,
+              'data': {
+                'lyricState': 'ready',
+                'lines': [
+                  {'t': 0, 'text': '示例歌词'}
+                ]
+              }
+            }
+          : super.sendCommand(command, extra);
+}
 
 void main() {
   late Directory temp;
@@ -32,6 +53,10 @@ void main() {
       'libraryColumns': 6,
       'surfaceMaterial': 'liquidGlass',
       'generatedArtStyle': 'vinylFan',
+      'miniBarFloating': false,
+      'lyricBold': false,
+      'cornerRadius': 18,
+      'libraryCardDensity': 'comfortable',
       'motionSpeed': 1.5
     });
     controller.setArtwork('artist:Example', {
@@ -119,6 +144,163 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  test('Symfonium nested style and Celeste export restore all fields',
+      () async {
+    final summary = controller.importFromJson(jsonEncode({
+      'style': jsonEncode({
+        'a': {
+          'dark.mode': 'black',
+          'theme.color.seed': '#abcd01',
+          'theme.corner.size.custom': 8,
+          'theme.color.contrast': 'high'
+        },
+        'i': {
+          'home.rows': ['randomAlbums', 'recent'],
+          'home.rows.hidden': ['artists'],
+          'now.playing.page.configuration': jsonEncode({
+            'compact.layout.floating': false,
+            'cornerRadiusDp': 30,
+            'seek.behavior.style': 'wave',
+            'cover.rotation': false
+          })
+        },
+        'd': {
+          'lyrics.appearance': jsonEncode({
+            'main.default.typography.size': 32,
+            'lyrics.lyrics.spacing': 19,
+            'lyrics.karaoke.enabled': true,
+            'lyrics.center.text': true
+          })
+        }
+      })
+    }));
+    final p = controller.profile;
+    expect(summary, contains('lyricKaraoke'));
+    expect([
+      p.darkMode,
+      p.accentSeed,
+      p.cornerRadius,
+      p.highContrast,
+      p.miniBarFloating,
+      p.miniBarCornerRadius,
+      p.seekBarStyle,
+      p.nowPlayingCoverRotate,
+      p.lyricMainSize,
+      p.lyricLineSpacing,
+      p.lyricKaraoke,
+      p.lyricCentered
+    ], [
+      'amoled',
+      0xffabcd01,
+      8,
+      true,
+      false,
+      30,
+      'wave',
+      false,
+      32,
+      19,
+      true,
+      true
+    ]);
+    expect(p.homeSections.first.id, 'random');
+    expect(p.homeSections.firstWhere((s) => s.id == 'artists').visible, false);
+    controller.reset();
+    controller.importFromJson(p.toExportJson());
+    expect(controller.profile.toJson(), p.toJson());
+    expect(() => controller.importFromJson('{"style":"{}"}'),
+        throwsFormatException);
+    expect(controller.profile.toJson(), p.toJson());
+    await controller.flush();
+  });
+  testWidgets('five categories persist changes and preview', (tester) async {
+    await mount(tester,
+        InterfaceCustomizerPage(controller: controller, embedded: true));
+    for (final (category, label) in [
+      ('主题与材质', '高对比度'),
+      ('导航与首页', '导航轨放右侧'),
+      ('底栏与播放页', '悬浮胶囊底栏'),
+      ('媒体库与详情', '曲目编号'),
+      ('歌词外观', '主歌词加粗')
+    ]) {
+      await tester.tap(find.text(category));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    expect(tester.widget<Text>(find.text('星光落在窗边')).style!.fontWeight,
+        FontWeight.normal);
+    final p = UiProfile.decode(controller.profile.encode());
+    expect([
+      p.highContrast,
+      p.navOnRight,
+      p.miniBarFloating,
+      p.detailShowTrackNumber,
+      p.lyricBold
+    ], [
+      true,
+      true,
+      false,
+      false,
+      false
+    ]);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('grid, cover, badge and live lyrics consume profile',
+      (tester) async {
+    final c = UiProfileController.instance, old = c.profile;
+    addTearDown(() => c.profile = old);
+    c.profile = UiProfile().copyWith({
+      'libraryCardDensity': 'compact',
+      'nowPlayingCoverRadius': 0,
+      'showAudioQualityBadge': false,
+      'lyricMainSize': 31,
+      'lyricCentered': true,
+      'seekBarStyle': 'wave'
+    });
+    await mount(
+        tester,
+        LibraryHubPage(
+            palette: SymfoniumPalette.dark, onSelectCategory: (_) {}));
+    expect(
+        (tester.widget<GridView>(find.byType(GridView)).gridDelegate
+                as SliverGridDelegateWithMaxCrossAxisExtent)
+            .maxCrossAxisExtent,
+        168);
+    void noop() {}
+    await mount(
+        tester,
+        NowPlayingOverlay(
+            palette: SymfoniumPalette.dark,
+            client: LyricClient(),
+            playback: const LivePlaybackState(trackId: 'fake'),
+            dynamicFill: null,
+            dynamicAccent: null,
+            onClose: noop,
+            onTogglePlay: noop,
+            onPrevious: noop,
+            onNext: noop,
+            onToggleFavorite: noop,
+            onOpenQueue: noop,
+            onOpenAudioSettings: noop,
+            onSeekSeconds: (_) {},
+            onVolumeChanged: (_) {},
+            onCycleOrder: (_) {}));
+    expect(find.text('无损'), findsNothing);
+    final disc = find.byKey(const ValueKey('rotating-disc'));
+    expect(
+        tester
+            .widget<CoverImage>(
+                find.descendant(of: disc, matching: find.byType(CoverImage)))
+            .radius,
+        0);
+    await tester.tap(disc);
+    await tester.pumpAndSettle();
+    final line = find.text('示例歌词');
+    expect(tester.widget<Text>(line).textAlign, TextAlign.center);
+    expect(DefaultTextStyle.of(tester.element(line)).style.fontSize, 31);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets(
       'seven root settings entries and cache/system pages stay separate',
       (tester) async {
@@ -171,6 +353,8 @@ void main() {
       (tester) async {
     await mount(
         tester, InterfaceCustomizerPage(controller: controller, onBack: () {}));
+    await tester.tap(find.text('导航与首页'));
+    await tester.pumpAndSettle();
     final nav = tester
         .widgetList<ReorderableListView>(find.byType(ReorderableListView))
         .first;

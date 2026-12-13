@@ -73,8 +73,9 @@ class LibraryHubPage extends StatelessWidget {
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(18, 6, 18, 20),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 200,
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent:
+                  UiProfileController.instance.profile.libraryCardMaxWidth,
               mainAxisExtent: 108,
               mainAxisSpacing: 12,
               crossAxisSpacing: 12,
@@ -239,7 +240,8 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 225,
+              maxCrossAxisExtent:
+                  UiProfileController.instance.profile.libraryCardMaxWidth,
               mainAxisSpacing: _profileSpacing,
               crossAxisSpacing: _profileSpacing,
               childAspectRatio: 0.79,
@@ -301,282 +303,289 @@ class AlbumDetailPage extends StatelessWidget {
     final p = palette;
     final genre = album.primaryGenre;
 
-    return CustomScrollView(
-      slivers: [
-        // 顶部通栏宽幅封面 Hero 头图 + 底部渐变 + 居中专辑名
-        SliverToBoxAdapter(
-          child: SizedBox(
-            height: _profileHeaderHeight,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                DetailArtworkBackdrop(
+    final profile = UiProfileController.instance.profile;
+    final slivers = <Widget>[
+      // 顶部通栏宽幅封面 Hero 头图 + 底部渐变 + 居中专辑名
+      SliverToBoxAdapter(
+        child: SizedBox(
+          height: _profileHeaderHeight,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              DetailArtworkBackdrop(
+                  client: client,
+                  trackId: album.coverTrackId,
+                  child: CoverImage(
                     client: client,
                     trackId: album.coverTrackId,
-                    child: CoverImage(
-                      client: client,
-                      trackId: album.coverTrackId,
-                      artworkId: 'album:${album.name}',
-                      radius: 0,
-                      decodeSize: 480,
-                      palette: p,
-                    )),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: const [0.0, 0.35, 1.0],
-                      colors: [
-                        Colors.black.withValues(alpha: 0.35),
-                        Colors.black.withValues(alpha: 0.18),
-                        p.bg,
-                      ],
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 6,
-                  left: 10,
-                  child: IconButton(
-                    tooltip: '返回',
-                    onPressed: onBack,
-                    icon: const Icon(Icons.arrow_back_rounded,
-                        color: Colors.white, size: 22),
-                  ),
-                ),
-                Positioned(
-                  left: 28,
-                  right: 28,
-                  bottom: 12,
-                  child: Text(
-                    album.name,
-                    textAlign:
-                        UiProfileController.instance.profile.centerGridText
-                            ? TextAlign.center
-                            : TextAlign.start,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        color: p.onBg,
-                        fontSize: 26,
-                        fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // 居中元信息（总时长 · 年份 · 格式 · 位深/采样率）+ 可点击蓝色艺术家名
-        SliverToBoxAdapter(
-          child: Column(
-            children: [
-              Text(album.metaSummary,
-                  style: TextStyle(color: p.muted, fontSize: 12.5)),
-              const SizedBox(height: 6),
-              InkWell(
-                borderRadius: BorderRadius.circular(6),
-                onTap: () => onOpenArtistName(album.artist),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                  child: Text(
-                    album.artist,
-                    style: TextStyle(
-                        color: p.accent,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w500),
+                    artworkId: 'album:${album.name}',
+                    radius: 0,
+                    decodeSize: 480,
+                    palette: p,
+                  )),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: const [0.0, 0.35, 1.0],
+                    colors: [
+                      Colors.black.withValues(alpha: 0.35),
+                      Colors.black.withValues(alpha: 0.18),
+                      p.bg,
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
-              SymfoniumActionBar(
-                palette: p,
-                compactLeft: true,
-                onPlay: () => onPlayTracks(album.tracks),
-                onShuffle: () {
-                  final copy = List<TrackItem>.from(album.tracks)
-                    ..shuffle(Random());
-                  onPlayTracks(copy);
-                },
-                rightActions: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AlbumFavoriteButton(album: album, client: client),
-                    Builder(
-                        builder: (c) => IconButton(
-                            tooltip: '专辑菜单',
-                            icon: const Icon(Icons.more_vert_rounded),
-                            onPressed: () {
-                              final box = c.findRenderObject()! as RenderBox;
-                              showAlbumContextMenu(context,
-                                  position: box.localToGlobal(
-                                      Offset(0, box.size.height)),
-                                  album: album,
-                                  client: client,
-                                  palette: p,
-                                  onPlay: (a) => onPlayTracks(a.tracks),
-                                  onOpenArtist: onOpenArtistName);
-                            })),
-                  ],
+              Positioned(
+                top: 6,
+                left: 10,
+                child: IconButton(
+                  tooltip: '返回',
+                  onPressed: onBack,
+                  icon: const Icon(Icons.arrow_back_rounded,
+                      color: Colors.white, size: 22),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(22, 6, 22, 6),
-                child: Row(
-                  children: [
-                    Text('曲目号 ↑',
-                        style: TextStyle(color: p.muted, fontSize: 12)),
-                    const Spacer(),
-                    if (UiProfileController.instance.profile.showItemCounts)
-                      Text('${album.tracks.length} 首曲目',
-                          style: TextStyle(color: p.muted, fontSize: 12)),
-                  ],
+              Positioned(
+                left: 28,
+                right: 28,
+                bottom: 12,
+                child: Text(
+                  album.name,
+                  textAlign: UiProfileController.instance.profile.centerGridText
+                      ? TextAlign.center
+                      : TextAlign.start,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: p.onBg, fontSize: 26, fontWeight: FontWeight.w700),
                 ),
               ),
             ],
           ),
         ),
+      ),
 
-        // 曲目列表
-        SliverList(
-          delegate: SliverChildBuilderDelegate(
-            (context, i) {
-              final t = album.tracks[i];
-              final active = t.id == currentTrackId;
-              return TrackMenuRegion(
-                  track: t,
-                  client: client,
-                  palette: p,
-                  child: ListTile(
-                    dense: true,
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 20, vertical: 1),
-                    leading: SizedBox(
-                      width: 28,
-                      child: Text(
-                        t.trackNumber > 0 ? '${t.trackNumber}' : '${i + 1}',
-                        textAlign:
-                            UiProfileController.instance.profile.centerGridText
-                                ? TextAlign.center
-                                : TextAlign.start,
-                        style: TextStyle(
-                          color: active ? p.accent : p.muted,
-                          fontSize: 13,
-                          fontWeight:
-                              active ? FontWeight.w700 : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                    title: Text(
-                      t.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: active ? p.accent : p.onBg,
-                        fontSize: 13.5,
-                        fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                      ),
-                    ),
-                    subtitle: t.qualityBadge.isNotEmpty
-                        ? Text(t.qualityBadge,
-                            style: TextStyle(color: p.muted, fontSize: 11))
-                        : null,
-                    trailing: Text(fmtDuration(t.duration),
-                        style: TextStyle(color: p.muted, fontSize: 12)),
-                    onTap: () => onPlayTrack(t),
-                  ));
-            },
-            childCount: album.tracks.length,
-          ),
-        ),
-
-        // 来自同艺术家的更多作品
-        if (moreByArtist.isNotEmpty) ...[
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 22, 16, 10),
-              child: Row(
+      // 居中元信息（总时长 · 年份 · 格式 · 位深/采样率）+ 可点击蓝色艺术家名
+      SliverToBoxAdapter(
+        child: Column(
+          children: [
+            Text(album.metaSummary,
+                style: TextStyle(color: p.muted, fontSize: 12.5)),
+            const SizedBox(height: 6),
+            InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => onOpenArtistName(album.artist),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                child: Text(
+                  album.artist,
+                  style: TextStyle(
+                      color: p.accent,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SymfoniumActionBar(
+              palette: p,
+              compactLeft: true,
+              onPlay: () => onPlayTracks(album.tracks),
+              onShuffle: () {
+                final copy = List<TrackItem>.from(album.tracks)
+                  ..shuffle(Random());
+                onPlayTracks(copy);
+              },
+              rightActions: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('来自 ${album.artist} 的更多作品',
-                      style: TextStyle(
-                          color: p.onBg,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600)),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () => onOpenArtistName(album.artist),
-                    icon: Icon(Icons.chevron_right_rounded,
-                        color: p.accent, size: 22),
-                  ),
+                  AlbumFavoriteButton(album: album, client: client),
+                  Builder(
+                      builder: (c) => IconButton(
+                          tooltip: '专辑菜单',
+                          icon: const Icon(Icons.more_vert_rounded),
+                          onPressed: () {
+                            final box = c.findRenderObject()! as RenderBox;
+                            showAlbumContextMenu(context,
+                                position: box
+                                    .localToGlobal(Offset(0, box.size.height)),
+                                album: album,
+                                client: client,
+                                palette: p,
+                                onPlay: (a) => onPlayTracks(a.tracks),
+                                onOpenArtist: onOpenArtistName);
+                          })),
                 ],
               ),
             ),
-          ),
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: 184,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 22),
-                scrollDirection: Axis.horizontal,
-                itemCount: moreByArtist.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (_, i) {
-                  final other = moreByArtist[i];
-                  return SizedBox(
-                    width: 132,
-                    child: AlbumCoverTile(
-                      album: other,
-                      client: client,
-                      palette: p,
-                      centerText: true,
-                      showYear: true,
-                      onOpen: () => onOpenAlbum(other),
-                      onPlay: () => onPlayTracks(other.tracks),
-                    ),
-                  );
-                },
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 6, 22, 6),
+              child: Row(
+                children: [
+                  Text('曲目号 ↑', style: TextStyle(color: p.muted, fontSize: 12)),
+                  const Spacer(),
+                  if (UiProfileController.instance.profile.showItemCounts)
+                    Text('${album.tracks.length} 首曲目',
+                        style: TextStyle(color: p.muted, fontSize: 12)),
+                ],
               ),
             ),
-          ),
-        ],
+          ],
+        ),
+      ),
 
-        // 关于区（流派 / 年份 / 媒体源）
+      // 曲目列表
+      SliverList(
+        delegate: SliverChildBuilderDelegate(
+          (context, i) {
+            final t = album.tracks[i];
+            final active = t.id == currentTrackId;
+            return TrackMenuRegion(
+                track: t,
+                client: client,
+                palette: p,
+                child: ListTile(
+                  dense: true,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 1),
+                  leading: !profile.detailShowTrackNumber
+                      ? null
+                      : SizedBox(
+                          width: 28,
+                          child: Text(
+                            t.trackNumber > 0 ? '${t.trackNumber}' : '${i + 1}',
+                            textAlign: UiProfileController
+                                    .instance.profile.centerGridText
+                                ? TextAlign.center
+                                : TextAlign.start,
+                            style: TextStyle(
+                              color: active ? p.accent : p.muted,
+                              fontSize: 13,
+                              fontWeight:
+                                  active ? FontWeight.w700 : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                  title: Text(
+                    t.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: active ? p.accent : p.onBg,
+                      fontSize: 13.5,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                  subtitle:
+                      profile.detailShowComposer && t.qualityBadge.isNotEmpty
+                          ? Text(t.qualityBadge,
+                              style: TextStyle(color: p.muted, fontSize: 11))
+                          : null,
+                  trailing: Text(fmtDuration(t.duration),
+                      style: TextStyle(color: p.muted, fontSize: 12)),
+                  onTap: () => onPlayTrack(t),
+                ));
+          },
+          childCount: album.tracks.length,
+        ),
+      ),
+
+      // 来自同艺术家的更多作品
+      if (moreByArtist.isNotEmpty) ...[
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 22, 22, 28),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.fromLTRB(22, 22, 16, 10),
+            child: Row(
               children: [
-                Text('关于',
+                Text('来自 ${album.artist} 的更多作品',
                     style: TextStyle(
                         color: p.onBg,
                         fontSize: 15,
                         fontWeight: FontWeight.w600)),
-                const SizedBox(height: 12),
-                if (genre.isNotEmpty) ...[
-                  Text('流派', style: TextStyle(color: p.muted, fontSize: 12)),
-                  const SizedBox(height: 3),
-                  Text(genre, style: TextStyle(color: p.accent, fontSize: 13)),
-                  const SizedBox(height: 12),
-                ],
-                if (album.year > 0) ...[
-                  Text('年份', style: TextStyle(color: p.muted, fontSize: 12)),
-                  const SizedBox(height: 3),
-                  Text('${album.year}',
-                      style: TextStyle(color: p.accent, fontSize: 13)),
-                  const SizedBox(height: 12),
-                ],
-                Text('媒体源', style: TextStyle(color: p.muted, fontSize: 12)),
-                const SizedBox(height: 3),
-                Text('本地设备', style: TextStyle(color: p.onBg, fontSize: 13)),
+                const Spacer(),
+                IconButton(
+                  onPressed: () => onOpenArtistName(album.artist),
+                  icon: Icon(Icons.chevron_right_rounded,
+                      color: p.accent, size: 22),
+                ),
               ],
             ),
           ),
         ),
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 184,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 22),
+              scrollDirection: Axis.horizontal,
+              itemCount: moreByArtist.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (_, i) {
+                final other = moreByArtist[i];
+                return SizedBox(
+                  width: 132,
+                  child: AlbumCoverTile(
+                    album: other,
+                    client: client,
+                    palette: p,
+                    centerText: true,
+                    showYear: true,
+                    onOpen: () => onOpenAlbum(other),
+                    onPlay: () => onPlayTracks(other.tracks),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
       ],
-    );
+
+      // 关于区（流派 / 年份 / 媒体源）
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 22, 22, 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('关于',
+                  style: TextStyle(
+                      color: p.onBg,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600)),
+              const SizedBox(height: 12),
+              if (genre.isNotEmpty) ...[
+                Text('流派', style: TextStyle(color: p.muted, fontSize: 12)),
+                const SizedBox(height: 3),
+                Text(genre, style: TextStyle(color: p.accent, fontSize: 13)),
+                const SizedBox(height: 12),
+              ],
+              if (album.year > 0) ...[
+                Text('年份', style: TextStyle(color: p.muted, fontSize: 12)),
+                const SizedBox(height: 3),
+                Text('${album.year}',
+                    style: TextStyle(color: p.accent, fontSize: 13)),
+                const SizedBox(height: 12),
+              ],
+              Text('媒体源', style: TextStyle(color: p.muted, fontSize: 12)),
+              const SizedBox(height: 3),
+              Text('本地设备', style: TextStyle(color: p.onBg, fontSize: 13)),
+            ],
+          ),
+        ),
+      ),
+    ];
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth < 960) return CustomScrollView(slivers: slivers);
+      return Row(children: [
+        SizedBox(
+            width: box.maxWidth * profile.detailTwoPaneHeaderPercent / 100,
+            child: CustomScrollView(primary: false, slivers: [slivers.first])),
+        Expanded(child: CustomScrollView(slivers: slivers.skip(1).toList()))
+      ]);
+    });
   }
 }
 
@@ -691,7 +700,8 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 225,
+              maxCrossAxisExtent:
+                  UiProfileController.instance.profile.libraryCardMaxWidth,
               mainAxisSpacing: _profileSpacing,
               crossAxisSpacing: _profileSpacing,
               childAspectRatio: 0.85,
@@ -996,7 +1006,8 @@ class ArtistDetailPage extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 22),
           sliver: SliverGrid(
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 205,
+              maxCrossAxisExtent:
+                  UiProfileController.instance.profile.libraryCardMaxWidth,
               mainAxisSpacing: _profileSpacing,
               crossAxisSpacing: _profileSpacing,
               childAspectRatio: 0.78,
@@ -1193,7 +1204,8 @@ class _GenresGridPageState extends State<GenresGridPage> {
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 220,
+              maxCrossAxisExtent:
+                  UiProfileController.instance.profile.libraryCardMaxWidth,
               mainAxisSpacing: _profileSpacing,
               crossAxisSpacing: _profileSpacing,
               mainAxisExtent: 64,

@@ -120,8 +120,7 @@ class SymfoniumHomePage extends StatelessWidget {
       'continue': lastPlayedAlbums,
     };
 
-    List<Widget> buildAlbumSection(
-        HomeSection section, List<AlbumGroup> list) {
+    List<Widget> buildAlbumSection(HomeSection section, List<AlbumGroup> list) {
       if (list.isEmpty) {
         return [
           _sectionHeader(p, section.title,
@@ -147,7 +146,12 @@ class SymfoniumHomePage extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 scrollDirection: Axis.horizontal,
                 itemCount: list.take(8).length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                separatorBuilder: (_, __) => SizedBox(
+                    width: section.density == 'compact'
+                        ? 4
+                        : section.density == 'comfortable'
+                            ? 26
+                            : 10),
                 itemBuilder: (context, index) {
                   final album = list[index];
                   return _albumMenu(
@@ -209,7 +213,12 @@ class SymfoniumHomePage extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     scrollDirection: Axis.horizontal,
                     itemCount: list.take(12).length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    separatorBuilder: (_, __) => SizedBox(
+                        width: section.density == 'compact'
+                            ? 4
+                            : section.density == 'comfortable'
+                                ? 26
+                                : 12),
                     itemBuilder: (context, index) {
                       final album = list[index];
                       return _albumMenu(
@@ -240,7 +249,12 @@ class SymfoniumHomePage extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     scrollDirection: Axis.horizontal,
                     itemCount: list.take(10).length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    separatorBuilder: (_, __) => SizedBox(
+                        width: section.density == 'compact'
+                            ? 4
+                            : section.density == 'comfortable'
+                                ? 26
+                                : 12),
                     itemBuilder: (context, index) {
                       final album = list[index];
                       return _albumMenu(
@@ -270,7 +284,12 @@ class SymfoniumHomePage extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     scrollDirection: Axis.horizontal,
                     itemCount: list.take(12).length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    separatorBuilder: (_, __) => SizedBox(
+                        width: section.density == 'compact'
+                            ? 4
+                            : section.density == 'comfortable'
+                                ? 26
+                                : 10),
                     itemBuilder: (context, index) {
                       final album = list[index];
                       return _albumMenu(
@@ -300,7 +319,10 @@ class SymfoniumHomePage extends StatelessWidget {
                       context,
                       album,
                       ListTile(
-                        dense: true,
+                        dense: section.density != 'comfortable',
+                        visualDensity: section.density == 'compact'
+                            ? VisualDensity.compact
+                            : VisualDensity.standard,
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 2),
                         leading: CoverImage(
@@ -341,12 +363,16 @@ class SymfoniumHomePage extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 20),
               sliver: SliverGrid(
                 gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: switch (profile.libraryColumns) {
-                    <= 3 => 190,
-                    4 => 168,
-                    5 => 156,
-                    _ => 144,
-                  },
+                  maxCrossAxisExtent: section.density == 'compact'
+                      ? 144
+                      : section.density == 'comfortable'
+                          ? 200
+                          : switch (profile.libraryColumns) {
+                              <= 3 => 190,
+                              4 => 168,
+                              5 => 156,
+                              _ => 144,
+                            },
                   mainAxisSpacing: 14,
                   crossAxisSpacing: 12,
                   childAspectRatio: 0.76,
@@ -400,7 +426,12 @@ class SymfoniumHomePage extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   scrollDirection: Axis.horizontal,
                   itemCount: randomArtists.take(12).length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 14),
+                  separatorBuilder: (_, __) => SizedBox(
+                      width: section.density == 'compact'
+                          ? 4
+                          : section.density == 'comfortable'
+                              ? 26
+                              : 14),
                   itemBuilder: (context, index) {
                     final artist = randomArtists[index];
                     return GestureDetector(
@@ -478,7 +509,10 @@ class SymfoniumHomePage extends StatelessWidget {
                     client: client,
                     palette: p,
                     child: ListTile(
-                      dense: true,
+                      dense: section.density != 'comfortable',
+                      visualDensity: section.density == 'compact'
+                          ? VisualDensity.compact
+                          : VisualDensity.standard,
                       contentPadding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 2),
                       leading: CoverImage(
@@ -528,8 +562,8 @@ class SymfoniumHomePage extends StatelessWidget {
               _stat(p, Icons.album_outlined, '专辑', albumCount, onOpenAllAlbums),
               _stat(p, Icons.music_note_outlined, '曲目', trackCount,
                   onOpenAllTracks),
-              _stat(p, Icons.folder_outlined, '文件夹', folderCount,
-                  onOpenFolders),
+              _stat(
+                  p, Icons.folder_outlined, '文件夹', folderCount, onOpenFolders),
             ]),
           ),
         ),

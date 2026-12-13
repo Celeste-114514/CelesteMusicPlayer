@@ -7,23 +7,67 @@ import '../models/ui_profile.dart';
 import '../theme/symfonium_theme.dart';
 import '../widgets/artwork_generator.dart';
 
-class InterfaceCustomizerPage extends StatelessWidget {
+class InterfaceCustomizerPage extends StatefulWidget {
   final UiProfileController? controller;
+  final bool embedded;
   final VoidCallback? onBack;
   const InterfaceCustomizerPage(
-      {super.key, this.controller, required this.onBack});
+      {super.key, this.controller, this.embedded = false, this.onBack});
+  @override
+  State<InterfaceCustomizerPage> createState() => _CenterState();
+}
+
+class _CenterState extends State<InterfaceCustomizerPage> {
+  int tab = 0;
+  bool importing = false;
+  String message = '';
+  final input = TextEditingController();
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
+  Future<void> run(Future<String?> Function() action) async {
+    try {
+      final m = await action();
+      if (mounted && m != null) setState(() => message = m);
+    } catch (e) {
+      if (mounted) setState(() => message = '操作失败：$e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final c = controller ?? UiProfileController.instance;
+    final c = widget.controller ?? UiProfileController.instance;
     return ListenableBuilder(
         listenable: c,
         builder: (context, _) {
           final p = c.profile;
+          final data = p.toJson();
+          Widget range(String label, String key, double min, double max) =>
+              Row(children: [
+                Text('$label  ${data[key].round()}'),
+                Expanded(
+                    child: Slider(
+                        key: ValueKey(key),
+                        value: data[key],
+                        min: min,
+                        max: max,
+                        divisions: (max - min).round(),
+                        onChanged: (v) => c.patch({key: v})))
+              ]);
+          String apply(String text) {
+            final m = c.importFromJson(text);
+            importing = false;
+            return m;
+          }
+
           Widget card(String title, List<Widget> children) => Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: ProfileMaterial(
                   color: Theme.of(context).colorScheme.surfaceContainer,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(p.cornerRadius),
                   child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -38,353 +82,446 @@ class InterfaceCustomizerPage extends StatelessWidget {
                   List<String> labels) =>
               inlineChoice<String>(
                   label,
-                  p.toJson()[key],
+                  data[key],
                   {
                     for (var i = 0; i < values.length; i++) values[i]: labels[i]
                   },
                   (v) => c.patch({key: v}));
           Widget toggle(String label, String key) => SwitchListTile(
               title: Text(label),
-              value: p.toJson()[key],
+              value: data[key],
               onChanged: (v) => c.patch({key: v}));
-          Future<void> import() async {
-            final input = TextEditingController();
-            String? error;
-            await showDialog<void>(
-                context: context,
-                builder: (ctx) => StatefulBuilder(
-                    builder: (ctx, set) => AlertDialog(
-                            title: const Text('导入界面 JSON'),
-                            content: SizedBox(
-                                width: 520,
-                                child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      TextField(
-                                          controller: input,
-                                          maxLines: 10,
-                                          decoration: const InputDecoration(
-                                              labelText: '粘贴 JSON')),
-                                      if (error != null) Text(error!)
-                                    ])),
-                            actions: [
-                              TextButton(
-                                  onPressed: () async {
-                                    try {
-                                      final path = await NativeFilePicker.open(
-                                          '导入界面 JSON', ['json']);
-                                      if (path == null || !ctx.mounted) return;
-                                      final text =
-                                          await File(path).readAsString();
-                                      if (!ctx.mounted) return;
-                                      c.importJson(text);
-                                      Navigator.pop(ctx);
-                                    } catch (e) {
-                                      if (ctx.mounted) set(() => error = '$e');
-                                    }
-                                  },
-                                  child: const Text('导入 JSON 文件')),
-                              TextButton(
-                                  onPressed: () => Navigator.pop(ctx),
-                                  child: const Text('取消')),
-                              FilledButton(
-                                  onPressed: () {
-                                    try {
-                                      c.importJson(input.text);
-                                      Navigator.pop(ctx);
-                                    } catch (e) {
-                                      set(() => error = '$e');
-                                    }
-                                  },
-                                  child: const Text('导入'))
-                            ])));
-            await Future<void>.delayed(const Duration(milliseconds: 300));
-            input.dispose();
-          }
-
           final colors = SymfoniumPalette.fromProfile(
               p, MediaQuery.platformBrightnessOf(context),
               dynamicCoverSeed: c.dynamicCoverSeed);
           return Column(children: [
-            if (onBack != null)
-              Row(children: [
-                IconButton(
-                    onPressed: onBack, icon: const Icon(Icons.arrow_back)),
-                const Text('自定义与外观')
-              ]),
-            Expanded(
-                child: ListView(padding: const EdgeInsets.all(18), children: [
-              if (c.error != null) Text(c.error!),
-              card('应用程序样式预设', [
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final entry in UiProfile.presets.entries)
-                    FilledButton.tonal(
-                        onPressed: () => c.update(entry.value),
-                        child: Text(entry.key)),
-                  TextButton(onPressed: import, child: const Text('导入 JSON')),
-                  TextButton(
-                      onPressed: () async {
-                        await Clipboard.setData(
-                            ClipboardData(text: p.encode()));
-                        if (context.mounted)
-                          ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('界面 JSON 已复制')));
-                      },
-                      child: const Text('导出 JSON')),
-                  TextButton(
-                      onPressed: () async {
-                        try {
-                          final path = await NativeFilePicker.save(
-                              '导出界面 JSON', 'json', 'celeste-interface');
-                          if (path != null)
-                            await File(path).writeAsString(p.encode());
-                        } catch (e) {
-                          if (context.mounted)
-                            ScaffoldMessenger.of(context)
-                                .showSnackBar(SnackBar(content: Text('$e')));
-                        }
-                      },
-                      child: const Text('导出 JSON 文件')),
-                  TextButton(onPressed: c.reset, child: const Text('恢复默认'))
-                ])
-              ]),
-              card('主题、配色与材质', [
-                SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: SegmentedButton<String>(
-                        segments: [
-                          for (final (v, l) in [
-                            ('system', '系统'),
-                            ('light', '亮色'),
-                            ('dark', '暗色'),
-                            ('amoled', '纯黑')
-                          ])
-                            ButtonSegment(value: v, label: Text(l))
-                        ],
-                        selected: {
-                          p.themeMode
-                        },
-                        onSelectionChanged: (s) =>
-                            c.patch({'themeMode': s.first}))),
-                select(
-                    '颜色源',
-                    'colorSource',
-                    ['defaultBlue', 'customSeed', 'dynamicCover'],
-                    ['默认深蓝', '自定义基色', '跟随播放封面']),
-                Wrap(spacing: 8, children: [
-                  for (final color in [
-                    0xff5b8cff,
-                    0xff6750a4,
-                    0xffb44d75,
-                    0xffb54a3f,
-                    0xffac7650,
-                    0xff859b42,
-                    0xff16856b,
-                    0xff238695,
-                    0xff4275a9,
-                    0xff7d7284
-                  ])
+            Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  if (!widget.embedded && widget.onBack != null)
                     IconButton(
-                        tooltip: '#${color.toRadixString(16).substring(2)}',
-                        onPressed: () => c.patch({
-                              'colorSource': 'customSeed',
-                              'seedColorValue': color
-                            }),
-                        icon: Icon(Icons.circle, color: Color(color), size: 30))
+                        onPressed: widget.onBack,
+                        icon: const Icon(Icons.arrow_back)),
+                  Text('自定义元素管理中心',
+                      style: Theme.of(context).textTheme.titleLarge),
+                  TextButton(
+                      onPressed: () => run(() async {
+                            await Clipboard.setData(
+                                ClipboardData(text: p.toExportJson()));
+                            return '方案已复制到剪贴板';
+                          }),
+                      child: const Text('导出方案')),
+                  IconButton(
+                      tooltip: '导出 JSON 文件',
+                      icon: const Icon(Icons.save_alt),
+                      onPressed: () => run(() async {
+                            final path = await NativeFilePicker.save(
+                                '导出方案', 'json', 'celeste-interface');
+                            if (path == null) return null;
+                            await File(path).writeAsString(p.toExportJson());
+                            return '方案已保存';
+                          })),
+                  TextButton(
+                      onPressed: () => setState(() {
+                            importing = !importing;
+                            message = '';
+                          }),
+                      child: const Text('导入方案')),
+                  TextButton(
+                      onPressed: () {
+                        c.reset();
+                        setState(() => message = '已恢复默认');
+                      },
+                      child: const Text('恢复默认'))
                 ]),
-                TextFormField(
-                    key: ValueKey(p.seedColorValue),
-                    initialValue: p.seedColorValue
-                        .toRadixString(16)
-                        .substring(2)
-                        .toUpperCase(),
-                    decoration: const InputDecoration(labelText: 'Hex 基色（6 位）'),
-                    onFieldSubmitted: (v) {
-                      final n = int.tryParse(v.replaceAll('#', ''), radix: 16);
-                      if (n != null && v.replaceAll('#', '').length == 6)
-                        c.patch(
-                            {'colorSource': 'customSeed', 'seedColorValue': n});
-                    }),
-                select('调色板', 'paletteStyle', [
-                  'tonalSpot',
-                  'neutral',
-                  'vibrant',
-                  'expressive',
-                  'monochrome'
-                ], [
-                  '柔和色调',
-                  '中性',
-                  '鲜明',
-                  '表现力',
-                  '单色'
-                ]),
-                select('对比度', 'contrastLevel', ['low', 'normal', 'high'],
-                    ['低', '正常', '高']),
-                Row(children: [
-                  for (final col in [
-                    colors.bg,
-                    colors.rail,
-                    colors.surfaceHigh,
-                    colors.tonal,
-                    colors.tonalText,
-                    colors.accent,
-                    colors.onBg
-                  ])
-                    Expanded(child: Container(height: 40, color: col))
-                ]),
-                select(
-                    '材质',
-                    'surfaceMaterial',
-                    ['solid', 'frosted', 'liquidGlass'],
-                    ['纯色 Material 3', '柔和磨砂', '液态玻璃']),
-                Text('动效速度 ${p.motionSpeed.toStringAsFixed(1)}×'),
-                Slider(
-                    value: p.motionSpeed,
-                    min: 0.5,
-                    max: 1.5,
-                    divisions: 10,
-                    onChanged: (v) => c.patch({'motionSpeed': v})),
-                toggle('减弱动态效果', 'reducedMotion')
-              ]),
-              card('导航栏编辑', [
-                toggle('导航轨放右侧', 'navOnRight'),
-                ReorderableListView(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    onReorder: (a, b) {
-                      final list = p.navItems.toList();
-                      if (b > a) b--;
-                      list.insert(b, list.removeAt(a));
-                      c.patch({'navItems': list});
-                    },
+            Wrap(spacing: 6, children: [
+              for (final (i, label) in const [
+                '主题与材质',
+                '导航与首页',
+                '底栏与播放页',
+                '媒体库与详情',
+                '歌词外观'
+              ].indexed)
+                ChoiceChip(
+                    label: Text(label),
+                    selected: i == tab,
+                    onSelected: (_) => setState(() => tab = i))
+            ]),
+            Expanded(
+                child: ListView(
+                    key: ValueKey(tab),
+                    padding: const EdgeInsets.all(18),
                     children: [
-                      for (final id in p.navItems)
-                        CheckboxListTile(
-                            key: ValueKey(id),
-                            title: Text(navigationLabels[id]!),
-                            value: true,
-                            onChanged: ['home', 'settings'].contains(id)
-                                ? null
-                                : (_) => c.patch({
-                                      'navItems': p.navItems
-                                          .where((s) => s != id)
-                                          .toList()
-                                    }))
+                  if (c.error != null) Text(c.error!),
+                  if (message.isNotEmpty) Text(message),
+                  if (importing)
+                    card('Celeste / Symfonium', [
+                      TextField(
+                          controller: input,
+                          maxLines: 4,
+                          decoration:
+                              const InputDecoration(labelText: '粘贴 JSON')),
+                      Wrap(children: [
+                        FilledButton(
+                            onPressed: () => run(() async => apply(input.text)),
+                            child: const Text('应用方案')),
+                        TextButton(
+                            onPressed: () => run(() async {
+                                  final data =
+                                      await Clipboard.getData('text/plain');
+                                  return mounted
+                                      ? apply(data?.text ?? '')
+                                      : null;
+                                }),
+                            child: const Text('从剪贴板导入')),
+                        TextButton(
+                            onPressed: () => run(() async {
+                                  final path = await NativeFilePicker.open(
+                                      '导入方案', ['json']);
+                                  if (path == null) return null;
+                                  final text = await File(path).readAsString();
+                                  return mounted ? apply(text) : null;
+                                }),
+                            child: const Text('导入 JSON 文件'))
+                      ])
                     ]),
-                Wrap(children: [
-                  for (final id in navigationLabels.keys
-                      .where((id) => !p.navItems.contains(id)))
-                    TextButton(
-                        onPressed: () => c.patch({
-                              'navItems': [...p.navItems, id]
-                            }),
-                        child: Text('+ ${navigationLabels[id]}'))
-                ])
-              ]),
-              card('主页区块编排', [
-                toggle('显示 Hero 区域', 'showHero'),
-                toggle('显示顶部统计卡片', 'showStats'),
-                ReorderableListView(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    onReorder: (a, b) {
-                      final list = p.homeSections.toList();
-                      if (b > a) b--;
-                      list.insert(b, list.removeAt(a));
-                      c.patch({
-                        'homeSections': list.map((s) => s.toJson()).toList()
-                      });
-                    },
-                    children: [
-                      for (final s in p.homeSections)
-                        ListTile(
-                            key: ValueKey(s.id),
-                            leading: IconButton(
-                                tooltip: '显隐 ${s.title}',
-                                icon: Icon(s.visible
-                                    ? Icons.visibility
-                                    : Icons.visibility_off),
-                                onPressed: () => c.patch({
-                                      'homeSections': p.homeSections
-                                          .map((v) => (v.id == s.id
-                                                  ? v.copyWith(
-                                                      visible: !v.visible)
-                                                  : v)
-                                              .toJson())
-                                          .toList()
-                                    })),
-                            title: Text(s.title),
-                            subtitle: Padding(
-                                padding: const EdgeInsets.only(right: 28),
-                                child: inlineChoice<String>(
-                                    '区块样式',
-                                    s.style,
-                                    {
-                                      for (final (i, style)
-                                          in sectionStyles.indexed)
-                                        style: [
-                                          '封面墙',
-                                          '横向大卡',
-                                          '宽幅横条',
-                                          '紧凑横条',
-                                          '列表'
-                                        ][i]
-                                    },
-                                    (style) => c.patch({
-                                          'homeSections': p.homeSections
-                                              .map((v) => (v.id == s.id
-                                                      ? v.copyWith(style: style)
-                                                      : v)
-                                                  .toJson())
-                                              .toList()
-                                        }))))
+                  if (tab == 0) ...[
+                    card('应用程序样式预设', [
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final entry in UiProfile.presets.entries)
+                          FilledButton.tonal(
+                              onPressed: () => c.update(entry.value),
+                              child: Text(entry.key)),
+                      ])
                     ]),
-                TextButton(
-                    onPressed: () => c.patch({
-                          'homeSections': defaultHomeSections
-                              .map((s) => s.toJson())
-                              .toList(),
-                          'showHero': true,
-                          'showStats': true
-                        }),
-                    child: const Text('重置主页布局'))
-              ]),
-              card('媒体库、详情页与正在播放', [
-                Text('网格列数 ${p.libraryColumns}'),
-                Slider(
-                    value: p.libraryColumns.toDouble(),
-                    min: 3,
-                    max: 6,
-                    divisions: 3,
-                    onChanged: (v) => c.patch({'libraryColumns': v.round()})),
-                select('网格间距', 'librarySpacing', ['compact', 'normal', 'loose'],
-                    ['紧凑', '正常', '宽松']),
-                toggle('网格文字居中', 'centerGridText'),
-                toggle('显示项目数量', 'showItemCounts'),
-                select('详情页页眉', 'detailHeaderStyle',
-                    ['standard', 'compact', 'immersive'], ['标准', '紧凑', '沉浸大图']),
-                toggle('详情页动态取色', 'detailDynamicColor'),
-                select('正在播放封面', 'nowPlayingDiscStyle', ['disc', 'square'],
-                    ['圆形旋转唱片', '圆角方形封面']),
-                const Text('默认生成封面 / 头像样式'),
-                Wrap(spacing: 12, runSpacing: 12, children: [
-                  for (final style in generatedArtStyles)
-                    SizedBox(
-                        width: 140,
-                        child: InkWell(
-                            onTap: () => c.patch({'generatedArtStyle': style}),
-                            child: Column(children: [
-                              GeneratedArtwork(
-                                  style: style,
-                                  seed: colors.accent,
-                                  title: '音乐'),
-                              Text(artworkStyleLabels[style]!),
-                              if (p.generatedArtStyle == style)
-                                const Icon(Icons.check_circle)
-                            ])))
-                ])
-              ])
-            ]))
+                    card('主题、配色与材质', [
+                      range('全局圆角', 'cornerRadius', 4, 20),
+                      toggle('播放页封面动态取色', 'dynamicNowPlayingColor'),
+                      SwitchListTile(
+                          title: const Text('高对比度'),
+                          value: p.highContrast,
+                          onChanged: (v) => c.patch({'highContrast': v})),
+                      SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: SegmentedButton<String>(
+                              segments: [
+                                for (final (v, l) in [
+                                  ('system', '系统'),
+                                  ('light', '亮色'),
+                                  ('dark', '暗色'),
+                                  ('amoled', '纯黑')
+                                ])
+                                  ButtonSegment(value: v, label: Text(l))
+                              ],
+                              selected: {
+                                p.themeMode
+                              },
+                              onSelectionChanged: (s) =>
+                                  c.patch({'themeMode': s.first}))),
+                      select(
+                          '颜色源',
+                          'colorSource',
+                          ['defaultBlue', 'customSeed', 'dynamicCover'],
+                          ['默认深蓝', '自定义基色', '跟随播放封面']),
+                      Wrap(spacing: 8, children: [
+                        for (final color in [
+                          0xff5b8cff,
+                          0xff6750a4,
+                          0xffb44d75,
+                          0xffb54a3f,
+                          0xffac7650,
+                          0xff859b42,
+                          0xff16856b,
+                          0xff238695,
+                          0xff4275a9,
+                          0xff7d7284
+                        ])
+                          IconButton(
+                              tooltip:
+                                  '#${color.toRadixString(16).substring(2)}',
+                              onPressed: () => c.patch({
+                                    'colorSource': 'customSeed',
+                                    'seedColorValue': color
+                                  }),
+                              icon: Icon(Icons.circle,
+                                  color: Color(color), size: 30))
+                      ]),
+                      TextFormField(
+                          key: ValueKey(p.seedColorValue),
+                          initialValue: p.seedColorValue
+                              .toRadixString(16)
+                              .substring(2)
+                              .toUpperCase(),
+                          decoration:
+                              const InputDecoration(labelText: 'Hex 基色（6 位）'),
+                          onFieldSubmitted: (v) {
+                            final n =
+                                int.tryParse(v.replaceAll('#', ''), radix: 16);
+                            if (n != null && v.replaceAll('#', '').length == 6)
+                              c.patch({
+                                'colorSource': 'customSeed',
+                                'seedColorValue': n
+                              });
+                          }),
+                      select('调色板', 'paletteStyle', [
+                        'tonalSpot',
+                        'neutral',
+                        'vibrant',
+                        'expressive',
+                        'monochrome'
+                      ], [
+                        '柔和色调',
+                        '中性',
+                        '鲜明',
+                        '表现力',
+                        '单色'
+                      ]),
+                      select('对比度', 'contrastLevel', ['low', 'normal', 'high'],
+                          ['低', '正常', '高']),
+                      Row(children: [
+                        for (final col in [
+                          colors.bg,
+                          colors.rail,
+                          colors.surfaceHigh,
+                          colors.tonal,
+                          colors.tonalText,
+                          colors.accent,
+                          colors.onBg
+                        ])
+                          Expanded(child: Container(height: 40, color: col))
+                      ]),
+                      select(
+                          '材质',
+                          'surfaceMaterial',
+                          ['solid', 'frosted', 'liquidGlass'],
+                          ['纯色 Material 3', '柔和磨砂', '液态玻璃']),
+                      Text('动效速度 ${p.motionSpeed.toStringAsFixed(1)}×'),
+                      Slider(
+                          value: p.motionSpeed,
+                          min: 0.5,
+                          max: 1.5,
+                          divisions: 10,
+                          onChanged: (v) => c.patch({'motionSpeed': v})),
+                      toggle('减弱动态效果', 'reducedMotion')
+                    ]),
+                  ],
+                  if (tab == 1) ...[
+                    card('导航栏编辑', [
+                      toggle('导航轨放右侧', 'navOnRight'),
+                      ReorderableListView(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          onReorder: (a, b) {
+                            final list = p.navItems.toList();
+                            if (b > a) b--;
+                            list.insert(b, list.removeAt(a));
+                            c.patch({'navItems': list});
+                          },
+                          children: [
+                            for (final id in p.navItems)
+                              CheckboxListTile(
+                                  key: ValueKey(id),
+                                  title: Text(navigationLabels[id]!),
+                                  value: true,
+                                  onChanged: ['home', 'settings'].contains(id)
+                                      ? null
+                                      : (_) => c.patch({
+                                            'navItems': p.navItems
+                                                .where((s) => s != id)
+                                                .toList()
+                                          }))
+                          ]),
+                      Wrap(children: [
+                        for (final id in navigationLabels.keys
+                            .where((id) => !p.navItems.contains(id)))
+                          TextButton(
+                              onPressed: () => c.patch({
+                                    'navItems': [...p.navItems, id]
+                                  }),
+                              child: Text('+ ${navigationLabels[id]}'))
+                      ])
+                    ]),
+                    card('主页区块编排', [
+                      toggle('显示 Hero 区域', 'showHero'),
+                      toggle('显示顶部统计卡片', 'showStats'),
+                      ReorderableListView(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          onReorder: (a, b) {
+                            final list = p.homeSections.toList();
+                            if (b > a) b--;
+                            list.insert(b, list.removeAt(a));
+                            c.patch({
+                              'homeSections':
+                                  list.map((s) => s.toJson()).toList()
+                            });
+                          },
+                          children: [
+                            for (final s in p.homeSections)
+                              ListTile(
+                                  key: ValueKey(s.id),
+                                  leading: IconButton(
+                                      tooltip: '显隐 ${s.title}',
+                                      icon: Icon(s.visible
+                                          ? Icons.visibility
+                                          : Icons.visibility_off),
+                                      onPressed: () => c.patch({
+                                            'homeSections': p.homeSections
+                                                .map((v) => (v.id == s.id
+                                                        ? v.copyWith(
+                                                            visible: !v.visible)
+                                                        : v)
+                                                    .toJson())
+                                                .toList()
+                                          })),
+                                  title: Text(s.title),
+                                  subtitle: Padding(
+                                      padding: const EdgeInsets.only(right: 28),
+                                      child: Column(children: [
+                                        inlineChoice<String>(
+                                            '展示密度',
+                                            s.density,
+                                            {
+                                              'compact': '紧凑',
+                                              'standard': '标准',
+                                              'comfortable': '宽松'
+                                            },
+                                            (density) => c.patch({
+                                                  'homeSections': [
+                                                    for (final v
+                                                        in p.homeSections)
+                                                      (v.id == s.id
+                                                              ? v.copyWith(
+                                                                  density:
+                                                                      density)
+                                                              : v)
+                                                          .toJson()
+                                                  ]
+                                                })),
+                                        inlineChoice<String>(
+                                            '区块样式',
+                                            s.style,
+                                            {
+                                              for (final (i, style)
+                                                  in sectionStyles.indexed)
+                                                style: [
+                                                  '封面墙',
+                                                  '横向大卡',
+                                                  '宽幅横条',
+                                                  '紧凑横条',
+                                                  '列表'
+                                                ][i]
+                                            },
+                                            (style) => c.patch({
+                                                  'homeSections': p.homeSections
+                                                      .map((v) => (v.id == s.id
+                                                              ? v.copyWith(
+                                                                  style: style)
+                                                              : v)
+                                                          .toJson())
+                                                      .toList()
+                                                }))
+                                      ])))
+                          ]),
+                      TextButton(
+                          onPressed: () => c.patch({
+                                'homeSections': defaultHomeSections
+                                    .map((s) => s.toJson())
+                                    .toList(),
+                                'showHero': true,
+                                'showStats': true
+                              }),
+                          child: const Text('重置主页布局'))
+                    ]),
+                  ],
+                  if (tab == 2)
+                    card('播放控件', [
+                      toggle('悬浮胶囊底栏', 'miniBarFloating'),
+                      range('底栏圆角', 'miniBarCornerRadius', 8, 32),
+                      select('进度条', 'seekBarStyle',
+                          ['basic', 'wave', 'waveform'], ['基础', '波浪', '波形']),
+                      toggle('封面旋转', 'nowPlayingCoverRotate'),
+                      range('封面圆角 %', 'nowPlayingCoverRadius', 0, 50),
+                      range('背景模糊', 'nowPlayingBgBlur', 0, 100),
+                      toggle('显示音质徽章', 'showAudioQualityBadge')
+                    ]),
+                  if (tab == 4)
+                    card('实时预览', [
+                      SizedBox(
+                          width: double.infinity,
+                          child: Column(
+                              crossAxisAlignment: p.lyricCentered
+                                  ? CrossAxisAlignment.center
+                                  : CrossAxisAlignment.start,
+                              children: [
+                                Text('星光落在窗边',
+                                    style: TextStyle(
+                                        fontSize: p.lyricMainSize,
+                                        fontWeight: p.lyricBold
+                                            ? FontWeight.bold
+                                            : FontWeight.normal)),
+                                SizedBox(height: p.lyricLineSpacing),
+                                Text('Starlight by the window',
+                                    style: TextStyle(
+                                        fontSize: p.lyricTranslationSize))
+                              ])),
+                      range('主歌词字号', 'lyricMainSize', 18, 38),
+                      range('翻译字号', 'lyricTranslationSize', 12, 24),
+                      range('行距', 'lyricLineSpacing', 8, 40),
+                      toggle('主歌词加粗', 'lyricBold'),
+                      toggle('逐字高亮（按行时长估算）', 'lyricKaraoke'),
+                      toggle('远行渐隐', 'lyricFadeDistant'),
+                      toggle('居中对齐', 'lyricCentered')
+                    ]),
+                  if (tab == 3)
+                    card('媒体库与详情页', [
+                      select(
+                          '卡片密度',
+                          'libraryCardDensity',
+                          ['compact', 'standard', 'comfortable'],
+                          ['紧凑', '标准', '宽松']),
+                      toggle('曲目编号', 'detailShowTrackNumber'),
+                      toggle('编码信息', 'detailShowComposer'),
+                      range('宽屏头图占比 %', 'detailTwoPaneHeaderPercent', 30, 48),
+                      Text('网格列数 ${p.libraryColumns}'),
+                      Slider(
+                          value: p.libraryColumns.toDouble(),
+                          min: 3,
+                          max: 6,
+                          divisions: 3,
+                          onChanged: (v) =>
+                              c.patch({'libraryColumns': v.round()})),
+                      select('网格间距', 'librarySpacing',
+                          ['compact', 'normal', 'loose'], ['紧凑', '正常', '宽松']),
+                      toggle('网格文字居中', 'centerGridText'),
+                      toggle('显示项目数量', 'showItemCounts'),
+                      select(
+                          '详情页页眉',
+                          'detailHeaderStyle',
+                          ['standard', 'compact', 'immersive'],
+                          ['标准', '紧凑', '沉浸大图']),
+                      toggle('详情页动态取色', 'detailDynamicColor'),
+                      const Text('默认生成封面 / 头像样式'),
+                      Wrap(spacing: 12, runSpacing: 12, children: [
+                        for (final style in generatedArtStyles)
+                          SizedBox(
+                              width: 140,
+                              child: InkWell(
+                                  onTap: () =>
+                                      c.patch({'generatedArtStyle': style}),
+                                  child: Column(children: [
+                                    GeneratedArtwork(
+                                        style: style,
+                                        seed: colors.accent,
+                                        title: '音乐'),
+                                    Text(artworkStyleLabels[style]!),
+                                    if (p.generatedArtStyle == style)
+                                      const Icon(Icons.check_circle)
+                                  ])))
+                      ])
+                    ])
+                ]))
           ]);
         });
   }

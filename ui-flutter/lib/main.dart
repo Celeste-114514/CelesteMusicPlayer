@@ -61,13 +61,23 @@ class _CelesteFlutterAppState extends State<CelesteFlutterApp> {
             }),
             b,
             dynamicCoverSeed: c.dynamicCoverSeed);
+        ThemeData themed(Brightness brightness) {
+          final shape = RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(profile.cornerRadius));
+          return palette(brightness).toTheme(brightness).copyWith(
+              cardTheme: CardThemeData(shape: shape),
+              dialogTheme: DialogThemeData(shape: shape),
+              listTileTheme: ListTileThemeData(shape: shape),
+              popupMenuTheme: PopupMenuThemeData(shape: shape));
+        }
+
         return MaterialApp(
             title: 'Celeste Music Player',
             debugShowCheckedModeBanner: false,
             scrollBehavior: const CelesteSmoothScrollBehavior(),
             themeMode: dark ? ThemeMode.dark : ThemeMode.light,
-            theme: palette(Brightness.light).toTheme(Brightness.light),
-            darkTheme: palette(Brightness.dark).toTheme(Brightness.dark),
+            theme: themed(Brightness.light),
+            darkTheme: themed(Brightness.dark),
             home: SymfoniumShell(
                 isDark: dark,
                 onToggleTheme: () =>
@@ -660,6 +670,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                               ),
                             ),
                             SymfoniumFloatingBar(
+                              floating: profile.miniBarFloating,
+                              cornerRadius: profile.miniBarCornerRadius,
                               palette: p,
                               client: _client,
                               playback: _playback,
@@ -1196,6 +1208,11 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           client: _client,
           tracks: _tracks,
           onBack: _popPage,
+          onLibraryChanged: () async {
+            final reply = await _client.sendCommand('library');
+            if (reply['ok'] != true) throw StateError('${reply['error']}');
+            if (mounted) _applyLibraryData(Map<String, dynamic>.from(reply['data'] as Map));
+          },
           onRootCount: (count) {
             if (mounted) setState(() => _mediaSourceCount = count);
           },
