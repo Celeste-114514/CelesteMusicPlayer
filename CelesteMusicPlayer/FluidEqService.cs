@@ -69,6 +69,7 @@ internal sealed class FluidEqService : IDisposable
             previous = rack;
             rack = next;
             Array.Clear(meters);
+            Array.Clear(history);
             meters[4] = -120;
         }
         previous?.Dispose();
@@ -86,7 +87,36 @@ internal sealed class FluidEqService : IDisposable
     internal void ProcessInterleaved(float[] buffer, int frames, int sampleRate, int channels)
     {
         if (!Active || channels != this.channels || sampleRate != rate || frames <= 0 || frames > buffer.Length / channels) return;
-        lock (audio) rack?.Process(buffer, frames, meters);
+        lock (audio)
+        {
+            if (rack == null) return;
+            rack.Process(buffer, frames, meters);
+            for (int i = Math.Max(0, frames - history.Length); i < frames; i++)
+                history[write++ & 4095] = buffer[i * channels];
+        }
+    }
+
+    private readonly float[] history = new float[4096];
+    private int write;
+
+    // Only copy samples under the audio lock. FFT runs on the pipe thread.
+    private double[] Spectrum()
+    {
+        var bins = new NAudio.Dsp.Complex[4096];
+        lock (audio)
+            for (int i = 0; i < bins.Length; i++) bins[i].X = history[(write + i) & 4095];
+        for (int i = 0; i < bins.Length; i++)
+            bins[i].X *= (float)(.5 - .5 * Math.Cos(2 * Math.PI * i / bins.Length));
+        NAudio.Dsp.FastFourierTransform.FFT(true, 12, bins);
+        var peaks = new double[80];
+        for (int i = 1; i < bins.Length / 2; i++)
+        {
+            int index = (int)Math.Floor(80 * Math.Log(i * (double)rate / bins.Length / 20, 1000));
+            if (index < 0 || index >= peaks.Length) continue;
+            double level = 4 * Math.Sqrt(bins[i].X * bins[i].X + bins[i].Y * bins[i].Y);
+            if (double.IsFinite(level)) peaks[index] = Math.Max(peaks[index], level);
+        }
+        return peaks;
     }
 
     private static JsonObject Band(double hz) => new() { ["frequency"] = hz, ["gainDb"] = 0d, ["q"] = 1.4, ["enabled"] = true };
@@ -181,20 +211,26 @@ internal sealed class FluidEqService : IDisposable
         var ir = s["effects"]!["convolver"]!.AsObject();
         if (Flag(ir,"enabled"))
         {
-            using var reader = new WaveFileReader(ir["path"]!.GetValue<string>());
-            if (reader.WaveFormat.Channels != 1 || reader.WaveFormat.SampleRate != rate || reader.SampleCount is < 1 or > 524288)
-                throw new ArgumentException($"需要 {rate} Hz 单声道 WAV 脉冲，最多 524288 帧");
-            impulse = new float[reader.SampleCount];
-            var samples = reader.ToSampleProvider();
-            for (int pos = 0; pos < impulse.Length;)
-            {
-                int n = samples.Read(impulse,pos,impulse.Length-pos);
-                if (n == 0) throw new InvalidDataException("脉冲文件不完整");
-                pos += n;
-            }
-            if (!impulse.All(float.IsFinite)) throw new InvalidDataException("脉冲包含无效采样");
+            impulse = ReadImpulse(ir, rate);
         }
         return new FluidEqNative(rate,channels,settings,bands,impulse);
+    }
+
+    private static float[] ReadImpulse(JsonObject ir, int rate)
+    {
+        using var reader = new WaveFileReader(ir["path"]!.GetValue<string>());
+        if (reader.WaveFormat.Channels != 1 || reader.WaveFormat.SampleRate != rate || reader.SampleCount is < 1 or > 524288)
+            throw new ArgumentException($"需要 {rate} Hz 单声道 WAV 脉冲，最多 524288 帧");
+        var impulse = new float[reader.SampleCount];
+        var samples = reader.ToSampleProvider();
+        for (int pos = 0; pos < impulse.Length;)
+        {
+            int n = samples.Read(impulse,pos,impulse.Length-pos);
+            if (n == 0) throw new InvalidDataException("脉冲文件不完整");
+            pos += n;
+        }
+        if (!impulse.All(float.IsFinite)) throw new InvalidDataException("脉冲包含无效采样");
+        return impulse;
     }
 
     private static void Patch(JsonObject target, JsonObject msg, params string[] allowed)
@@ -211,7 +247,7 @@ internal sealed class FluidEqService : IDisposable
         if (!changed) throw new ArgumentException("缺少要设置的参数");
     }
 
-    private static void Change(JsonObject msg, string op, List<FluidEqService> sessions)
+    private static float[]? Change(JsonObject msg, string op, List<FluidEqService> sessions)
     {
         var next = state.DeepClone().AsObject();
         var s = next["current"]!.AsObject();
@@ -232,6 +268,9 @@ internal sealed class FluidEqService : IDisposable
                 bands.Add(band);
                 break;
             case "removeBand": bands.RemoveAt(Index()); break;
+            case "replaceBands":
+                s["bands"] = msg["bands"]?.AsArray().DeepClone() ?? throw new ArgumentException("缺少频段");
+                break;
             case "clearBands": bands.Clear(); break;
             case "setEffect":
                 string key = msg["effect"]?.GetValue<string>() ?? "";
@@ -249,6 +288,21 @@ internal sealed class FluidEqService : IDisposable
             default: throw new ArgumentException("未知 fluidEq 操作 " + op);
         }
         Decode(s);
+        if (op is "savePreset" or "applyPreset") next["selectedPreset"] = Name();
+        if (op == "reset" || (op == "deletePreset" && next["selectedPreset"]?.GetValue<string>() == Name()))
+            next.Remove("selectedPreset");
+        float[]? preview = null;
+        if (op == "setEffect" && msg["effect"]?.GetValue<string>() == "convolver" &&
+            msg["enabled"]?.GetValue<bool>() == true && msg["path"] != null)
+        {
+            var samples = ReadImpulse(msg, sessions.LastOrDefault()?.rate ?? 48000);
+            preview = new float[256];
+            for (int i = 0; i < samples.Length; i++)
+            {
+                int j = i * preview.Length / samples.Length;
+                if (Math.Abs(samples[i]) > Math.Abs(preview[j])) preview[j] = samples[i];
+            }
+        }
         var prepared = new List<FluidEqNative?>();
         try
         {
@@ -266,6 +320,7 @@ internal sealed class FluidEqService : IDisposable
             }
         }
         finally { foreach (var item in prepared) item?.Dispose(); }
+        return preview;
     }
 
     internal static object Execute(JsonElement message)
@@ -276,13 +331,22 @@ internal sealed class FluidEqService : IDisposable
             string op = msg["operation"]?.GetValue<string>() ?? "get";
             var sessions = new List<FluidEqService>();
             foreach (var w in Sessions) if (w.TryGetTarget(out var session)) sessions.Add(session);
-            if (op is not ("get" or "meters")) Change(msg,op,sessions);
+            float[]? preview = null;
+            if (op is not ("get" or "meters")) preview = Change(msg,op,sessions);
             var last = sessions.LastOrDefault();
             double[] m = [0,0,0,0,-120];
             if (last != null) lock (last.audio) last.meters.CopyTo(m,0);
             var levels = new { peakL=m[0], peakR=m[1], rmsL=m[2], rmsR=m[3], lufs=m[4] };
-            if (op == "meters") return levels;
+            if (op == "meters")
+            {
+                if (msg["spectrum"]?.GetValue<bool>() == true)
+                    return new { levels.peakL, levels.peakR, levels.rmsL, levels.rmsR, levels.lufs,
+                        spectrum = last?.Spectrum() ?? Array.Empty<double>() };
+                return levels;
+            }
             var result = Current.DeepClone().AsObject();
+            if (preview != null) result["impulse"] = JsonSerializer.SerializeToNode(preview);
+            result["selectedPreset"] = state["selectedPreset"]?.DeepClone();
             result["presets"] = JsonSerializer.SerializeToNode(state["presets"]!.AsObject().Select(p => p.Key).ToArray());
             result["meters"] = JsonSerializer.SerializeToNode(levels);
             result["available"] = Version != null;
@@ -291,6 +355,9 @@ internal sealed class FluidEqService : IDisposable
             result["error"] = Version == null ? "FluidEQ DLL 缺失或不兼容" : error;
             int rate = last?.rate ?? 48000;
             result["sampleRate"] = rate;
+            // linear_phase.h (half kernel) + convolver.cpp (partition).
+            result["eqLatencyMs"] = Current["phaseMode"]?.GetValue<string>() == "linear"
+                ? Math.Round((16384 / 2 + 512) * 1000.0 / rate, 2) : 0;
             var (settings,bands) = Decode(Current);
             double[] db = Version == null ? [] : FluidEqNative.Curve(rate,settings,bands);
             result["curve"] = JsonSerializer.SerializeToNode(db.Select((gainDb,i) => new { frequency=20*Math.Pow(1000,i/200d), gainDb }));

@@ -4,6 +4,7 @@ import '../theme/symfonium_theme.dart';
 import '../theme/motion_system.dart';
 import 'audio_dsp_widgets.dart';
 import 'dsp_eq_curve.dart';
+import 'fluid_eq_workbench.dart';
 
 class DspModuleDescriptor {
   final String id, title, group;
@@ -39,7 +40,7 @@ const externalDspSlot = DspEnginePluginSlot(
     title: '外部 DSP 插件槽',
     description: '预留 FluidEQ / 第三方开源 DSP 插件化扩展');
 
-class DspPage extends StatefulWidget {
+class DspPage extends StatelessWidget {
   final CelestePipeClient client;
   final SymfoniumPalette palette;
   final VoidCallback? onBack;
@@ -51,10 +52,27 @@ class DspPage extends StatefulWidget {
       this.onBack,
       this.initialModule = 'eq'});
   @override
-  State<DspPage> createState() => _DspPageState();
+  Widget build(BuildContext context) {
+    final legacy = _LegacyDsp(this);
+    return initialModule == 'eq' || initialModule == 'rack'
+        ? FluidEqWorkbench(
+            client, palette, onBack, legacy, initialModule == 'rack')
+        : legacy;
+  }
 }
 
-class _DspPageState extends State<DspPage> {
+class _LegacyDsp extends StatefulWidget {
+  final DspPage page;
+  const _LegacyDsp(this.page);
+  CelestePipeClient get client => page.client;
+  SymfoniumPalette get palette => page.palette;
+  VoidCallback? get onBack => page.onBack;
+  String get initialModule => page.initialModule;
+  @override
+  State<_LegacyDsp> createState() => _DspPageState();
+}
+
+class _DspPageState extends State<_LegacyDsp> {
   late String module;
   Map<String, dynamic> data = {}, active = {};
   bool busy = true;
