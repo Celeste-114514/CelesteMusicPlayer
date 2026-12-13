@@ -126,11 +126,12 @@ namespace CelesteMusicPlayer
             2000f, 2500f, 3150f, 4000f, 5000f, 6300f, 8000f, 10000f, 12500f, 16000f, 20000f
         };
 
-        public ManagedDspSourceProvider(IWaveSourceProvider source)
+        public ManagedDspSourceProvider(IWaveSourceProvider source, bool bypassFluidEq = false)
         {
             _source = source ?? throw new ArgumentNullException(nameof(source));
             _format = source.WaveFormat;
             _channels = _format.Channels;
+            if (!bypassFluidEq) FluidEq = new FluidEqService(_format.SampleRate, _channels);
             _isFloat = _format.Encoding == WaveFormatEncoding.IeeeFloat;
 
             CreateEngine();
@@ -544,7 +545,8 @@ namespace CelesteMusicPlayer
         }
 
         /// <summary>任意 DSP 是否激活（UI 据此提示"非 bit-perfect"）。</summary>
-        public bool IsActive => _active;
+        internal readonly FluidEqService? FluidEq;
+        public bool IsActive => _active || (!_bypassAll && FluidEq?.Active == true);
 
         /// <summary>DSP 总旁路（A/B 对比用）：开 = 跳过全部 DSP 使输出 bit-perfect，设置全部保留。
         /// 播放中可随时切换，下一次 Read 生效（旁路时走直通路径，电平表仍测量但不改写输出）。</summary>
@@ -727,7 +729,7 @@ namespace CelesteMusicPlayer
                 return read;
             }
 
-            if (_active)
+            if (IsActive)
             {
                 ProcessBlock(buffer, offset, read);
                 return read;
@@ -878,6 +880,7 @@ namespace CelesteMusicPlayer
         {
             int frames = n / _channels;
             int ch = _channels;
+            if (runChain && !_bypassAll) FluidEq?.ProcessInterleaved(buf, frames, _format.SampleRate, ch);
 
             // 阶段 1：软件总音量（采样级增益，恒在最前；Celeste 特有件，内核机架无音量模块）
             float volumeGain = _volumeGain;

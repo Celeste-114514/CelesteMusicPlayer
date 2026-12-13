@@ -314,7 +314,7 @@ namespace CelesteMusicPlayer
             double lengthSeconds, CancellationToken cancellationToken, bool allowEcho,
             (double TrackGainDb, double AlbumGainDb, double Peak)? replayGainTags = null)
         {
-            allowEcho = allowEcho && EchoRequested;
+            allowEcho = allowEcho && EchoRequested && !FluidEqService.Enabled;
             int request = CancelEchoRecovery();
             await _playGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try

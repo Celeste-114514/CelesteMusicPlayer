@@ -128,4 +128,7 @@
     <PublishReadyToRun>false</PublishReadyToRun>
     <PublishTrimmed>False</PublishTrimmed>
   </PropertyGroup>
+  <ItemGroup Condition="Exists('..\native\fluideq-core\build\Release\fluideq_dsp.dll')">
+    <Content Include="..\native\fluideq-core\build\Release\fluideq_dsp.dll" Link="fluideq_dsp.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

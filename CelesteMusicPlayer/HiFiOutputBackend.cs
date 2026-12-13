@@ -1521,7 +1521,7 @@ namespace CelesteMusicPlayer
                 // 统一 DSP 链（原生机架：EQ→卷积→RG→压缩→…→Headroom→限幅）：任一激活则包住上游源使
                 // DSP 在 NAudio(ASIO/共享) 与原生 WASAPI 独占下都生效（非 bit-perfect）；全部关闭则
                 // _dspProvider 内部短路直通。SRC/降混在 DSP 上游 → 限幅天花板收紧 1dB（ECHO 语义）。
-                _dspProvider = BuildDspProvider(chainInput, srcActive || downmixActive);
+                _dspProvider = BuildDspProvider(chainInput, srcActive || downmixActive, bypassDsp);
                 // 开启实时电平测量（测量 post-DSP 信号；无 DSP 时只解码测量不改写输出，仍 bit-perfect）。
                 // requireExact（DSD/DoP 直出）时独占通道直接读无缝源、不经 DSP 链，测不到也无需测 → 关闭。
                 _dspProvider.SetMetering(!bypassDsp);
@@ -1747,9 +1747,9 @@ namespace CelesteMusicPlayer
         /// EQ / 声道平衡 / 限幅时能实时生效（_dspProvider 恒存在，内部 _active 短路直通零开销）。
         /// requireExact（DSD/DoP 直出）由调用处强制用无缝源，不经此链。
         /// upstreamActive：SRC 升频 / 多声道降混发生在 DSP 链上游（限幅天花板收紧 1dB）。</summary>
-        private ManagedDspSourceProvider BuildDspProvider(IWaveSourceProvider chainInput, bool upstreamActive = false)
+        private ManagedDspSourceProvider BuildDspProvider(IWaveSourceProvider chainInput, bool upstreamActive = false, bool bypassFluidEq = false)
         {
-            var dsp = new ManagedDspSourceProvider(chainInput);
+            var dsp = new ManagedDspSourceProvider(chainInput, bypassFluidEq);
             dsp.SetUpstreamPcmActive(upstreamActive);
             if (_eqCurve != null)
             {
@@ -1951,7 +1951,7 @@ namespace CelesteMusicPlayer
 
                 // 守卫③：DSP 全关。用一次性 DSP 链的真实激活判据（单一事实来源，避免镜像漂移）。
                 // 模式已是独占/ASIO → BuildDspProvider 不会挂音量增益；其余任一 DSP 激活即拒。
-                var dspProbe = BuildDspProvider(dop);
+                var dspProbe = BuildDspProvider(dop, bypassFluidEq: true);
                 if (dspProbe.IsActive)
                 {
                     LastError = "DoP 直出要求关闭全部 DSP（EQ/声道/限幅/ReplayGain/卷积任一开启即自动回退 PCM）。";
@@ -2763,6 +2763,7 @@ namespace CelesteMusicPlayer
             _dsdSource = null;
             _isDsd = false;
             _isDopWav = false;
+            _dspProvider?.FluidEq?.Dispose();
             _dspProvider = null;
             _asioWiden24 = false;
             _seamless?.Dispose();

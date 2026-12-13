@@ -431,6 +431,9 @@ namespace CelesteMusicPlayer
                 case "queue":
                     return await RunOnUiAsync(() => _owner.WebQueue(msg)).ConfigureAwait(false);
 
+                case "fluidEq":
+                    return FluidEqService.Execute(msg);
+
                 case "dsp":
                     return await RunOnUiAsync(() => _owner.WebDspAsync(msg)).ConfigureAwait(false);
 
