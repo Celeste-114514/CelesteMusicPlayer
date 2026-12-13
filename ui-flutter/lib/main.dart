@@ -12,6 +12,7 @@ import 'pages/now_playing_overlay.dart';
 import 'pages/queue_drawer.dart';
 import 'pages/search_settings_pages.dart';
 import 'theme/motion_system.dart';
+import 'theme/smooth_scroll.dart';
 import 'theme/symfonium_theme.dart';
 import 'widgets/symfonium_widgets.dart';
 import 'window/window_controls.dart';
@@ -36,6 +37,7 @@ class _CelesteFlutterAppState extends State<CelesteFlutterApp> {
     return MaterialApp(
       title: 'Celeste Music Player',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const CelesteSmoothScrollBehavior(),
       themeMode: _themeMode,
       theme: SymfoniumPalette.buildTheme(Brightness.light),
       darkTheme: SymfoniumPalette.buildTheme(Brightness.dark),
@@ -571,6 +573,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                       onNext: () => _client.sendCommand('next'),
                       onToggleFavorite: () => _client.sendCommand('favorite'),
                       onOpenQueue: () => setState(() => _showQueueDrawer = true),
+                      onOpenAudioSettings: () => _switchTab(3, settingsSub: 'playback'),
                       onSeekSeconds: (sec) => _client.sendCommand('seek', {'seconds': sec}),
                       onVolumeChanged: (v) {
                         setState(() {

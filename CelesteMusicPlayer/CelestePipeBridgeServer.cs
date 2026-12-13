@@ -335,6 +335,13 @@ namespace CelesteMusicPlayer
                 case "nowPlaying":
                     return await RunOnUiAsync(() => _owner.WebNowPlaying()).ConfigureAwait(false);
 
+                case "waveform":
+                {
+                    string trackId = msg.TryGetProperty("trackId", out var idProp) ? idProp.GetString() ?? string.Empty : string.Empty;
+                    float[] peaks = await _owner.WebWaveformAsync(trackId, _cts.Token).ConfigureAwait(false);
+                    return new { trackId, peaks };
+                }
+
                 case "audioReadout":
                     return await RunOnUiAsync(() => _owner.WebAudioReadout()).ConfigureAwait(false);
 

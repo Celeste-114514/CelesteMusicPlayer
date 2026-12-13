@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -20,10 +21,13 @@ class _LyricEntry {
   });
 }
 
-/// Symfonium 平板横屏风格「正在播放」全屏沉浸页：
-/// - 接入 C# 后台 `nowPlaying` 命令（实时音质规格 + 同步歌词）
-/// - 左侧大封面 + 动态取色渐变背景 + 音质徽章 + 拖拽进度 + 完整播控
-/// - 右侧实时高亮滚动歌词（支持点击跳转）
+/// 严格还原 Symfonium 平板横屏默认样式的「正在播放」全屏沉浸页：
+/// - 多层封面动态取色弥散光晕背景 + 顶部居中下拉把手
+/// - 左侧超大圆形专辑封面（点击或点左下角按钮丝滑切换实时同步歌词）
+/// - 右侧顶部：歌名(支持2行) + 红心/更多菜单 + 主题色艺术家 + 浅灰专辑
+/// - 右侧中上：可拖拽真实音频波形进度条（对接后端 `waveform`）+ 已播/音质标签/负号剩余时间
+/// - 右侧中部：居中 5 键主播控（循环 / 上一曲 / 大号圆形播放键 / 下一曲 / 随机）
+/// - 右侧底部：7 枚极简细线功能按钮栏
 class NowPlayingOverlay extends StatefulWidget {
   final SymfoniumPalette palette;
   final CelestePipeClient client;
@@ -36,6 +40,7 @@ class NowPlayingOverlay extends StatefulWidget {
   final VoidCallback onNext;
   final VoidCallback onToggleFavorite;
   final VoidCallback onOpenQueue;
+  final VoidCallback onOpenAudioSettings;
   final ValueChanged<double> onSeekSeconds;
   final ValueChanged<double> onVolumeChanged;
   final ValueChanged<String> onCycleOrder;
@@ -53,6 +58,7 @@ class NowPlayingOverlay extends StatefulWidget {
     required this.onNext,
     required this.onToggleFavorite,
     required this.onOpenQueue,
+    required this.onOpenAudioSettings,
     required this.onSeekSeconds,
     required this.onVolumeChanged,
     required this.onCycleOrder,
@@ -69,16 +75,25 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
   String _lyricState = 'loading';
   List<_LyricEntry> _lyrics = const [];
   Map<String, dynamic>? _audioInfo;
+  List<double> _waveformPeaks = const [];
+
   int _retryCount = 0;
   Timer? _retryTimer;
-
   double? _draggingSeconds;
   int _lastActiveLyricIdx = -1;
+
+  bool _showLyricsMode = false;
+  bool _showRemainingTime = true;
+  bool _showVolumePopup = false;
+  String? _toastMessage;
+  Timer? _toastTimer;
 
   @override
   void initState() {
     super.initState();
+    _waveformPeaks = _fallbackWaveform(widget.playback.trackId);
     _fetchNowPlaying(force: true);
+    _fetchWaveform(widget.playback.trackId);
   }
 
   @override
@@ -87,8 +102,10 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
     if (widget.playback.trackId != oldWidget.playback.trackId) {
       _retryCount = 0;
       _lastActiveLyricIdx = -1;
+      _waveformPeaks = _fallbackWaveform(widget.playback.trackId);
       _fetchNowPlaying(force: true);
-    } else {
+      _fetchWaveform(widget.playback.trackId);
+    } else if (_showLyricsMode) {
       _syncLyricScroll();
     }
   }
@@ -96,8 +113,54 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
   @override
   void dispose() {
     _retryTimer?.cancel();
+    _toastTimer?.cancel();
     _lyricScroll.dispose();
     super.dispose();
+  }
+
+  void _showToast(String msg) {
+    _toastTimer?.cancel();
+    setState(() => _toastMessage = msg);
+    _toastTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _toastMessage = null);
+    });
+  }
+
+  List<double> _fallbackWaveform(String seedKey) {
+    final rng = math.Random(seedKey.hashCode ^ 0x5F3759DF);
+    return List<double>.generate(72, (i) {
+      final env = 0.35 + 0.55 * math.sin((i / 72.0) * math.pi);
+      return (0.14 + rng.nextDouble() * 0.72 * env).clamp(0.12, 0.96);
+    });
+  }
+
+  Future<void> _fetchWaveform(String tid) async {
+    if (tid.isEmpty) return;
+    final res = await widget.client.sendCommand('waveform', {'trackId': tid});
+    if (!mounted || tid != widget.playback.trackId) return;
+    if (res['ok'] == true && res['data'] is Map) {
+      final raw = (res['data']['peaks'] as List?) ?? const [];
+      if (raw.isNotEmpty) {
+        final sampled = _resamplePeaks(raw.map((e) => (e as num).toDouble().abs()).toList(), 72);
+        setState(() => _waveformPeaks = sampled);
+      }
+    }
+  }
+
+  List<double> _resamplePeaks(List<double> src, int count) {
+    if (src.isEmpty) return _fallbackWaveform(widget.playback.trackId);
+    final maxVal = src.fold<double>(0.01, math.max);
+    final out = <double>[];
+    for (int i = 0; i < count; i++) {
+      final start = (i * src.length / count).floor();
+      final end = math.max(start + 1, ((i + 1) * src.length / count).floor()).clamp(1, src.length);
+      double peak = 0;
+      for (int j = start; j < end; j++) {
+        if (src[j] > peak) peak = src[j];
+      }
+      out.add((peak / maxVal).clamp(0.10, 1.0));
+    }
+    return out;
   }
 
   Future<void> _fetchNowPlaying({bool force = false}) async {
@@ -136,7 +199,6 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
         _audioInfo = data['audio'] is Map ? Map<String, dynamic>.from(data['audio'] as Map) : null;
       });
 
-      // 后端歌词仍在异步解析时，短重试最多 4 次
       if (state == 'loading' && _retryCount < 4) {
         _retryCount++;
         _retryTimer?.cancel();
@@ -144,6 +206,19 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
           if (mounted) _fetchNowPlaying(force: true);
         });
       }
+    }
+  }
+
+  Future<void> _runMoreAction(String operation) async {
+    final res = await widget.client.sendCommand('more', {
+      'operation': operation,
+      'trackId': widget.playback.trackId,
+    });
+    if (!mounted) return;
+    if (res['ok'] == true && res['data'] is Map && res['data']['message'] != null) {
+      _showToast(res['data']['message'].toString());
+    } else if (res['error'] != null) {
+      _showToast(res['error'].toString());
     }
   }
 
@@ -165,7 +240,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
     final idx = _computeActiveLyricIndex();
     if (idx >= 0 && idx != _lastActiveLyricIdx && _lyricScroll.hasClients) {
       _lastActiveLyricIdx = idx;
-      final target = (idx * 52.0 - 140.0).clamp(0.0, _lyricScroll.position.maxScrollExtent);
+      final target = (idx * 48.0 - 130.0).clamp(0.0, _lyricScroll.position.maxScrollExtent);
       _lyricScroll.animateTo(
         target,
         duration: CelesteMotion.standard,
@@ -174,215 +249,394 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
     }
   }
 
-  String _formatAudioSpec() {
+  String _qualityCenterLabel() {
     final a = _audioInfo;
-    if (a == null) return '';
-    final parts = <String>[];
+    if (a == null) return '无损';
     final bits = (a['bitDepth'] as num?)?.toInt() ?? 0;
     final rate = (a['sampleRate'] as num?)?.toInt() ?? 0;
     final kbps = (a['kbps'] as num?)?.toInt() ?? 0;
-    final ch = (a['channels'] as num?)?.toInt() ?? 0;
-    if (bits > 0 && rate > 0) {
+    if (bits >= 24 || rate > 48000) {
       final khz = rate / 1000.0;
-      final khzStr = khz == khz.roundToDouble() ? '${khz.toInt()} kHz' : '${khz.toStringAsFixed(1)} kHz';
-      parts.add('$bits-bit / $khzStr');
-    } else if (rate > 0) {
-      parts.add('${(rate / 1000.0).toStringAsFixed(1)} kHz');
+      final khzStr = khz == khz.roundToDouble() ? '${khz.toInt()}kHz' : '${khz.toStringAsFixed(1)}kHz';
+      return 'Hi-Res · $bits/$khzStr';
     }
-    if (kbps > 0) parts.add('$kbps kbps');
-    if (ch > 0) parts.add(ch == 2 ? '立体声' : '$ch 声道');
-    return parts.join(' · ');
+    if (bits >= 16 && kbps >= 500) return '无损';
+    if (kbps > 0) return '$kbps kbps';
+    return '无损';
   }
 
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final fill = widget.dynamicFill ?? p.defaultBarFill;
-    final accent = widget.dynamicAccent ?? p.accent;
+    final fill = widget.dynamicFill ?? const Color(0xFF2B6F8C);
+    final accent = widget.dynamicAccent ?? const Color(0xFF6BA6C9);
     final pb = widget.playback;
     final duration = pb.durationSeconds > 0 ? pb.durationSeconds : 1.0;
     final position = (_draggingSeconds ?? pb.positionSeconds).clamp(0.0, duration);
-    final activeLyricIdx = _computeActiveLyricIndex();
-    final specText = _formatAudioSpec();
+    final remaining = (duration - position).clamp(0.0, duration);
 
     return Material(
       color: Colors.transparent,
-      child: AnimatedContainer(
-        duration: CelesteMotion.emphasized,
-        curve: CelesteMotion.standardCurve,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color.lerp(p.bg, fill, 0.58) ?? p.bg,
-              Color.lerp(p.bg, fill, 0.24) ?? p.bg,
-              p.bg,
-            ],
-          ),
-        ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              // 顶部控制栏
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-                child: Row(
-                  children: [
-                    TactilePress(
-                      onTap: widget.onClose,
-                      child: IconButton(
-                        tooltip: '收起播放页',
-                        onPressed: widget.onClose,
-                        icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white, size: 28),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '正在播放',
-                            style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 11.5),
-                          ),
-                          if (pb.album.isNotEmpty)
-                            Text(
-                              pb.album,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w500),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (specText.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        margin: const EdgeInsets.only(right: 10),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-                        ),
-                        child: Text(
-                          specText,
-                          style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w500),
-                        ),
-                      ),
-                    IconButton(
-                      tooltip: '播放队列',
-                      onPressed: widget.onOpenQueue,
-                      icon: const Icon(Icons.queue_music_rounded, color: Colors.white, size: 22),
-                    ),
-                  ],
-                ),
-              ),
-              // 主体双栏
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final wide = constraints.maxWidth >= 780;
-                    final leftPane = _buildLeftControls(p, accent, pb, position, duration);
-                    final rightPane = _buildLyricsPane(accent, activeLyricIdx);
-                    if (!wide) {
-                      return SingleChildScrollView(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          children: [
-                            leftPane,
-                            const SizedBox(height: 28),
-                            SizedBox(height: 360, child: rightPane),
+      child: Stack(
+        children: [
+          // 1. Symfonium 标志性多层弥散柔光渐变背景
+          Positioned.fill(
+            child: AnimatedContainer(
+              duration: CelesteMotion.emphasized,
+              curve: CelesteMotion.standardCurve,
+              decoration: const BoxDecoration(color: Color(0xFF131921)),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(-0.85, 0.72),
+                          radius: 1.05,
+                          colors: [
+                            fill.withValues(alpha: 0.78),
+                            fill.withValues(alpha: 0.28),
+                            Colors.transparent,
                           ],
                         ),
-                      );
-                    }
-                    return Padding(
-                      padding: const EdgeInsets.fromLTRB(44, 12, 44, 28),
-                      child: Row(
-                        children: [
-                          Expanded(flex: 5, child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: leftPane))),
-                          const SizedBox(width: 48),
-                          Expanded(flex: 5, child: rightPane),
-                        ],
                       ),
-                    );
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(0.95, -0.75),
+                          radius: 0.92,
+                          colors: [
+                            accent.withValues(alpha: 0.42),
+                            accent.withValues(alpha: 0.12),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(0.35, 0.95),
+                          radius: 0.78,
+                          colors: [
+                            Color.lerp(fill, const Color(0xFF7A3852), 0.55)!.withValues(alpha: 0.34),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // 2. 主体内容
+          SafeArea(
+            child: Column(
+              children: [
+                // 顶部居中极简下拉把手（可点击或向下滑动收起）
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: widget.onClose,
+                  onVerticalDragEnd: (details) {
+                    if ((details.primaryVelocity ?? 0) > 150) widget.onClose();
                   },
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.only(top: 12, bottom: 10),
+                    alignment: Alignment.center,
+                    child: Container(
+                      width: 44,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                ),
+
+                // 左右两栏主体
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(28, 4, 34, 16),
+                    child: Row(
+                      children: [
+                        // 左侧：超大圆形专辑封面 ↔ 实时同步歌词
+                        Expanded(
+                          flex: 48,
+                          child: _buildLeftDiscOrLyrics(p, accent, pb),
+                        ),
+                        const SizedBox(width: 28),
+                        // 右侧：顶部曲目信息 + 波形进度条 + 中部 5 键播控 + 底部 7 键工具栏
+                        Expanded(
+                          flex: 52,
+                          child: _buildRightControlColumn(
+                            p: p,
+                            accent: accent,
+                            pb: pb,
+                            position: position,
+                            duration: duration,
+                            remaining: remaining,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // 3. 轻提示 Toast
+          if (_toastMessage != null)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 76,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(_toastMessage!, style: const TextStyle(color: Colors.white, fontSize: 12.5)),
                 ),
               ),
-            ],
-          ),
-        ),
+            ),
+        ],
       ),
     );
   }
 
-  Widget _buildLeftControls(
-    SymfoniumPalette p,
-    Color accent,
-    LivePlaybackState pb,
-    double position,
-    double duration,
-  ) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
+  Widget _buildLeftDiscOrLyrics(SymfoniumPalette p, Color accent, LivePlaybackState pb) {
+    final activeIdx = _computeActiveLyricIndex();
+    return Stack(
       children: [
-        // 封面（切歌时平滑缩放淡入）
-        AspectRatio(
-          aspectRatio: 1,
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 340, maxHeight: 340),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.42),
-                  blurRadius: 32,
-                  offset: const Offset(0, 14),
-                ),
-              ],
-            ),
-            child: AnimatedSwitcher(
-              duration: CelesteMotion.standard,
-              switchInCurve: CelesteMotion.emphasizedDecel,
-              transitionBuilder: (child, anim) => FadeTransition(
-                opacity: anim,
-                child: ScaleTransition(
-                  scale: Tween<double>(begin: 0.94, end: 1.0).animate(anim),
-                  child: child,
-                ),
+        Center(
+          child: AnimatedSwitcher(
+            duration: CelesteMotion.standard,
+            switchInCurve: CelesteMotion.emphasizedDecel,
+            switchOutCurve: CelesteMotion.emphasizedAccel,
+            transitionBuilder: (child, anim) => FadeTransition(
+              opacity: anim,
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.94, end: 1.0).animate(anim),
+                child: child,
               ),
-              child: CoverImage(
-                key: ValueKey<String>('np_${pb.trackId}'),
-                client: widget.client,
-                trackId: pb.trackId,
-                radius: 18,
-                decodeSize: 640,
-                palette: p,
+            ),
+            child: _showLyricsMode
+                ? _buildLyricsView(accent, activeIdx)
+                : LayoutBuilder(
+                    key: ValueKey<String>('disc_${pb.trackId}'),
+                    builder: (context, constraints) {
+                      final diameter = math.min(constraints.maxWidth * 0.94, constraints.maxHeight * 0.88).clamp(220.0, 560.0);
+                      return TactilePress(
+                        onTap: () => setState(() => _showLyricsMode = true),
+                        pressedScale: 0.98,
+                        child: Container(
+                          width: diameter,
+                          height: diameter,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.45),
+                                blurRadius: 42,
+                                spreadRadius: 2,
+                                offset: const Offset(0, 14),
+                              ),
+                            ],
+                          ),
+                          child: CoverImage(
+                            client: widget.client,
+                            trackId: pb.trackId,
+                            size: diameter,
+                            circle: true,
+                            decodeSize: 720,
+                            palette: p,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ),
+        // 左下角标志性半透明圆形歌词切换按钮
+        Positioned(
+          left: 4,
+          bottom: 8,
+          child: TactilePress(
+            onTap: () => setState(() => _showLyricsMode = !_showLyricsMode),
+            pressedScale: 0.9,
+            child: AnimatedContainer(
+              duration: CelesteMotion.fast,
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: _showLyricsMode
+                    ? accent.withValues(alpha: 0.88)
+                    : Colors.white.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                _showLyricsMode ? Icons.album_outlined : Icons.subtitles_outlined,
+                color: Colors.white,
+                size: 19,
               ),
             ),
           ),
         ),
-        const SizedBox(height: 22),
-        // 歌名 + 收藏
+      ],
+    );
+  }
+
+  Widget _buildLyricsView(Color accent, int activeIdx) {
+    if (_lyricState == 'loading') {
+      return Center(
+        key: const ValueKey('lyrics_loading'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.4, color: accent)),
+            const SizedBox(height: 12),
+            Text('正在读取歌词…', style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 13)),
+          ],
+        ),
+      );
+    }
+    if (_lyrics.isEmpty) {
+      return Center(
+        key: const ValueKey('lyrics_empty'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.lyrics_outlined, color: Colors.white.withValues(alpha: 0.35), size: 44),
+            const SizedBox(height: 10),
+            Text('当前曲目暂无内嵌或同目录歌词', style: TextStyle(color: Colors.white.withValues(alpha: 0.56), fontSize: 13.5)),
+          ],
+        ),
+      );
+    }
+
+    return ShaderMask(
+      key: const ValueKey('lyrics_list'),
+      shaderCallback: (bounds) => const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Colors.transparent, Colors.white, Colors.white, Colors.transparent],
+        stops: [0.0, 0.12, 0.88, 1.0],
+      ).createShader(bounds),
+      blendMode: BlendMode.dstIn,
+      child: ListView.builder(
+        controller: _lyricScroll,
+        padding: const EdgeInsets.symmetric(vertical: 72, horizontal: 14),
+        itemCount: _lyrics.length,
+        itemBuilder: (context, i) {
+          final line = _lyrics[i];
+          final active = i == activeIdx;
+          return InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => widget.onSeekSeconds(line.timeSeconds),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              child: AnimatedDefaultTextStyle(
+                duration: CelesteMotion.fast,
+                curve: CelesteMotion.standardCurve,
+                style: TextStyle(
+                  color: active
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: line.isTranslation ? 0.4 : 0.5),
+                  fontSize: active ? 20 : (line.isTranslation ? 13.5 : 16),
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  height: 1.4,
+                ),
+                child: Text(line.text.isEmpty ? '♪' : line.text),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildRightControlColumn({
+    required SymfoniumPalette p,
+    required Color accent,
+    required LivePlaybackState pb,
+    required double position,
+    required double duration,
+    required double remaining,
+  }) {
+    final progress = (position / duration).clamp(0.0, 1.0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // 1. 顶部歌曲标题 + 红心 + 更多菜单
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    pb.title.isEmpty ? '未在播放' : pb.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          'C',
+                          style: TextStyle(color: Color(0xFF131921), fontSize: 10.5, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          pb.title.isEmpty ? '未在播放' : pb.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
                   Text(
-                    pb.artist.isEmpty ? '—' : pb.artist,
+                    pb.artist.isEmpty ? '未知艺术家' : pb.artist,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.white.withValues(alpha: 0.76), fontSize: 14),
+                    style: TextStyle(
+                      color: Color.lerp(accent, Colors.white, 0.25),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    pb.album.isEmpty ? '未知专辑' : pb.album,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.68),
+                      fontSize: 13.5,
+                    ),
                   ),
                 ],
               ),
@@ -390,59 +644,79 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
             AnimatedFavoriteButton(
               isFavorite: pb.isFavorite,
               activeColor: const Color(0xFFFF6B81),
-              inactiveColor: Colors.white70,
-              size: 24,
+              inactiveColor: Colors.white.withValues(alpha: 0.85),
+              size: 21,
               onPressed: widget.onToggleFavorite,
+            ),
+            PopupMenuButton<String>(
+              tooltip: '更多操作',
+              color: const Color(0xFF1F2733),
+              icon: Icon(Icons.more_vert_rounded, color: Colors.white.withValues(alpha: 0.82), size: 20),
+              onSelected: _runMoreAction,
+              itemBuilder: (context) => const [
+                PopupMenuItem(value: 'copy', child: Text('复制歌名与艺术家', style: TextStyle(color: Colors.white))),
+                PopupMenuItem(value: 'reveal', child: Text('在文件夹中显示', style: TextStyle(color: Colors.white))),
+              ],
             ),
           ],
         ),
-        const SizedBox(height: 14),
-        // 进度条
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: 4,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-          ),
-          child: Slider(
-            value: position,
-            min: 0,
-            max: duration,
-            activeColor: accent,
-            inactiveColor: Colors.white24,
-            onChanged: (v) => setState(() => _draggingSeconds = v),
-            onChangeEnd: (v) {
-              setState(() => _draggingSeconds = null);
-              widget.onSeekSeconds(v);
-            },
-          ),
+
+        const SizedBox(height: 22),
+
+        // 2. Symfonium 标志性音频波形进度条
+        _InteractiveWaveformBar(
+          peaks: _waveformPeaks,
+          progress: progress,
+          activeColor: Color.lerp(accent, Colors.white, 0.15)!,
+          inactiveColor: Colors.white.withValues(alpha: 0.26),
+          onSeekRatioPreview: (ratio) => setState(() => _draggingSeconds = ratio * duration),
+          onSeekRatioCommit: (ratio) {
+            setState(() => _draggingSeconds = null);
+            widget.onSeekSeconds(ratio * duration);
+          },
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(fmtDuration(position), style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 11.5)),
-              Text(fmtDuration(duration), style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 11.5)),
-            ],
-          ),
+        const SizedBox(height: 8),
+        // 三段时间与音质读数：左已播 · 中无损/Hi-Res · 右负号剩余时间
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              fmtDuration(position),
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.68), fontSize: 11.5),
+            ),
+            Text(
+              _qualityCenterLabel(),
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.64), fontSize: 11.5, fontWeight: FontWeight.w500),
+            ),
+            GestureDetector(
+              onTap: () => setState(() => _showRemainingTime = !_showRemainingTime),
+              child: Text(
+                _showRemainingTime ? '-${fmtDuration(remaining)}' : fmtDuration(duration),
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.68), fontSize: 11.5),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 12),
-        // 主控制按钮
+
+        // 3. 中部留白呼吸区 + 5 键主播控
+        const Spacer(),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
             IconButton(
-              tooltip: '随机播放',
-              onPressed: () => widget.onCycleOrder('Shuffle'),
-              icon: Icon(Icons.shuffle_rounded, color: Colors.white.withValues(alpha: 0.8), size: 22),
+              tooltip: '列表循环',
+              onPressed: () {
+                widget.onCycleOrder('RepeatAll');
+                _showToast('已切换为列表循环');
+              },
+              icon: Icon(Icons.repeat_rounded, color: Colors.white.withValues(alpha: 0.78), size: 21),
             ),
             TactilePress(
               onTap: widget.onPrevious,
               child: IconButton(
                 tooltip: '上一曲',
                 onPressed: widget.onPrevious,
-                icon: const Icon(Icons.skip_previous_rounded, color: Colors.white, size: 32),
+                icon: const Icon(Icons.skip_previous_outlined, color: Colors.white, size: 30),
               ),
             ),
             TactilePress(
@@ -452,10 +726,10 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                 width: 60,
                 height: 60,
                 decoration: BoxDecoration(
-                  color: accent,
+                  color: Color.lerp(accent, const Color(0xFF4F88AD), 0.35),
                   shape: BoxShape.circle,
                   boxShadow: [
-                    BoxShadow(color: accent.withValues(alpha: 0.42), blurRadius: 18, offset: const Offset(0, 6)),
+                    BoxShadow(color: accent.withValues(alpha: 0.36), blurRadius: 20, offset: const Offset(0, 6)),
                   ],
                 ),
                 child: IconButton(
@@ -470,108 +744,233 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
               child: IconButton(
                 tooltip: '下一曲',
                 onPressed: widget.onNext,
-                icon: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 32),
+                icon: const Icon(Icons.skip_next_outlined, color: Colors.white, size: 30),
               ),
             ),
             IconButton(
-              tooltip: '列表循环',
-              onPressed: () => widget.onCycleOrder('RepeatAll'),
-              icon: Icon(Icons.repeat_rounded, color: Colors.white.withValues(alpha: 0.8), size: 22),
+              tooltip: '随机播放',
+              onPressed: () {
+                widget.onCycleOrder('Shuffle');
+                _showToast('已切换为随机播放');
+              },
+              icon: Icon(Icons.shuffle_rounded, color: Colors.white.withValues(alpha: 0.78), size: 21),
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        // 音量条
+        const Spacer(),
+
+        // 可选折叠音量条
+        AnimatedSize(
+          duration: CelesteMotion.fast,
+          curve: CelesteMotion.emphasizedDecel,
+          child: _showVolumePopup
+              ? Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      Icon(Icons.volume_down_rounded, color: Colors.white.withValues(alpha: 0.72), size: 18),
+                      Expanded(
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 3,
+                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
+                          ),
+                          child: Slider(
+                            value: pb.volume.clamp(0, 100),
+                            min: 0,
+                            max: 100,
+                            activeColor: accent,
+                            inactiveColor: Colors.white24,
+                            onChanged: widget.onVolumeChanged,
+                          ),
+                        ),
+                      ),
+                      Text('${pb.volume.round()}%',
+                          style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 11.5)),
+                    ],
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+
+        // 4. 底部 7 枚细线快捷工具栏（严格对齐参考图）
         Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
-            Icon(Icons.volume_down_rounded, color: Colors.white.withValues(alpha: 0.7), size: 19),
-            Expanded(
-              child: SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  trackHeight: 2.5,
-                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-                ),
-                child: Slider(
-                  value: pb.volume.clamp(0, 100),
-                  min: 0,
-                  max: 100,
-                  activeColor: Colors.white.withValues(alpha: 0.88),
-                  inactiveColor: Colors.white24,
-                  onChanged: widget.onVolumeChanged,
-                ),
-              ),
+            _bottomIcon(Icons.bedtime_outlined, '睡眠定时（即将接入）', () => _showToast('睡眠定时将在设置页接入')),
+            _bottomIcon(Icons.radio_outlined, 'ECHO 音频输出链路', () {
+              widget.onClose();
+              widget.onOpenAudioSettings();
+            }),
+            _bottomIcon(Icons.speed_outlined, '音质与采样率详情', () => _showToast(_qualityCenterLabel())),
+            _bottomIcon(Icons.keyboard_double_arrow_up_rounded, '播放队列', widget.onOpenQueue),
+            _bottomIcon(
+              Icons.lyrics_outlined,
+              _showLyricsMode ? '切换回唱片封面' : '查看实时歌词',
+              () => setState(() => _showLyricsMode = !_showLyricsMode),
+              highlighted: _showLyricsMode,
+              accent: accent,
             ),
-            Icon(Icons.volume_up_rounded, color: Colors.white.withValues(alpha: 0.7), size: 19),
+            _bottomIcon(Icons.graphic_eq_rounded, 'DSP / 参数 EQ', () {
+              widget.onClose();
+              widget.onOpenAudioSettings();
+            }),
+            _bottomIcon(
+              Icons.volume_up_outlined,
+              '音量控制',
+              () => setState(() => _showVolumePopup = !_showVolumePopup),
+              highlighted: _showVolumePopup,
+              accent: accent,
+            ),
           ],
         ),
       ],
     );
   }
 
-  Widget _buildLyricsPane(Color accent, int activeIdx) {
-    if (_lyricState == 'loading') {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.4, color: accent)),
-            const SizedBox(height: 12),
-            Text('正在读取歌词…', style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 13)),
-          ],
+  Widget _bottomIcon(
+    IconData icon,
+    String tooltip,
+    VoidCallback onTap, {
+    bool highlighted = false,
+    Color? accent,
+  }) {
+    return TactilePress(
+      onTap: onTap,
+      pressedScale: 0.88,
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onTap,
+        icon: Icon(
+          icon,
+          size: 20,
+          color: highlighted ? (accent ?? Colors.white) : Colors.white.withValues(alpha: 0.78),
         ),
-      );
-    }
-
-    if (_lyrics.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.lyrics_outlined, color: Colors.white.withValues(alpha: 0.32), size: 44),
-            const SizedBox(height: 10),
-            Text('当前曲目暂无内嵌或同目录歌词', style: TextStyle(color: Colors.white.withValues(alpha: 0.56), fontSize: 13.5)),
-          ],
-        ),
-      );
-    }
-
-    return ShaderMask(
-      shaderCallback: (bounds) => const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Colors.transparent, Colors.white, Colors.white, Colors.transparent],
-        stops: [0.0, 0.1, 0.88, 1.0],
-      ).createShader(bounds),
-      blendMode: BlendMode.dstIn,
-      child: ListView.builder(
-        controller: _lyricScroll,
-        padding: const EdgeInsets.symmetric(vertical: 80, horizontal: 8),
-        itemCount: _lyrics.length,
-        itemBuilder: (context, i) {
-          final line = _lyrics[i];
-          final active = i == activeIdx;
-          return InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => widget.onSeekSeconds(line.timeSeconds),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: AnimatedDefaultTextStyle(
-                duration: CelesteMotion.fast,
-                curve: CelesteMotion.standardCurve,
-                style: TextStyle(
-                  color: active
-                      ? Colors.white
-                      : Colors.white.withValues(alpha: line.isTranslation ? 0.42 : 0.5),
-                  fontSize: active ? 21 : (line.isTranslation ? 14 : 16.5),
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                  height: 1.4,
-                ),
-                child: Text(line.text.isEmpty ? '♪' : line.text),
-              ),
-            ),
-          );
-        },
       ),
     );
+  }
+}
+
+/// 可点击、可拖拽的音频波形进度条。
+class _InteractiveWaveformBar extends StatefulWidget {
+  final List<double> peaks;
+  final double progress;
+  final Color activeColor;
+  final Color inactiveColor;
+  final ValueChanged<double> onSeekRatioPreview;
+  final ValueChanged<double> onSeekRatioCommit;
+
+  const _InteractiveWaveformBar({
+    required this.peaks,
+    required this.progress,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.onSeekRatioPreview,
+    required this.onSeekRatioCommit,
+  });
+
+  @override
+  State<_InteractiveWaveformBar> createState() => _InteractiveWaveformBarState();
+}
+
+class _InteractiveWaveformBarState extends State<_InteractiveWaveformBar> {
+  double? _hoverRatio;
+  bool _dragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.clamp(1.0, double.infinity);
+        double ratioFrom(Offset local) => (local.dx / width).clamp(0.0, 1.0);
+
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onHover: (e) => setState(() => _hoverRatio = ratioFrom(e.localPosition)),
+          onExit: (_) => setState(() => _hoverRatio = null),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) => widget.onSeekRatioCommit(ratioFrom(d.localPosition)),
+            onHorizontalDragStart: (d) {
+              _dragging = true;
+              widget.onSeekRatioPreview(ratioFrom(d.localPosition));
+            },
+            onHorizontalDragUpdate: (d) {
+              if (_dragging) widget.onSeekRatioPreview(ratioFrom(d.localPosition));
+            },
+            onHorizontalDragEnd: (_) {
+              if (_dragging) {
+                _dragging = false;
+                widget.onSeekRatioCommit(widget.progress);
+              }
+            },
+            child: SizedBox(
+              height: 36,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _WaveformPainter(
+                  peaks: widget.peaks,
+                  progress: widget.progress,
+                  hoverRatio: _hoverRatio,
+                  activeColor: widget.activeColor,
+                  inactiveColor: widget.inactiveColor,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _WaveformPainter extends CustomPainter {
+  final List<double> peaks;
+  final double progress;
+  final double? hoverRatio;
+  final Color activeColor;
+  final Color inactiveColor;
+
+  const _WaveformPainter({
+    required this.peaks,
+    required this.progress,
+    required this.hoverRatio,
+    required this.activeColor,
+    required this.inactiveColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (peaks.isEmpty) return;
+    final count = peaks.length;
+    final slotW = size.width / count;
+    final barW = (slotW * 0.52).clamp(2.0, 4.5);
+    final midY = size.height * 0.56;
+
+    final activePaint = Paint()..color = activeColor..style = PaintingStyle.fill;
+    final inactivePaint = Paint()..color = inactiveColor..style = PaintingStyle.fill;
+    final hoverPaint = Paint()..color = Colors.white.withValues(alpha: 0.72)..style = PaintingStyle.fill;
+
+    for (int i = 0; i < count; i++) {
+      final t = (i + 0.5) / count;
+      final isPlayed = t <= progress;
+      final isNearHover = hoverRatio != null && (t - hoverRatio!).abs() < 0.025;
+      final amp = peaks[i].clamp(0.10, 1.0);
+      final h = (amp * size.height * (isNearHover ? 0.96 : 0.84)).clamp(3.0, size.height);
+      final x = i * slotW + (slotW - barW) / 2;
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(x + barW / 2, midY), width: barW, height: h),
+        Radius.circular(barW / 2),
+      );
+      canvas.drawRRect(rect, isNearHover ? hoverPaint : (isPlayed ? activePaint : inactivePaint));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WaveformPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.hoverRatio != hoverRatio ||
+        oldDelegate.activeColor != activeColor ||
+        oldDelegate.peaks != peaks;
   }
 }
