@@ -68,6 +68,7 @@
     <Compile Include="../CelesteMusicPlayer/PlaybackSnapshot.cs" Link="PlaybackSnapshot.cs" />
     <Compile Include="../CelesteMusicPlayer/PlaylistItem.cs" Link="PlaylistItem.cs" />
     <Compile Include="../CelesteMusicPlayer/ReplayGainState.cs" Link="ReplayGainState.cs" />
+    <Compile Include="../CelesteMusicPlayer/UnifiedMetadataCache.cs" Link="UnifiedMetadataCache.cs" />
     <Compile Include="../CelesteMusicPlayer/ResamplingSourceProvider.cs" Link="ResamplingSourceProvider.cs" />
     <Compile Include="../CelesteMusicPlayer/SeamlessWaveProvider.cs" Link="SeamlessWaveProvider.cs" />
     <Compile Include="../CelesteMusicPlayer/SecretProtector.cs" Link="SecretProtector.cs" />

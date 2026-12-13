@@ -156,6 +156,21 @@ namespace CelesteMusicPlayer
                     bpm TEXT NOT NULL,
                     comment TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS audio_metadata_index (
+                    file_path    TEXT PRIMARY KEY COLLATE NOCASE,
+                    mtime_utc    INTEGER NOT NULL,
+                    size         INTEGER NOT NULL,
+                    codec        TEXT NOT NULL DEFAULT '',
+                    bits         INTEGER NOT NULL DEFAULT 0,
+                    sample_rate  INTEGER NOT NULL DEFAULT 0,
+                    channels     INTEGER NOT NULL DEFAULT 0,
+                    bitrate      INTEGER NOT NULL DEFAULT 0,
+                    duration_ms  INTEGER NOT NULL DEFAULT 0,
+                    has_rg       INTEGER NOT NULL DEFAULT 0,
+                    rg_track_db  REAL NOT NULL DEFAULT 0,
+                    rg_album_db  REAL NOT NULL DEFAULT 0,
+                    rg_peak      REAL NOT NULL DEFAULT 1
+                );
                 CREATE INDEX IF NOT EXISTS idx_playback_history_time
                     ON playback_history (played_at_utc DESC);
             ";
@@ -950,6 +965,165 @@ namespace CelesteMusicPlayer
                 }
             }
             catch (Exception error) { AppLog.Warn(LogCategory.Lib, "标签列表索引无法更新：" + error.Message); }
+        }
+
+        internal static AudioMetadataSnapshot? TryLoadAudioMetadata(string filePath, TagFileStamp stamp)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return null;
+            EnsureMigrated();
+            try
+            {
+                using var conn = Open(GetDbFilePath());
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText =
+                    "SELECT mtime_utc, size, codec, bits, sample_rate, channels, bitrate, duration_ms, " +
+                    "has_rg, rg_track_db, rg_album_db, rg_peak " +
+                    "FROM audio_metadata_index WHERE file_path = $p LIMIT 1";
+                cmd.Parameters.AddWithValue("$p", filePath);
+                using var r = cmd.ExecuteReader();
+                if (!r.Read()) return null;
+                var cachedStamp = new TagFileStamp(r.GetInt64(0), r.GetInt64(1));
+                if (cachedStamp != stamp) return null;
+                return new AudioMetadataSnapshot(
+                    FilePath: filePath,
+                    MtimeUtcTicks: cachedStamp.MtimeUtc,
+                    FileSize: cachedStamp.Size,
+                    Codec: r.IsDBNull(2) ? string.Empty : r.GetString(2),
+                    BitsPerSample: r.GetInt32(3),
+                    SampleRate: r.GetInt32(4),
+                    Channels: r.GetInt32(5),
+                    BitrateKbps: r.GetInt32(6),
+                    DurationMs: r.GetInt64(7),
+                    HasReplayGain: r.GetInt32(8) != 0,
+                    TrackGainDb: r.GetDouble(9),
+                    AlbumGainDb: r.GetDouble(10),
+                    Peak: r.GetDouble(11));
+            }
+            catch (Exception error)
+            {
+                AppLog.Warn(LogCategory.Lib, "统一音频元数据索引读取失败：" + error.Message);
+                return null;
+            }
+        }
+
+        internal static Dictionary<string, AudioMetadataSnapshot> LoadAudioMetadataBatch(
+            IReadOnlyDictionary<string, TagFileStamp> stamps)
+        {
+            var results = new Dictionary<string, AudioMetadataSnapshot>(StringComparer.OrdinalIgnoreCase);
+            if (stamps.Count == 0) return results;
+            EnsureMigrated();
+            try
+            {
+                using var conn = Open(GetDbFilePath());
+                foreach (List<string> paths in Chunk(stamps.Keys, SqlChunkSize))
+                {
+                    using var cmd = conn.CreateCommand();
+                    var slots = new string[paths.Count];
+                    for (int i = 0; i < paths.Count; i++)
+                    {
+                        slots[i] = "$p" + i;
+                        cmd.Parameters.AddWithValue(slots[i], paths[i]);
+                    }
+                    cmd.CommandText =
+                        "SELECT file_path, mtime_utc, size, codec, bits, sample_rate, channels, bitrate, duration_ms, " +
+                        "has_rg, rg_track_db, rg_album_db, rg_peak " +
+                        "FROM audio_metadata_index WHERE file_path IN (" + string.Join(',', slots) + ")";
+                    using var r = cmd.ExecuteReader();
+                    while (r.Read())
+                    {
+                        string path = r.GetString(0);
+                        var stamp = new TagFileStamp(r.GetInt64(1), r.GetInt64(2));
+                        if (!stamps.TryGetValue(path, out var current) || current != stamp) continue;
+                        results[path] = new AudioMetadataSnapshot(
+                            FilePath: path,
+                            MtimeUtcTicks: stamp.MtimeUtc,
+                            FileSize: stamp.Size,
+                            Codec: r.IsDBNull(3) ? string.Empty : r.GetString(3),
+                            BitsPerSample: r.GetInt32(4),
+                            SampleRate: r.GetInt32(5),
+                            Channels: r.GetInt32(6),
+                            BitrateKbps: r.GetInt32(7),
+                            DurationMs: r.GetInt64(8),
+                            HasReplayGain: r.GetInt32(9) != 0,
+                            TrackGainDb: r.GetDouble(10),
+                            AlbumGainDb: r.GetDouble(11),
+                            Peak: r.GetDouble(12));
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                AppLog.Warn(LogCategory.Lib, "统一音频元数据索引批量读取失败：" + error.Message);
+            }
+            return results;
+        }
+
+        internal static void UpsertAudioMetadata(AudioMetadataSnapshot snapshot)
+        {
+            if (string.IsNullOrWhiteSpace(snapshot.FilePath)) return;
+            EnsureMigrated();
+            try
+            {
+                lock (Gate)
+                {
+                    using var conn = Open(GetDbFilePath());
+                    using var cmd = conn.CreateCommand();
+                    cmd.CommandText = """
+                        INSERT INTO audio_metadata_index (
+                            file_path, mtime_utc, size, codec, bits, sample_rate, channels, bitrate, duration_ms,
+                            has_rg, rg_track_db, rg_album_db, rg_peak
+                        ) VALUES (
+                            $path, $mtime, $size, $codec, $bits, $sr, $ch, $br, $dur,
+                            $hasRg, $tg, $ag, $pk
+                        )
+                        ON CONFLICT(file_path) DO UPDATE SET
+                            mtime_utc=excluded.mtime_utc, size=excluded.size, codec=excluded.codec,
+                            bits=excluded.bits, sample_rate=excluded.sample_rate, channels=excluded.channels,
+                            bitrate=excluded.bitrate, duration_ms=excluded.duration_ms,
+                            has_rg=excluded.has_rg, rg_track_db=excluded.rg_track_db,
+                            rg_album_db=excluded.rg_album_db, rg_peak=excluded.rg_peak
+                        """;
+                    cmd.Parameters.AddWithValue("$path", snapshot.FilePath);
+                    cmd.Parameters.AddWithValue("$mtime", snapshot.MtimeUtcTicks);
+                    cmd.Parameters.AddWithValue("$size", snapshot.FileSize);
+                    cmd.Parameters.AddWithValue("$codec", snapshot.Codec ?? string.Empty);
+                    cmd.Parameters.AddWithValue("$bits", snapshot.BitsPerSample);
+                    cmd.Parameters.AddWithValue("$sr", snapshot.SampleRate);
+                    cmd.Parameters.AddWithValue("$ch", snapshot.Channels);
+                    cmd.Parameters.AddWithValue("$br", snapshot.BitrateKbps);
+                    cmd.Parameters.AddWithValue("$dur", snapshot.DurationMs);
+                    cmd.Parameters.AddWithValue("$hasRg", snapshot.HasReplayGain ? 1 : 0);
+                    cmd.Parameters.AddWithValue("$tg", snapshot.TrackGainDb);
+                    cmd.Parameters.AddWithValue("$ag", snapshot.AlbumGainDb);
+                    cmd.Parameters.AddWithValue("$pk", snapshot.Peak);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            catch (Exception error)
+            {
+                AppLog.Warn(LogCategory.Lib, "统一音频元数据索引写入失败：" + error.Message);
+            }
+        }
+
+        internal static void DeleteAudioMetadata(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return;
+            EnsureMigrated();
+            try
+            {
+                lock (Gate)
+                {
+                    using var conn = Open(GetDbFilePath());
+                    using var cmd = conn.CreateCommand();
+                    cmd.CommandText = "DELETE FROM audio_metadata_index WHERE file_path = $p";
+                    cmd.Parameters.AddWithValue("$p", filePath);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            catch (Exception error)
+            {
+                AppLog.Warn(LogCategory.Lib, "统一音频元数据索引删除失败：" + error.Message);
+            }
         }
 
         /// <summary>批量写入/更新标签索引。失败静默（索引只是加速手段，不是数据源）。</summary>

@@ -77,3 +77,10 @@
 
 **验证状态**：主工程构建 0 错误；流式源自测全绿。
 ⚠ **尚未实机验证**（能否出声、拖动、暂停恢复、连切）—— 需用户在真机开开关确认。
+
+### 2026-12-13 P2：统一音频元数据缓存已落地
+
+- `LibraryDb` 新增 `audio_metadata_index` 表（以 `mtime_utc + size` 校验失效），统一持久化编码、位深、采样率、声道、码率、时长以及 ReplayGain（Track / Album / Peak）。
+- 新增与界面完全解耦的 `UnifiedMetadataCache`（同时编入 `CelesteMusicPlayer.Core` 供未来任意前端桥接直接复用）：单次 `TagLib.File.Create` 同时提取音质规格与 ReplayGain，双层缓存（内存 + SQLite），并支持 `GetCachedBatch` 批量查询与 `UpdateAudioSpecs` 补写二义容器探测结果。
+- `ReplayGainReader.ReadForAudio` 与 `AudioInfoFormatter.ProbePartsUncached` 均已切到优先命中 `UnifiedMetadataCache`，起播前与重启后不再重复开盘读标签或重复起 `ffmpeg` 探测。
+- `TagEditTests` 新增 `UnifiedMetadataCacheTests`（覆盖单次读盘命中、内存命中、清内存模拟重启命中 SQLite、批量查询与改文件自动失效），57 项测试全部通过，主工程 Release 构建 0 错误。

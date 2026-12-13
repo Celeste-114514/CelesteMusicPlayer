@@ -582,7 +582,7 @@ namespace CelesteMusicPlayer
             return true;
         }
 
-        /// <summary>读取采样率/位深/码率/声道/编码器；TagLib 读不全或容器二义时用 ffmpeg 兜底。</summary>
+        /// <summary>读取采样率/位深/码率/声道/编码器；优先命中 P2 SQLite 统一索引，读不全或容器二义时用 ffmpeg 兜底并回写索引。</summary>
         private static bool ProbePartsUncached(string path, out int rate, out int bits, out int kbps, out int channels, out string codec)
         {
             rate = 0;
@@ -593,31 +593,30 @@ namespace CelesteMusicPlayer
             string ext = (Path.GetExtension(path)?.TrimStart('.').Trim() ?? "").ToLowerInvariant();
             try
             {
-                try
+                AudioMetadataSnapshot? cached = UnifiedMetadataCache.GetOrRead(path);
+                if (cached != null)
                 {
-                    using TagLib.File file = TagLib.File.Create(path);
-                    var pr = file.Properties;
-                    if (pr != null)
-                    {
-                        rate = pr.AudioSampleRate;
-                        bits = pr.BitsPerSample;
-                        kbps = pr.AudioBitrate;
-                    }
+                    rate = cached.SampleRate;
+                    bits = cached.BitsPerSample;
+                    kbps = cached.BitrateKbps;
+                    channels = cached.Channels;
+                    codec = cached.Codec;
                 }
-                catch (Exception caught) { global::CelesteMusicPlayer.StartupLog.WriteException("AudioInfoFormatter.cs", caught); }
 
                 // 需要起 ffmpeg 的两种情况：
-                //  1) TagLib 没读全（位深/码率缺失）—— 与原逻辑一致；
-                //  2) 容器二义（m4a/mp4/mka/ogg 等），必须探真实编码器才能分清 AAC/ALAC 等。
-                if (bits <= 0 || kbps <= 0 || IsCodecAmbiguousContainer(ext))
+                //  1) 索引仍缺少位深或码率；
+                //  2) 容器二义（m4a/mp4/mka/ogg 等）且尚未落盘真实编码器名称。
+                bool needAmbiguousCodec = IsCodecAmbiguousContainer(ext) && string.IsNullOrWhiteSpace(codec);
+                if (bits <= 0 || kbps <= 0 || needAmbiguousCodec)
                 {
+                    int beforeRate = rate, beforeBits = bits, beforeKbps = kbps, beforeCh = channels;
+                    string beforeCodec = codec;
                     ProbeWithFfmpeg(path, ref rate, ref bits, ref kbps, ref channels, ref codec);
+                    if (rate != beforeRate || bits != beforeBits || kbps != beforeKbps || channels != beforeCh || codec != beforeCodec)
+                    {
+                        UnifiedMetadataCache.UpdateAudioSpecs(path, rate, bits, kbps, channels, codec);
+                    }
                 }
-
-                // 不做"有损一律 16bit"这类按容器/类别的钳制——那会把真实信息抹掉：
-                // WMA Lossless、DTS-HD、E-AC3 等有损容器里同样可以装 24bit 有效精度，
-                // 32bit float 的 WAV/FLAC 真实位深就是 32。位深一律以探测到的真实值为准，
-                // 探测不到就不显示（见 ParseBitDepth：未知返回 0，由调用方省略该字段）。
 
                 return true;
             }
