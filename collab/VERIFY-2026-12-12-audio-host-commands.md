@@ -168,3 +168,11 @@ dotnet run --project tools/EchoHostPlayerRegression -c Release -p:Platform=x64 -
 - 复用 Celeste 现成的 `RoomCorrectionIrCache` 完成任意中文路径读取与按输出采样率重采样，落盘为纯 ASCII 缓存路径的 32-bit float WAV 后通过 `roomCorrection.loadIr`、`roomCorrection.setTrim`、`roomCorrection.setEnabled` / `roomCorrection.clear` 实时下发；同步暴露 `ConvolutionIrTaps`、`ConvolutionLatencyFrames`、`ConvolutionClippingRisk` 读数及 `AudioSignalPath` 链路快照。
 - **回归揪出并修复宿主侧立体声 IR 崩溃缺陷**：首次回归发现原版 ECHO `ConvolutionProcessor.cpp` 的 `decodeAudioFile` 将交错格式（`AV_SAMPLE_FMT_FLT` / `S16` / `S32`）按平面格式访问 `extended_data[1]`，加载立体声 WAV IR 会空指针崩溃。已按 `av_sample_fmt_is_planar()` 修复交错与平面双路径解码，并用自编 FFmpeg（`C:\celeste-ffmpeg`）零错误重编 `echo-audio-host.exe` 随本候选包分发。
 - 宿主播放回归（含中文路径 + 44.1kHz→48kHz 立体声 IR 重采样加载/关闭校验，首帧正进度 56 ms、全程 0 欠载）、EQ 回归与 56 项标签测试全部通过。至此 **DSP 机架 8 大模块 + 输入余量 + 输出限幅已全部由 ECHO 原生宿主接管**；下一批推进 **实时变速** 与 **无缝切歌续接（`audio.prefetch` / `audio.gaplessPrepare`）**。
+
+## 2026-12-13 A3 第五批 · 无缝切歌续接（Gapless）
+
+- 候选入口为 `dist/echo-gapless-candidate-20261213/Start-ECHO-Shared.cmd`（仅本次进程开启 `CELESTE_ECHO_SHARED=1`）。试用前先从系统托盘完全退出已运行的播放器；普通 EXE 与仓库根目录日常快捷方式 `打开当前播放器.lnk` 仍默认走原播放链。
+- `EchoHostPlayer` 新增 `PrepareGaplessAsync`（调用 `audio.gaplessPrepare`）与 `GaplessTrackChanged` 事件（识别宿主在无缝过界时推送的 `audio.ended` + `gaplessAdvance:true`，原子推进 `operationId`、时长与归零进度，不误报曲目自然结束）。
+- `PlaybackSession.PreloadNextAsync` 解除对 ECHO 会话的跳过限制：在满足非变速、非 AB 循环、非 CUE 分轨条件下，直接预读下一首的 ReplayGain 标签并调用 `PrepareNextEchoSeamlessAsync`，不再做整轨 WAV 转码；无缝换轨瞬间立即下发下一首的 ReplayGain 并触发 `SeamlessTrackChanged` 刷新界面与预载下下首。
+- 实时变速经源码核对确认 ECHO 的 `PlaybackRateProcessor` 为线性变调重采样、无 WSOLA 保调能力，故保持变速≠1.0 走 Celeste 既有 WSOLA 链，以保住保调听感。
+- 宿主回归新增两轨无缝续接专项验证（第一轨尾段推进后挂载第二轨，验证不断设备、不误触发结束、收到无缝换轨事件、第二轨进度推进并自然结束、全程 0 欠载），连同 EQ 回归与 56 项标签测试全部通过。下一阶段进入 **A4：指定输出设备选择、WASAPI 独占与 ASIO 接管**。

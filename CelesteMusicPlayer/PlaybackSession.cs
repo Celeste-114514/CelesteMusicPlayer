@@ -162,7 +162,7 @@ namespace CelesteMusicPlayer
         {
             AudioPlaybackEngine? engine = _engine;
             PlaylistItem? current = CurrentItem;
-            if (engine == null || current == null || engine.EchoActive) return;
+            if (engine == null || current == null) return;
 
             // 节流（2026-09-21）：预加载 = spawn 一次 ffmpeg 整轨转码 + 把 ≤64MB 的 WAV 整读进内存（大对象堆）。
             // 调用点有 4 个（开播、暂停恢复、seek、无缝切歌后），拖一次进度条就触发一轮，
@@ -219,6 +219,22 @@ namespace CelesteMusicPlayer
                 if (current.StartTimeSeconds > 0 || next.StartTimeSeconds > 0)
                 {
                     _preloadedItem = null;
+                    return;
+                }
+
+                if (engine.EchoActive)
+                {
+                    (double TrackGainDb, double AlbumGainDb, double Peak) nextRg = (0, 0, 1);
+                    try
+                    {
+                        nextRg = await Task.Run(() => ReplayGainReader.ReadForAudio(next.FilePath)).ConfigureAwait(true) ?? (0, 0, 1);
+                    }
+                    catch (Exception caught) { StartupLog.WriteException("PlaybackSession.PreloadNextEchoRg", caught); }
+                    if (!StillOn(current)) return;
+
+                    bool echoOk = await engine.PrepareNextEchoSeamlessAsync(next.FilePath, nextRg).ConfigureAwait(true);
+                    StartupLog.Write("预加载: \"" + current.Title + "\" → \"" + next.Title + "\" ECHO无缝=" + echoOk);
+                    _preloadedItem = echoOk ? next : null;
                     return;
                 }
 

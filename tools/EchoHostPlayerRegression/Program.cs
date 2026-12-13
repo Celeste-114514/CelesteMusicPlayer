@@ -17,6 +17,7 @@ using var player = (IDisposable)Activator.CreateInstance(playerType, Members, nu
 string audio = Path.GetFullPath(args[1]);
 var positions = new ConcurrentQueue<(long At, double Seconds)>();
 var errors = new ConcurrentQueue<string>();
+var gaplessTransitions = new ConcurrentQueue<(long At, string NextPath, double NextDuration)>();
 int ended = 0;
 
 void Hook(string name, Delegate handler)
@@ -27,6 +28,7 @@ void Hook(string name, Delegate handler)
 
 Hook("PositionChanged", new Action<double>(position => positions.Enqueue((Stopwatch.GetTimestamp(), position))));
 Hook("Ended", new Action(() => Interlocked.Increment(ref ended)));
+Hook("GaplessTrackChanged", new Action<string, double>((nextPath, nextDur) => gaplessTransitions.Enqueue((Stopwatch.GetTimestamp(), nextPath, nextDur))));
 Hook("ErrorOccurred", new Action<string>(errors.Enqueue));
 Hook("Disconnected", new Action<string>(message => errors.Enqueue("宿主断开：" + message)));
 Hook("LogLine", new Action<string>(line => Console.WriteLine("  [宿主] " + line)));
@@ -213,6 +215,104 @@ try
     Require(underruns == 0, $"播放报告 {underruns} 次输出缓冲欠载");
 
     Console.WriteLine("PASS 自然结束和缓冲欠载检查");
+
+    // 两轨无缝续接回归：从尾段起播第一轨，挂载第二轨，验证不触发提前结束、收到无缝换轨且第二轨进度推进后自然结束
+    string secondTrack = Path.Combine(Path.GetTempPath(), "celeste-echo-gapless-next.wav");
+    try
+    {
+        const int sr2 = 48000;
+        const int samples2 = sr2 * 2; // 2 秒低音量测试音
+        using (var fs = new FileStream(secondTrack, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (var bw = new BinaryWriter(fs))
+        {
+            int dataBytes = samples2 * 2 * 2;
+            bw.Write("RIFF"u8); bw.Write(36 + dataBytes); bw.Write("WAVE"u8);
+            bw.Write("fmt "u8); bw.Write(16); bw.Write((short)1); bw.Write((short)2);
+            bw.Write(sr2); bw.Write(sr2 * 4); bw.Write((short)4); bw.Write((short)16);
+            bw.Write("data"u8); bw.Write(dataBytes);
+            for (int i = 0; i < samples2; i++)
+            {
+                short s = (short)(Math.Sin(2 * Math.PI * 659.25 * i / sr2) * 32.0);
+                bw.Write(s);
+                bw.Write(s);
+            }
+        }
+
+        // 按主播放器真实生命周期：自然播完后由新会话起播第一轨，推进后挂载第二轨无缝续接
+        using var gaplessPlayer = (IDisposable)Activator.CreateInstance(playerType, Members, null, [Path.GetFullPath(args[0])], null)!;
+        var gPositions = new ConcurrentQueue<(long At, double Seconds)>();
+        var gTransitions = new ConcurrentQueue<(long At, string NextPath, double NextDuration)>();
+        var gErrors = new ConcurrentQueue<string>();
+        int gEnded = 0;
+
+        void HookG(string name, Delegate handler)
+        {
+            var ev = playerType.GetEvent(name, Members) ?? throw new MissingMemberException(playerType.Name, name);
+            ev.AddEventHandler(gaplessPlayer, handler);
+        }
+        async Task<T> CallGAsync<T>(string name, params object?[] parameters)
+        {
+            var method = playerType.GetMethod(name, Members) ?? throw new MissingMethodException(playerType.Name, name);
+            return await (Task<T>)method.Invoke(gaplessPlayer, parameters)!;
+        }
+        T ReadG<T>(string name)
+        {
+            var prop = playerType.GetProperty(name, Members) ?? throw new MissingMemberException(playerType.Name, name);
+            return (T)prop.GetValue(gaplessPlayer)!;
+        }
+
+        HookG("PositionChanged", new Action<double>(p => gPositions.Enqueue((Stopwatch.GetTimestamp(), p))));
+        HookG("Ended", new Action(() => Interlocked.Increment(ref gEnded)));
+        HookG("GaplessTrackChanged", new Action<string, double>((np, nd) => gTransitions.Enqueue((Stopwatch.GetTimestamp(), np, nd))));
+        HookG("ErrorOccurred", new Action<string>(gErrors.Enqueue));
+        HookG("Disconnected", new Action<string>(m => gErrors.Enqueue("无缝宿主断开：" + m)));
+        HookG("LogLine", new Action<string>(line => Console.WriteLine("  [无缝宿主] " + line)));
+
+        playerType.GetMethod("EnsureStarted", Members)!.Invoke(gaplessPlayer, null);
+        Require(await CallGAsync<bool>("ConfigureDeviceAsync", "shared"), "无缝宿主 ConfigureDeviceAsync 失败");
+        Require(await CallGAsync<bool>("SetVolumeAsync", 0.1f), "无缝宿主 SetVolumeAsync 失败");
+        double gaplessTail = duration - 2.0;
+        long gaplessStart = Stopwatch.GetTimestamp();
+        Require(await CallGAsync<bool>("OpenFileAsync", audio, gaplessTail, CancellationToken.None), "无缝宿主 OpenFileAsync 失败");
+
+        var gTimer = Stopwatch.StartNew();
+        while (!gPositions.Any(p => p.At >= gaplessStart && p.Seconds >= gaplessTail + 0.1))
+        {
+            Require(gErrors.IsEmpty, string.Join(" / ", gErrors));
+            Require(gTimer.Elapsed < TimeSpan.FromSeconds(5), "无缝测试第一轨未开始推进");
+            await Task.Delay(50);
+        }
+
+        Require(await CallGAsync<bool>("PrepareGaplessAsync", secondTrack, CancellationToken.None), "PrepareGaplessAsync 返回失败");
+
+        gTimer.Restart();
+        while (gTransitions.IsEmpty)
+        {
+            Require(gErrors.IsEmpty, string.Join(" / ", gErrors));
+            Require(gTimer.Elapsed < TimeSpan.FromSeconds(6), "第一轨播完后未收到 ECHO 无缝换轨事件");
+            await Task.Delay(50);
+        }
+        Require(Volatile.Read(ref gEnded) == 0, "无缝换轨期间错误触发了曲目结束事件");
+        var transition = gTransitions.Last();
+        Require(string.Equals(Path.GetFullPath(transition.NextPath), Path.GetFullPath(secondTrack), StringComparison.OrdinalIgnoreCase),
+            $"无缝换轨路径不匹配：{transition.NextPath}");
+
+        gTimer.Restart();
+        while (!(gPositions.Any(p => p.At >= transition.At && p.Seconds >= 0.25) && Volatile.Read(ref gEnded) == 1))
+        {
+            Require(gErrors.IsEmpty, string.Join(" / ", gErrors));
+            Require(gTimer.Elapsed < TimeSpan.FromSeconds(6), "无缝切入第二轨后进度未推进或未自然结束");
+            await Task.Delay(50);
+        }
+        long gUnderruns = ReadG<long>("Underruns");
+        Require(gUnderruns == 0, $"无缝续接期间报告 {gUnderruns} 次输出缓冲欠载");
+        Console.WriteLine("PASS 两轨无缝切歌续接（不断设备、换轨后进度归零推进、0 欠载）");
+    }
+    finally
+    {
+        try { if (File.Exists(secondTrack)) File.Delete(secondTrack); } catch { }
+    }
+
     Console.WriteLine("PASS 全部自动判据通过。实际声音与音量变化由回采或人工确认。");
     return 0;
 }

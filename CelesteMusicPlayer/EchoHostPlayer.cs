@@ -42,6 +42,9 @@ namespace CelesteMusicPlayer
         /// <summary>自然播完。</summary>
         public event Action? Ended;
 
+        /// <summary>无缝续接到下一首（参数：下一首文件路径，下一首时长秒数）。</summary>
+        public event Action<string, double>? GaplessTrackChanged;
+
         /// <summary>宿主报错。</summary>
         public event Action<string>? ErrorOccurred;
 
@@ -143,6 +146,28 @@ namespace CelesteMusicPlayer
                     break;
 
                 case "audio.ended":
+                    if (payload.TryGetProperty("gaplessAdvance", out var gaplessFlag)
+                        && gaplessFlag.ValueKind == JsonValueKind.True)
+                    {
+                        string nextPath = payload.TryGetProperty("nextFilePath", out var np) && np.ValueKind == JsonValueKind.String
+                            ? np.GetString() ?? string.Empty : string.Empty;
+                        double nextDuration = payload.TryGetProperty("nextDurationSeconds", out var nd) && nd.TryGetDouble(out double d) && double.IsFinite(d) && d > 0
+                            ? d : 0;
+                        int nextRate = payload.TryGetProperty("nextSampleRate", out var nsr) && nsr.TryGetInt32(out int sr) && sr > 0
+                            ? sr : 0;
+                        lock (_sync)
+                        {
+                            if (operationId <= _operationId) return;
+                            _operationId = operationId;
+                            if (nextRate > 0) _sampleRate = nextRate;
+                            if (nextDuration > 0) _durationSeconds = nextDuration;
+                            _positionBaseSeconds = 0;
+                            _positionSeconds = 0;
+                        }
+                        StartupLog.Write($"[ECHO宿主] 无缝切到下一首 {Path.GetFileName(nextPath)} 时长={nextDuration:F1}s");
+                        GaplessTrackChanged?.Invoke(nextPath, nextDuration);
+                        break;
+                    }
                     lock (_sync)
                     {
                         if (operationId != _operationId) return;
@@ -239,6 +264,40 @@ namespace CelesteMusicPlayer
 
             StartupLog.Write($"[ECHO宿主] 起播 {Path.GetFileName(path)} 时长={DurationSeconds:F1}s 输出率={_sampleRate}Hz");
             return true;
+        }
+
+        /// <summary>预解码并挂载下一首到 ECHO 无缝缓冲（同会话零缝隙续接）。</summary>
+        internal async Task<bool> PrepareGaplessAsync(string nextFilePath, CancellationToken cancellationToken = default)
+        {
+            EchoHostTransport? transport = _transport;
+            if (transport == null || string.IsNullOrWhiteSpace(nextFilePath) || !File.Exists(nextFilePath))
+            {
+                return false;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var parameters = new Dictionary<string, object?>
+            {
+                ["filePath"] = nextFilePath,
+                ["sampleRate"] = 0
+            };
+            JsonElement response = await transport.InvokeAsync("audio.gaplessPrepare", parameters, 15000).ConfigureAwait(false);
+            if (response.TryGetProperty("error", out var err))
+            {
+                string msg = "[ECHO宿主] gaplessPrepare 失败：" + err.GetRawText();
+                StartupLog.Write(msg);
+                LogLine?.Invoke(msg);
+                return false;
+            }
+            bool ok = response.TryGetProperty("result", out var result)
+                && result.ValueKind == JsonValueKind.Object
+                && result.TryGetProperty("prepared", out var prepared)
+                && prepared.ValueKind == JsonValueKind.True;
+            if (!ok)
+            {
+                LogLine?.Invoke("[ECHO宿主] gaplessPrepare 响应异常：" + response.GetRawText());
+            }
+            return ok;
         }
 
         /// <summary>拖动到指定秒。</summary>

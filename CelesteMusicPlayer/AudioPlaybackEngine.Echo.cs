@@ -13,9 +13,11 @@ public sealed partial class AudioPlaybackEngine
         (double TrackGainDb, double AlbumGainDb, double Peak) replayGainTags)
     {
         internal readonly EchoHostPlayer Player = player;
-        internal readonly string Path = path;
+        internal string Path = path;
         internal readonly int TargetSampleRate = targetSampleRate;
-        internal readonly (double TrackGainDb, double AlbumGainDb, double Peak) ReplayGainTags = replayGainTags;
+        internal (double TrackGainDb, double AlbumGainDb, double Peak) ReplayGainTags = replayGainTags;
+        internal string? NextGaplessPath;
+        internal (double TrackGainDb, double AlbumGainDb, double Peak) NextReplayGainTags = (0, 0, 1);
         internal readonly ChainFormatState Format = new() { SharedMode = true };
         internal readonly TaskCompletionSource<bool> FirstOutput = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal volatile bool Ready;
@@ -109,6 +111,7 @@ public sealed partial class AudioPlaybackEngine
             var owned = session;
             player.PositionChanged += seconds => EchoPosition(owned, seconds);
             player.Ended += () => EchoEnded(owned);
+            player.GaplessTrackChanged += (nextPath, nextDuration) => EchoGaplessChanged(owned, nextPath, nextDuration);
             player.ErrorOccurred += error => EchoFailed(owned, error);
             player.Disconnected += error => EchoFailed(owned, error);
             lock (_echoGate)
@@ -220,6 +223,88 @@ public sealed partial class AudioPlaybackEngine
         }
         try { PlaybackEnded?.Invoke(); }
         finally { _ = Task.Run(() => CloseEcho(session)); }
+    }
+
+    internal async Task<bool> PrepareNextEchoSeamlessAsync(string nextPath,
+        (double TrackGainDb, double AlbumGainDb, double Peak) nextReplayGainTags,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(nextPath)
+            || Path.GetExtension(nextPath).ToLowerInvariant() is not (".flac" or ".mp3" or ".m4a")
+            || !File.Exists(nextPath))
+        {
+            return false;
+        }
+
+        EchoPlayback? session;
+        lock (_echoGate)
+        {
+            session = _echo;
+            if (session == null || !session.Ready || session.Ended || session.Fault != null) return false;
+        }
+
+        await _playGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            lock (_echoGate)
+            {
+                if (!ReferenceEquals(_echo, session) || !session.Ready || session.Ended || session.Fault != null)
+                    return false;
+            }
+            bool ok = await session.Player.PrepareGaplessAsync(nextPath, cancellationToken).ConfigureAwait(false);
+            if (!ok) return false;
+            lock (_echoGate)
+            {
+                if (!ReferenceEquals(_echo, session) || !session.Ready || session.Ended || session.Fault != null)
+                    return false;
+                session.NextGaplessPath = nextPath;
+                session.NextReplayGainTags = nextReplayGainTags;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            StartupLog.Write("[ECHO 共享] 无缝预载失败：" + ex.Message);
+            return false;
+        }
+        finally
+        {
+            _playGate.Release();
+        }
+    }
+
+    private void EchoGaplessChanged(EchoPlayback session, string nextPath, double nextDurationSeconds)
+    {
+        ReplayGainState? rgToApply = null;
+        (double TrackGainDb, double AlbumGainDb, double Peak) tags = (0, 0, 1);
+        lock (_echoGate)
+        {
+            if (!ReferenceEquals(_echo, session) || !session.Ready || session.Ended) return;
+            if (!string.IsNullOrWhiteSpace(nextPath)) session.Path = nextPath;
+            if (double.IsFinite(nextDurationSeconds) && nextDurationSeconds > 0 && nextDurationSeconds < TimeSpan.MaxValue.TotalSeconds)
+            {
+                Duration = TimeSpan.FromSeconds(nextDurationSeconds);
+            }
+            Position = TimeSpan.Zero;
+            if (!string.IsNullOrWhiteSpace(session.NextGaplessPath)
+                && string.Equals(session.NextGaplessPath, session.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                tags = session.NextReplayGainTags;
+            }
+            session.ReplayGainTags = tags;
+            session.NextGaplessPath = null;
+            session.NextReplayGainTags = (0, 0, 1);
+            var rg = ReplayGainStore.Load();
+            ApplyTrackReplayGain(rg, tags);
+            if (rg.Mode != ReplayGainMode.Off) rgToApply = rg;
+        }
+
+        if (rgToApply != null)
+        {
+            var snapshot = rgToApply.Clone();
+            _ = RunEchoCommandAsync(session, _ => UpdateEchoReplayGainAsync(session, snapshot), playing: null);
+        }
+        SeamlessTrackChanged?.Invoke();
     }
 
     private void EchoFailed(EchoPlayback session, string error)
