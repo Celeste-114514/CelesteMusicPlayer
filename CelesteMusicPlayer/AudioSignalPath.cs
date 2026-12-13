@@ -436,13 +436,15 @@ namespace CelesteMusicPlayer
             bool eqOn = echo ? engine!.EchoEqActive : eq.HasEffect();
             bool firOn = room.Enabled && !string.IsNullOrWhiteSpace(room.IrPath);
             bool rgOn = echo ? engine!.EchoReplayGainActive : rg.Mode != ReplayGainMode.Off;
-            bool compOn = rack.Compressor.IsActive;
-            bool crossfeedOn = extra.ChannelBalance.Enabled
-                && extra.ChannelBalance.CrossfeedEnabled
-                && extra.ChannelBalance.CrossfeedLevel > 0;
-            bool fieldOn = rack.StereoField.IsActive;
-            bool matrixOn = rack.Matrix.IsActive;
-            bool balanceOn = extra.ChannelBalance.IsActive;
+            bool compOn = echo ? engine!.EchoCompressorActive : rack.Compressor.IsActive;
+            bool crossfeedOn = echo
+                ? engine!.EchoCrossfeedActive
+                : extra.ChannelBalance.Enabled
+                    && extra.ChannelBalance.CrossfeedEnabled
+                    && extra.ChannelBalance.CrossfeedLevel > 0;
+            bool fieldOn = echo ? engine!.EchoStereoFieldActive : rack.StereoField.IsActive;
+            bool matrixOn = echo ? engine!.EchoMatrixActive : rack.Matrix.IsActive;
+            bool balanceOn = echo ? engine!.EchoChannelBalanceActive : extra.ChannelBalance.IsActive;
             bool headroomOn = extra.Safety.AffectsBits;
             bool limiterSwitchOn = extra.Safety.EnableLimiter;
             bool volOn = engine?.IsSoftwareVolumeActive ?? false;

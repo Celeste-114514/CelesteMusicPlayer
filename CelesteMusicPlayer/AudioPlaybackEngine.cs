@@ -141,7 +141,11 @@ namespace CelesteMusicPlayer
 
         /// <summary>DSP 总旁路（A/B 对比）：开 = 跳过全部 DSP 使输出 bit-perfect，设置保留。
         /// 播放中实时切换。</summary>
-        public void SetBypassAll(bool bypass) => _hifiOut?.SetBypassAll(bypass);
+        public void SetBypassAll(bool bypass)
+        {
+            _hifiOut?.SetBypassAll(bypass);
+            if (bypass) ExitEchoForSettingChange();
+        }
 
         /// <summary>当前是否处于 DSP 总旁路。</summary>
         public bool IsBypassAll => _hifiOut?.IsBypassAll ?? false;
@@ -1220,7 +1224,7 @@ namespace CelesteMusicPlayer
         public void SetChannelBalance(ChannelBalanceState? state)
         {
             _hifiOut?.SetChannelBalance(state);
-            if (state is { Enabled: true } or { CrossfeedEnabled: true }) ExitEchoForSettingChange();
+            QueueEchoChannelBalance(state);
         }
 
         /// <summary>设置 DSP 机架（8 模块顺序 + 压缩器 / 立体声场 / 声道矩阵）。
@@ -1228,7 +1232,7 @@ namespace CelesteMusicPlayer
         public void SetRack(RackState rack)
         {
             _hifiOut?.SetRack(rack);
-            if (rack.Compressor.IsActive || rack.StereoField.IsActive || rack.Matrix.IsActive) ExitEchoForSettingChange();
+            QueueEchoRack(rack);
         }
 
         /// <summary>压缩器当前增益衰减（dB，正数）。未播放 / 未接 DSP 链时返回 0。</summary>

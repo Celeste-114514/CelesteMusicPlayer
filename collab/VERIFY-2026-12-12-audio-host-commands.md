@@ -153,3 +153,11 @@ dotnet run --project tools/EchoHostPlayerRegression -c Release -p:Platform=x64 -
 - 模拟 ECHO 退出后，原播放链保留 EQ 并继续播放。过载合成音开启限幅后，回采幅值由约 0.1174 降至 0.03043，关闭后约为 0.1175。此项仅衰减了测试子进程的 WASAPI 会话音量，测试结束销毁子进程。
 - 33 项 EQ 回归和 56 项标签测试通过。三格式普通播放、连续定位、暂停恢复、自然结束、停止释放和宿主退出回退按主播放器会话复测。宿主回归加入 EQ、输入余量和限幅的启用／关闭回显检查。
 - FIR、声道工具、压缩器、变速、交叉淡化、AB 循环、CUE、网络源、独占和 ASIO 继续走原播放链。实际输出回采覆盖合成 FLAC，完整用户曲库的不同曲线与长期听音留待试用。下一批接入 FIR 或其它 DSP，随后处理无缝续接。
+
+## 2026-12-13 A3 第三批 · 声道工具、Crossfeed 与 DSP 机架
+
+- 候选入口为 `dist/echo-rack-candidate-20261213/Start-ECHO-Shared.cmd`（仅本次进程开启 `CELESTE_ECHO_SHARED=1`）。试用前请先从系统托盘完全退出已运行的播放器；直接运行普通 EXE 或双击仓库根目录日常快捷方式 `打开当前播放器.lnk` 仍默认走原播放链，可随时一键回退。
+- 本批将 **声道工具**（左右平衡、左右增益、左右延迟、声道互换、单声道合成、左右反相）、**耳机 Crossfeed**（强度与低通截止频率）、**DSP 机架 8 模块编排顺序**、**动态压缩器**、**立体声场** 与 **声道矩阵** 全部映射到 ECHO 原生宿主 RPC（`channelBalance.setState`、`crossfeed.setState`、`dspRack.setState`、`compressor.setState`、`stereoField.setState`、`channelMatrix.setState`）。
+- 所有模块均在设备出声前完成初始化下发，播放中途调节可实时更新并同步 `AudioSignalPath` 链路快照；开启「DSP 总旁路」时自动安全退回原播放链以保持严格 A/B 直通口径；若 ECHO 子进程中途退出，原播放链已同步持有相同声道与机架参数，可从当前秒数继续接力。
+- 宿主播放回归（`EchoHostPlayerRegression`，含新增声道平衡、Crossfeed、机架重排、压缩器、立体声场与矩阵启用／关闭回显校验，全程 0 欠载）、EQ 回归与 56 项标签测试全部通过。
+- **FIR 房间校正暂缓至下一批专项处理**：源码核查发现 ECHO 原生 `ConvolutionProcessor.cpp` 在 Windows 下用 ANSI `stat()` 检查路径（含中文路径会报 `missing_file`）且未按输出采样率重采样不同采样率的 IR 文件，下一批将复用 Celeste 现成的重采样缓存落 ASCII 临时 WAV 后再接管 FIR，随后推进变速与无缝续接（`audio.prefetch` / `audio.gaplessPrepare`）。

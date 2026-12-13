@@ -23,6 +23,11 @@ public sealed partial class AudioPlaybackEngine
         internal bool EqActive;
         internal bool ReplayGainActive;
         internal bool HeadroomActive;
+        internal bool ChannelBalanceActive;
+        internal bool CrossfeedActive;
+        internal bool CompressorActive;
+        internal bool StereoFieldActive;
+        internal bool MatrixActive;
     }
 
     private readonly object _echoGate = new();
@@ -33,6 +38,11 @@ public sealed partial class AudioPlaybackEngine
     internal bool EchoActive => Volatile.Read(ref _echo) is { Ready: true };
     internal bool EchoEqActive => Volatile.Read(ref _echo)?.EqActive == true;
     internal bool EchoReplayGainActive => Volatile.Read(ref _echo)?.ReplayGainActive == true;
+    internal bool EchoChannelBalanceActive => Volatile.Read(ref _echo)?.ChannelBalanceActive == true;
+    internal bool EchoCrossfeedActive => Volatile.Read(ref _echo)?.CrossfeedActive == true;
+    internal bool EchoCompressorActive => Volatile.Read(ref _echo)?.CompressorActive == true;
+    internal bool EchoStereoFieldActive => Volatile.Read(ref _echo)?.StereoFieldActive == true;
+    internal bool EchoMatrixActive => Volatile.Read(ref _echo)?.MatrixActive == true;
     private static bool EchoRequested => Environment.GetEnvironmentVariable("CELESTE_ECHO_SHARED") == "1";
 
     internal Task<bool> PlayMainTrackAsync(string path, Action<string>? status, double startSeconds, double lengthSeconds,
@@ -43,17 +53,14 @@ public sealed partial class AudioPlaybackEngine
     {
         if (settings.CrossfadeMs != 0 || Math.Abs(settings.PlaybackRate - 1) > 0.001)
             return false;
-        var extra = DspExtraStore.Load();
-        var rack = DspRackStore.Load();
-        return !RoomCorrectionStore.Load().Enabled
-            && !extra.ChannelBalance.Enabled && !extra.ChannelBalance.CrossfeedEnabled
-            && !rack.Compressor.IsActive && !rack.StereoField.IsActive && !rack.Matrix.IsActive;
+        return !RoomCorrectionStore.Load().Enabled;
     }
 
     private async Task<bool> TryPlayEchoAsync(string path, int request, ReplayGainState replayGain,
         (double TrackGainDb, double AlbumGainDb, double Peak) replayGainTags, CancellationToken cancellationToken)
     {
         if (_outputMode != HiFiOutputBackend.OutputMode.WasapiShared
+            || _hifiOut?.IsBypassAll == true
             || Path.GetExtension(path).ToLowerInvariant() is not (".flac" or ".mp3" or ".m4a")
             || !File.Exists(path))
             return false;
@@ -111,16 +118,23 @@ public sealed partial class AudioPlaybackEngine
             var timer = Stopwatch.StartNew();
             player.EnsureStarted();
             var curve = EqCurveStore.Load();
-            var safety = DspExtraStore.Load().Safety;
+            var extra = DspExtraStore.Load();
+            var safety = extra.Safety;
+            var balance = extra.ChannelBalance;
+            var rack = DspRackStore.Load();
             _hifiOut.SetEqCurve(curve);
             _hifiOut.SetSafety(safety);
-            // Apply attenuation before opening the device and before the first PCM is submitted.
+            _hifiOut.SetChannelBalance(balance);
+            _hifiOut.SetRack(rack);
+            // Apply attenuation and rack modules before opening the device and before the first PCM is submitted.
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             startup.CancelAfter(TimeSpan.FromSeconds(5));
             if (!await player.ConfigureDeviceAsync("shared").WaitAsync(startup.Token).ConfigureAwait(false)
                 || !await player.SetVolumeAsync((float)_userVolume).WaitAsync(startup.Token).ConfigureAwait(false)
                 || !await UpdateEchoEqAsync(owned, curve).WaitAsync(startup.Token).ConfigureAwait(false)
                 || !await UpdateEchoSafetyAsync(owned, safety).WaitAsync(startup.Token).ConfigureAwait(false)
+                || !await UpdateEchoChannelBalanceAsync(owned, balance).WaitAsync(startup.Token).ConfigureAwait(false)
+                || !await UpdateEchoRackAsync(owned, rack).WaitAsync(startup.Token).ConfigureAwait(false)
                 || (replayGain.Mode != ReplayGainMode.Off
                     && !await UpdateEchoReplayGainAsync(owned, replayGain).WaitAsync(startup.Token).ConfigureAwait(false))
                 || !await player.OpenFileAsync(path, cancellationToken: startup.Token).WaitAsync(startup.Token).ConfigureAwait(false)
@@ -239,7 +253,14 @@ public sealed partial class AudioPlaybackEngine
     }
 
     private static void RefreshEchoDspState(EchoPlayback session)
-        => session.Format.DspChainActive = session.EqActive || session.ReplayGainActive || session.HeadroomActive;
+        => session.Format.DspChainActive = session.EqActive
+            || session.ReplayGainActive
+            || session.HeadroomActive
+            || session.ChannelBalanceActive
+            || session.CrossfeedActive
+            || session.CompressorActive
+            || session.StereoFieldActive
+            || session.MatrixActive;
 
     private async Task<bool> UpdateEchoEqAsync(EchoPlayback session, EqCurveState curve)
     {
@@ -253,6 +274,25 @@ public sealed partial class AudioPlaybackEngine
     {
         if (!await session.Player.SetSafetyAsync(safety).ConfigureAwait(false)) return false;
         session.HeadroomActive = safety.AffectsBits;
+        RefreshEchoDspState(session);
+        return true;
+    }
+
+    private async Task<bool> UpdateEchoChannelBalanceAsync(EchoPlayback session, ChannelBalanceState balance)
+    {
+        if (!await session.Player.SetChannelBalanceAsync(balance).ConfigureAwait(false)) return false;
+        session.ChannelBalanceActive = balance.IsActive;
+        session.CrossfeedActive = balance.Enabled && balance.CrossfeedEnabled && balance.CrossfeedLevel > 0;
+        RefreshEchoDspState(session);
+        return true;
+    }
+
+    private async Task<bool> UpdateEchoRackAsync(EchoPlayback session, RackState rack)
+    {
+        if (!await session.Player.SetRackAsync(rack).ConfigureAwait(false)) return false;
+        session.CompressorActive = rack.Compressor.IsActive;
+        session.StereoFieldActive = rack.StereoField.IsActive;
+        session.MatrixActive = rack.Matrix.IsActive;
         RefreshEchoDspState(session);
         return true;
     }
@@ -271,6 +311,22 @@ public sealed partial class AudioPlaybackEngine
         if (session == null) return;
         var snapshot = safety?.Clone() ?? DspSafetyState.Default();
         _ = RunEchoCommandAsync(session, _ => UpdateEchoSafetyAsync(session, snapshot), null);
+    }
+
+    private void QueueEchoChannelBalance(ChannelBalanceState? balance)
+    {
+        var session = Volatile.Read(ref _echo);
+        if (session == null) return;
+        var snapshot = balance?.Clone() ?? ChannelBalanceState.Default();
+        _ = RunEchoCommandAsync(session, _ => UpdateEchoChannelBalanceAsync(session, snapshot), null);
+    }
+
+    private void QueueEchoRack(RackState? rack)
+    {
+        var session = Volatile.Read(ref _echo);
+        if (session == null) return;
+        var snapshot = rack?.Clone() ?? new RackState();
+        _ = RunEchoCommandAsync(session, _ => UpdateEchoRackAsync(session, snapshot), null);
     }
 
     private async Task RunEchoCommandAsync(EchoPlayback session, Func<EchoHostPlayer, Task<bool>> command, bool? playing)

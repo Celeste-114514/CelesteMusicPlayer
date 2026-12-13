@@ -406,6 +406,166 @@ namespace CelesteMusicPlayer
                 && actual.GetBoolean() == settings.EnableLimiter;
         }
 
+        internal async Task<bool> SetChannelBalanceAsync(ChannelBalanceState settings)
+        {
+            var transport = _transport;
+            if (transport == null) return false;
+
+            var clean = settings.Clone();
+            clean.Normalize();
+            var zeroBand = new { leftGainDb = 0.0, rightGainDb = 0.0 };
+            var bandGains = new { low = zeroBand, mid = zeroBand, high = zeroBand };
+
+            if (clean.Enabled)
+            {
+                bool xfOn = clean.CrossfeedEnabled && clean.CrossfeedLevel > 0;
+                double xfAmount = xfOn ? Math.Clamp(clean.CrossfeedLevel / 100.0, 0.0, 1.0) : 0.0;
+                double xfCutoff = Math.Clamp(clean.CrossfeedCutoffHz, 100.0, 4000.0);
+
+                var balanceResp = await transport.InvokeAsync("channelBalance.setState", new
+                {
+                    enabled = true,
+                    balance = clean.Balance,
+                    leftGainDb = clean.LeftGainDb,
+                    rightGainDb = clean.RightGainDb,
+                    bandGains,
+                    leftDelayMs = clean.LeftDelayMs,
+                    rightDelayMs = clean.RightDelayMs,
+                    swapLeftRight = clean.SwapChannels,
+                    monoMode = clean.MonoMode,
+                    invertLeft = clean.InvertLeft,
+                    invertRight = clean.InvertRight,
+                    constantPower = true
+                }, 5000).ConfigureAwait(false);
+                if (!balanceResp.TryGetProperty("result", out var balanceResult)
+                    || !balanceResult.TryGetProperty("enabled", out var balanceEnabled)
+                    || !balanceEnabled.GetBoolean())
+                {
+                    return false;
+                }
+
+                var xfResp = await transport.InvokeAsync("crossfeed.setState", new
+                {
+                    enabled = xfOn,
+                    amount = xfAmount,
+                    cutoffHz = xfCutoff
+                }, 5000).ConfigureAwait(false);
+                return xfResp.TryGetProperty("result", out var xfResult)
+                    && xfResult.TryGetProperty("enabled", out var xfActual)
+                    && xfActual.GetBoolean() == xfOn;
+            }
+            else
+            {
+                var xfResp = await transport.InvokeAsync("crossfeed.setState", new
+                {
+                    enabled = false,
+                    amount = 0.0,
+                    cutoffHz = 700.0
+                }, 5000).ConfigureAwait(false);
+                if (!xfResp.TryGetProperty("result", out var xfResult)
+                    || !xfResult.TryGetProperty("enabled", out var xfActual)
+                    || xfActual.GetBoolean())
+                {
+                    return false;
+                }
+
+                var balanceResp = await transport.InvokeAsync("channelBalance.setState", new
+                {
+                    enabled = false,
+                    balance = 0.0,
+                    leftGainDb = 0.0,
+                    rightGainDb = 0.0,
+                    bandGains,
+                    leftDelayMs = 0.0,
+                    rightDelayMs = 0.0,
+                    swapLeftRight = false,
+                    monoMode = "off",
+                    invertLeft = false,
+                    invertRight = false,
+                    constantPower = true
+                }, 5000).ConfigureAwait(false);
+                return balanceResp.TryGetProperty("result", out var balanceResult)
+                    && balanceResult.TryGetProperty("enabled", out var balanceEnabled)
+                    && !balanceEnabled.GetBoolean();
+            }
+        }
+
+        internal async Task<bool> SetRackAsync(RackState rack)
+        {
+            var transport = _transport;
+            if (transport == null) return false;
+
+            var clean = rack.Clone();
+            clean.Normalize();
+            string[] moduleNames =
+            {
+                "equalizer", "convolution", "replayGain", "compressor",
+                "crossfeed", "stereoField", "channelMatrix", "channelBalance"
+            };
+            var order = new string[DspCoreInterop.RackModuleCount];
+            for (int i = 0; i < order.Length; i++)
+            {
+                int id = clean.RackOrder[i];
+                order[i] = moduleNames[Math.Clamp(id, 0, moduleNames.Length - 1)];
+            }
+
+            var rackResp = await transport.InvokeAsync("dspRack.setState", new { order }, 5000).ConfigureAwait(false);
+            if (!rackResp.TryGetProperty("result", out var rackResult)
+                || !rackResult.TryGetProperty("order", out var appliedOrder)
+                || appliedOrder.ValueKind != JsonValueKind.Array
+                || appliedOrder.GetArrayLength() != order.Length)
+            {
+                return false;
+            }
+
+            var comp = clean.Compressor;
+            var compResp = await transport.InvokeAsync("compressor.setState", new
+            {
+                enabled = comp.Enabled,
+                thresholdDb = comp.ThresholdDb,
+                ratio = comp.Ratio,
+                attackMs = comp.AttackMs,
+                releaseMs = comp.ReleaseMs,
+                kneeDb = comp.KneeDb,
+                makeupDb = comp.MakeupDb,
+                mix = comp.Mix
+            }, 5000).ConfigureAwait(false);
+            if (!compResp.TryGetProperty("result", out var compResult)
+                || !compResult.TryGetProperty("enabled", out var compEnabled)
+                || compEnabled.GetBoolean() != comp.Enabled)
+            {
+                return false;
+            }
+
+            var field = clean.StereoField;
+            var fieldResp = await transport.InvokeAsync("stereoField.setState", new
+            {
+                enabled = field.Enabled,
+                width = field.Width,
+                centerGainDb = field.CenterGainDb,
+                sideGainDb = field.SideGainDb
+            }, 5000).ConfigureAwait(false);
+            if (!fieldResp.TryGetProperty("result", out var fieldResult)
+                || !fieldResult.TryGetProperty("enabled", out var fieldEnabled)
+                || fieldEnabled.GetBoolean() != field.Enabled)
+            {
+                return false;
+            }
+
+            var matrix = clean.Matrix;
+            var matrixResp = await transport.InvokeAsync("channelMatrix.setState", new
+            {
+                enabled = matrix.Enabled,
+                leftToLeft = matrix.LeftToLeft,
+                rightToLeft = matrix.RightToLeft,
+                leftToRight = matrix.LeftToRight,
+                rightToRight = matrix.RightToRight
+            }, 5000).ConfigureAwait(false);
+            return matrixResp.TryGetProperty("result", out var matrixResult)
+                && matrixResult.TryGetProperty("enabled", out var matrixEnabled)
+                && matrixEnabled.GetBoolean() == matrix.Enabled;
+        }
+
         /// <summary>枚举输出设备。</summary>
         internal async Task<JsonElement> EnumerateDevicesAsync()
         {

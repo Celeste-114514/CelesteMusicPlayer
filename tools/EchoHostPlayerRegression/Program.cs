@@ -103,6 +103,28 @@ try
     await CheckCommandAsync("SetSafetyAsync", DspSafetyState.Default());
     Console.WriteLine("PASS EQ、输入余量和限幅设置及关闭回显");
 
+    await CheckCommandAsync("SetChannelBalanceAsync", new ChannelBalanceState
+    {
+        Enabled = true,
+        Balance = -0.25,
+        LeftGainDb = -3,
+        RightGainDb = -1,
+        SwapChannels = true,
+        CrossfeedEnabled = true,
+        CrossfeedLevel = 35,
+        CrossfeedCutoffHz = 700
+    });
+    await CheckCommandAsync("SetChannelBalanceAsync", ChannelBalanceState.Default());
+    await CheckCommandAsync("SetRackAsync", new RackState
+    {
+        RackOrder = [7, 0, 1, 2, 3, 4, 5, 6],
+        Compressor = new CompressorSettings { Enabled = true, ThresholdDb = -18, Ratio = 4, Mix = 0.8 },
+        StereoField = new StereoFieldSettings { Enabled = true, Width = 1.25, CenterGainDb = -1, SideGainDb = 1 },
+        Matrix = new ChannelMatrixSettings { Enabled = true, LeftToLeft = 0.85, RightToLeft = 0.15, LeftToRight = 0.15, RightToRight = 0.85 }
+    });
+    await CheckCommandAsync("SetRackAsync", new RackState());
+    Console.WriteLine("PASS 声道平衡、Crossfeed 与机架（顺序/压缩器/立体声场/声道矩阵）设置及关闭回显");
+
     const double seekTarget = 4.0;
     long seek = Stopwatch.GetTimestamp();
     await CheckCommandAsync("SeekAsync", seekTarget, CancellationToken.None);
