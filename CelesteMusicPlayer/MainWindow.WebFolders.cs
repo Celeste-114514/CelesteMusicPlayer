@@ -40,6 +40,8 @@ public sealed partial class MainWindow
         if (operation is "songs" or "play" or "queue")
         {
             WebFolderSongList list = await Folders.SongsAsync(id);
+            if (operation == "play" && msg.TryGetProperty("shuffle", out var shuffle) && shuffle.ValueKind == JsonValueKind.True)
+                list = list with { Songs = list.Songs.OrderBy(_ => Random.Shared.Next()).ToArray() };
             if (operation == "play" && list.Songs.Count > 0)
             {
                 if (!list.IsFolder) PlayPlaylistItem(list.Songs[0]);

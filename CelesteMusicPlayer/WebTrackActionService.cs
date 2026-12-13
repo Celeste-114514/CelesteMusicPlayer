@@ -95,6 +95,25 @@ internal sealed class WebTrackActionService(IWebTrackActionHost host, WebOperati
         using IDisposable lease = busy.TryEnter() ?? throw new InvalidOperationException("请先完成当前操作。");
         switch (operation)
         {
+            case "renamePlaylist":
+            {
+                string name = PlaylistName(msg);
+                string newName = (msg.GetProperty("newName").GetString() ?? "").Trim();
+                if (newName.Length is < 1 or > 120 || newName.Any(char.IsControl)) throw new ArgumentException("请输入 1–120 字的播放列表名称。");
+                NamedPlaylistStore.Rename(name, newName);
+                break;
+            }
+            case "deletePlaylist": NamedPlaylistStore.Delete(PlaylistName(msg)); break;
+            case "removeFromPlaylist":
+            {
+                string name = PlaylistName(msg);
+                if (name == NamedPlaylistStore.FavoritesPlaylistName) throw new ArgumentException("请通过取消喜欢移出收藏。");
+                string id = msg.GetProperty("trackId").GetString() ?? "";
+                var song = host.AllLibraryTracks.FirstOrDefault(track => WebTrackIdentity.Of(track) == id)
+                    ?? throw new ArgumentException("曲目已不在曲库中。");
+                NamedPlaylistStore.SaveSongs(name, NamedPlaylistStore.LoadSongs(name).Where(path => !string.Equals(path, song.PersistenceKey, StringComparison.OrdinalIgnoreCase)));
+                break;
+            }
             case "setCover": await _media.SetCoverAsync(msg, window).ConfigureAwait(true); break;
             case "resetCover": _media.ResetCover(msg); break;
             case "searchCover": await _media.SearchCoverAsync(msg).ConfigureAwait(true); break;

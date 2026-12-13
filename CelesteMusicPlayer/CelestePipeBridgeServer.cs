@@ -501,6 +501,8 @@ namespace CelesteMusicPlayer
                     if (string.Equals(tid, id, StringComparison.Ordinal)) return t;
                 }
                 if (_owner.ResolveSourceTrack(id) is PlaylistItem remote) return remote;
+                if (_owner.WebFolderCoverPath(id) is string folderPath && File.Exists(folderPath))
+                    return _owner.WebTagFromPath(folderPath);
             }
             throw new InvalidOperationException("曲目已不在当前曲库中，请稍后重试。");
         }

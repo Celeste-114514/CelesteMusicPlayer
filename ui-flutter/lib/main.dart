@@ -10,6 +10,8 @@ import 'widgets/album_context_menu.dart';
 import 'bridge/pipe_client.dart';
 import 'models/library_models.dart';
 import 'pages/home_page.dart';
+import 'pages/folders_page.dart';
+import 'pages/playlists_page.dart';
 import 'pages/library_pages.dart';
 import 'pages/now_playing_overlay.dart';
 import 'pages/queue_drawer.dart';
@@ -135,6 +137,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   List<GenreGroup> _genres = const [];
   List<YearGroup> _years = const [];
   List<FolderGroup> _folders = const [];
+  int? _mediaSourceCount;
 
   // 主页稳定抽样列表
   List<AlbumGroup> _homeRecent = const [];
@@ -202,12 +205,24 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       _refreshHomeStats(),
       _refreshBrowseStats(),
       _refreshAudioReadout(),
+      _refreshMediaSources(),
     ]);
     if (!mounted) return;
     setState(() {
       _connecting = false;
       _statusText = '已连接 · ${_tracks.length} 首曲目 · ${_albums.length} 张专辑';
     });
+  }
+
+  Future<void> _refreshMediaSources() async {
+    final response =
+        await _client.sendCommand('folders', {'operation': 'roots'});
+    if (!mounted || response['ok'] != true) return;
+    final data = response['data'] as Map? ?? {};
+    final nodes = (data['nodes'] as List? ?? [])
+        .whereType<Map>()
+        .where((n) => n['folder'] == true);
+    if (nodes.isNotEmpty) setState(() => _mediaSourceCount = nodes.length);
   }
 
   Future<void> _refreshHomeStats() async {
@@ -907,7 +922,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           artistCount: _allArtists.length,
           albumCount: _albums.length,
           trackCount: _tracks.length,
-          folderCount: _folders.length,
+          folderCount: _mediaSourceCount ?? _folders.length,
           onOpenFolders: () =>
               _pushPage(const _CategoryPage(LibraryCategory.files)),
           onOpenNowPlaying: () => setState(() => _showNowPlaying = true),
@@ -1118,18 +1133,14 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
               _pushPage(_TrackSubsetRoute('${y.year} 年曲目', y.tracks)),
         );
       case LibraryCategory.files:
-        return SimpleGroupGridPage<FolderGroup>(
+        return FoldersPage(
           palette: p,
           client: _client,
-          title: '文件',
-          icon: Icons.folder_outlined,
-          items: _folders,
-          labelOf: (f) => f.displayName,
-          subLabelOf: (f) => '${f.tracks.length} 首曲目 · ${f.path}',
-          coverIdOf: (f) => f.coverTrackId,
+          tracks: _tracks,
           onBack: _popPage,
-          onOpenItem: (f) =>
-              _pushPage(_TrackSubsetRoute(f.displayName, f.tracks)),
+          onRootCount: (count) {
+            if (mounted) setState(() => _mediaSourceCount = count);
+          },
         );
       case LibraryCategory.compilations:
         final comp = _albums.where((a) {
@@ -1154,6 +1165,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           onPlayTracks: _playTracks,
         );
       case LibraryCategory.playlists:
+        return PlaylistsHubPage(
+            palette: p, client: _client, tracks: _tracks, onBack: _popPage);
       case LibraryCategory.internetRadio:
       case LibraryCategory.composers:
       case LibraryCategory.labels:
