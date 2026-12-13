@@ -1,3 +1,4 @@
+import '../widgets/celeste_dialog.dart';
 import '../pages/tag_editor_page.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -133,8 +134,11 @@ Future<void> addTracksToPlaylist(
     {required String playlistName}) async {
   var name = playlistName;
   if (name.isEmpty) {
-    name = await showDialog<String>(
-            context: context, builder: (_) => const _NameDialog()) ??
+    name = await showCelesteInputDialog(context,
+            title: '新建歌单',
+            label: '歌单名称',
+            maxLength: 120,
+            confirmLabel: '创建并加入') ??
         '';
     if (name.isEmpty) return;
     final created = await client
@@ -176,21 +180,8 @@ Future<void> showTrackContextMenu(BuildContext context,
     return Map<String, dynamic>.from(r['data'] as Map? ?? {});
   }
 
-  Future<void> info(String title, String text) => showDialog<void>(
-      context: context,
-      builder: (c) => AlertDialog(
-              title: Text(title),
-              content: SingleChildScrollView(child: SelectableText(text)),
-              actions: [
-                TextButton(
-                    onPressed: () async {
-                      await Clipboard.setData(ClipboardData(text: text));
-                      toast('已复制');
-                    },
-                    child: const Text('复制')),
-                TextButton(
-                    onPressed: () => Navigator.pop(c), child: const Text('关闭'))
-              ]));
+  Future<void> info(String title, String text) =>
+      showCelesteInfoDialog(context, title: title, text: text);
   try {
     final loaded =
         await Future.wait<Object>([command('get'), loadPlaylistNames(client)]);
@@ -317,10 +308,12 @@ Future<void> showTrackContextMenu(BuildContext context,
       case 'cover':
         await showDialog<void>(
             context: context,
-            builder: (_) => Dialog(
-                child: SizedBox(
-                    width: 600,
-                    height: 600,
+            builder: (_) => CelesteDialog(
+                title: '封面',
+                subtitle: track.title,
+                maxWidth: 560,
+                content: AspectRatio(
+                    aspectRatio: 1,
                     child: CoverImage(
                         client: client,
                         trackId: track.id,
@@ -359,22 +352,11 @@ Future<void> showTrackContextMenu(BuildContext context,
             action: SnackBarAction(
                 label: '撤销', onPressed: () => view.restore(track))));
       case 'delete':
-        final confirmed = await showDialog<bool>(
-            context: context,
-            builder: (c) => AlertDialog(
-                    title:
-                        const Text('删除文件', style: TextStyle(color: Colors.red)),
-                    content: Text(
-                        '确定将以下文件移入回收站？同一文件的其他 CUE 曲目也会受到影响。\n${track.filePath}'),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(c, false),
-                          child: const Text('取消')),
-                      TextButton(
-                          onPressed: () => Navigator.pop(c, true),
-                          child: const Text('移入回收站',
-                              style: TextStyle(color: Colors.red)))
-                    ]));
+        final confirmed = await showCelesteConfirmDialog(context,
+            title: '删除文件',
+            message: '确定将以下文件移入回收站？同一文件的其他 CUE 曲目也会受到影响。\n${track.filePath}',
+            destructive: true,
+            confirmLabel: '移入回收站');
         if (confirmed == true) {
           await command('recycle');
           for (final sibling in scope?.tracks ?? [track]) {
@@ -386,38 +368,6 @@ Future<void> showTrackContextMenu(BuildContext context,
   } catch (e) {
     toast('操作失败：$e');
   }
-}
-
-class _NameDialog extends StatefulWidget {
-  const _NameDialog();
-  @override
-  State<_NameDialog> createState() => _NameDialogState();
-}
-
-class _NameDialogState extends State<_NameDialog> {
-  final controller = TextEditingController();
-  @override
-  void dispose() {
-    controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-          title: const Text('新建歌单'),
-          content: TextField(
-              controller: controller, autofocus: true, maxLength: 120),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('取消')),
-            TextButton(
-                onPressed: () {
-                  if (controller.text.trim().isNotEmpty)
-                    Navigator.pop(context, controller.text.trim());
-                },
-                child: const Text('创建并加入'))
-          ]);
 }
 
 void openTagEditor(

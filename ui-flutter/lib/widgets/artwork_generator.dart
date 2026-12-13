@@ -1,5 +1,7 @@
+import '../widgets/celeste_dialog.dart';
+import '../window/native_file_picker.dart';
 import 'dart:io';
-import 'dart:ui';
+export 'profile_material.dart';
 import 'package:flutter/material.dart';
 import '../models/ui_profile.dart';
 import '../bridge/pipe_client.dart';
@@ -83,8 +85,10 @@ class GeneratedArtwork extends StatelessWidget {
           ColoredBox(color: Colors.black.withValues(alpha: 0.16)),
           for (int i = 1; i < count; i++)
             Positioned(
-              left: w * (0.06 + (i - 1) * (0.24 / (overlays < 1 ? 1 : overlays))),
-              top: h * (0.06 + (i - 1) * (0.24 / (overlays < 1 ? 1 : overlays))),
+              left:
+                  w * (0.06 + (i - 1) * (0.24 / (overlays < 1 ? 1 : overlays))),
+              top:
+                  h * (0.06 + (i - 1) * (0.24 / (overlays < 1 ? 1 : overlays))),
               width: w * (0.76 - (i - 1) * 0.04),
               height: h * (0.76 - (i - 1) * 0.04),
               child: DecoratedBox(
@@ -316,145 +320,108 @@ class _ArtworkEditorState extends State<_ArtworkEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-          title: Text('更改本地缩略图 / 头像 · ${widget.title}'),
-          content: SizedBox(
-              width: 640,
-              height: 530,
-              child: SingleChildScrollView(
-                  child: Column(children: [
-                Wrap(spacing: 8, children: [
-                  for (final (i, label)
-                      in ['从歌曲生成', '本地图片', '图片 URL', '在线搜索'].indexed)
-                    ChoiceChip(
-                        label: Text(label),
-                        selected: source == i,
-                        onSelected: (_) => setState(() {
-                              source = i;
-                              error = null;
-                            }))
-                ]),
-                const SizedBox(height: 12),
-                if (source == 0)
-                  Wrap(spacing: 12, runSpacing: 12, children: [
-                    for (final s in generatedArtStyles)
-                      SizedBox(
-                          width: 132,
-                          child: InkWell(
-                              onTap: () {
-                                style = s;
-                                apply();
-                              },
-                              child: Column(children: [
-                                GeneratedArtwork(
-                                    style: s,
-                                    images: widget.images,
-                                    title: widget.title),
-                                Text(artworkStyleLabels[s]!),
-                                if (style == s) const Icon(Icons.check_circle)
-                              ])))
-                  ]),
-                if (source > 0) ...[
-                  if (source == 3)
-                    FilledButton.tonal(
-                        onPressed: search,
-                        child: const Text('打开在线图源搜索，然后粘贴图片地址')),
-                  TextField(
-                      controller: source == 1 ? path : url,
-                      decoration: InputDecoration(
-                          labelText: source == 1
-                              ? '本地 jpg/png/webp 完整路径'
-                              : 'HTTP/HTTPS 图片地址'),
-                      onChanged: (_) => setState(() {})),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                      width: 210,
-                      height: 210,
-                      child: CustomArtworkImage(data: data)),
-                  for (final (label, value, change, min, max) in <(
-                    String,
-                    double,
-                    ValueChanged<double>,
-                    double,
-                    double
-                  )>[
-                    ('缩放', zoom, (v) => setState(() => zoom = v), 1, 3),
-                    ('水平偏移', x, (v) => setState(() => x = v), -1, 1),
-                    ('垂直偏移', y, (v) => setState(() => y = v), -1, 1)
-                  ])
-                    Row(children: [
-                      SizedBox(width: 80, child: Text(label)),
-                      Expanded(
-                          child: Slider(
-                              value: value,
-                              min: min,
-                              max: max,
-                              onChanged: change))
-                    ])
-                ],
-                if (error != null)
-                  Text(error!,
-                      style:
-                          TextStyle(color: Theme.of(context).colorScheme.error))
-              ]))),
-          actions: [
-            TextButton(
-                onPressed: () {
-                  widget.controller.setArtwork(widget.artworkId, null);
-                  Navigator.pop(context);
-                },
-                child: const Text('移除自定义图像')),
-            TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('取消')),
-            FilledButton(onPressed: apply, child: const Text('应用'))
-          ]);
-}
-
-class ProfileMaterial extends StatelessWidget {
-  final Widget child;
-  final Color color;
-  final BorderRadius borderRadius;
-  const ProfileMaterial(
-      {super.key,
-      required this.child,
-      required this.color,
-      this.borderRadius = const BorderRadius.all(Radius.circular(16))});
-  @override
   Widget build(BuildContext context) {
-    final mode = UiProfileController.instance.profile.surfaceMaterial;
-    final glass = mode == 'liquidGlass';
-    Widget surface = Container(
-        decoration: BoxDecoration(
-            borderRadius: borderRadius,
-            border: mode == 'solid'
-                ? null
-                : Border.all(
-                    color: Colors.white.withValues(alpha: glass ? 0.35 : 0.12)),
-            gradient: glass
-                ? LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                        Colors.white.withValues(alpha: 0.16),
-                        Colors.white.withValues(alpha: 0.02),
-                        Colors.white.withValues(alpha: 0.10)
-                      ])
-                : null),
-        child: Material(
-            color: color.withValues(
-                alpha: mode == 'solid'
-                    ? 1
-                    : glass
-                        ? 0.65
-                        : 0.85),
-            child: child));
-    if (mode != 'solid')
-      surface = BackdropFilter(
-          filter: ImageFilter.blur(
-              sigmaX: glass ? 20 : 12, sigmaY: glass ? 20 : 12),
-          child: surface);
-    return ClipRRect(borderRadius: borderRadius, child: surface);
+    final avatar = widget.artworkId.startsWith('artist:');
+    final preview = SizedBox.square(
+        dimension: 192,
+        child: source == 0
+            ? GeneratedArtwork(
+                style: style,
+                images: widget.images,
+                title: widget.title,
+                seed: Theme.of(context).colorScheme.primary)
+            : CustomArtworkImage(data: data));
+    return CelesteDialog(
+        maxWidth: 560,
+        title: avatar ? '编辑头像' : '编辑封面',
+        subtitle: widget.title,
+        icon: Icons.image_outlined,
+        content: Column(children: [
+          avatar
+              ? ClipOval(child: preview)
+              : ClipRRect(
+                  borderRadius: BorderRadius.circular(12), child: preview),
+          const SizedBox(height: 16),
+          Wrap(spacing: 8, children: [
+            for (final (i, label) in ['生成封面', '本地图片', '网络链接'].indexed)
+              ChoiceChip(
+                  label: Text(label),
+                  selected: source == i,
+                  onSelected: (_) => setState(() {
+                        source = i;
+                        error = null;
+                      }))
+          ]),
+          const SizedBox(height: 12),
+          if (source == 0)
+            Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (final s in generatedArtStyles)
+                    ChoiceChip(
+                        label: Text(artworkStyleLabels[s]!),
+                        selected: style == s,
+                        onSelected: (_) => setState(() => style = s))
+                ]),
+          if (source > 0) ...[
+            if (source == 2)
+              FilledButton.tonal(
+                  onPressed: search, child: const Text('打开在线图源搜索，然后粘贴图片地址')),
+            TextField(
+                controller: source == 1 ? path : url,
+                decoration: InputDecoration(
+                    suffixIcon: source == 1
+                        ? IconButton(
+                            tooltip: '选择本地图片',
+                            icon: const Icon(Icons.folder_open),
+                            onPressed: () async {
+                              try {
+                                final file = await NativeFilePicker.open(
+                                    '选择本地图片', ['jpg', 'jpeg', 'png', 'webp']);
+                                if (mounted && file != null)
+                                  setState(() {
+                                    path.text = file;
+                                    error = null;
+                                  });
+                              } catch (e) {
+                                if (mounted) setState(() => error = '$e');
+                              }
+                            },
+                          )
+                        : null,
+                    labelText: source == 1 ? '本地图片' : 'HTTP/HTTPS 图片地址'),
+                onChanged: (_) => setState(() {})),
+            const SizedBox(height: 12),
+            for (final (label, value, change, min, max)
+                in <(String, double, ValueChanged<double>, double, double)>[
+              ('缩放', zoom, (v) => setState(() => zoom = v), 1, 3),
+              ('水平偏移', x, (v) => setState(() => x = v), -1, 1),
+              ('垂直偏移', y, (v) => setState(() => y = v), -1, 1)
+            ])
+              Row(children: [
+                SizedBox(width: 80, child: Text(label)),
+                Expanded(
+                    child: Slider(
+                        value: value, min: min, max: max, onChanged: change))
+              ])
+          ],
+          if (error != null)
+            Text(error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error))
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () {
+                widget.controller.setArtwork(widget.artworkId, null);
+                Navigator.pop(context);
+              },
+              child: const Text('移除自定义')),
+          TextButton(
+              onPressed: () => Navigator.pop(context), child: const Text('取消')),
+          FilledButton(onPressed: apply, child: const Text('保存应用'))
+        ]);
   }
 }
 

@@ -457,7 +457,7 @@ void main() {
     }
   });
   testWidgets(
-      'artwork editor switches all four sources and applies/removes local preference',
+      'artwork editor switches sources and applies/removes local preference',
       (tester) async {
     await mount(
         tester,
@@ -470,18 +470,20 @@ void main() {
                 child: const Text('编辑'))));
     await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
-    for (final label in ['本地图片', '图片 URL', '在线搜索', '从歌曲生成']) {
+    for (final label in ['本地图片', '网络链接', '生成封面']) {
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
     await tester.tap(find.text('唱片叠层'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('保存应用'));
+    await tester.pumpAndSettle();
     expect(controller.profile.artworkOverrides['artist:Test']['style'],
         'vinylFan');
     await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('移除自定义图像'));
+    await tester.tap(find.text('移除自定义'));
     await tester.pumpAndSettle();
     expect(controller.profile.artworkOverrides, isEmpty);
     await tester.pumpWidget(const SizedBox());

@@ -1,3 +1,7 @@
+import '../widgets/celeste_dialog.dart';
+import 'dart:io';
+import 'dart:convert';
+import '../window/native_file_picker.dart';
 import 'dart:ui' show PointMode;
 import 'dart:async';
 import 'dart:math' as m;
@@ -5,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../bridge/pipe_client.dart';
 import '../theme/symfonium_theme.dart';
 import '../widgets/artwork_generator.dart';
+import '../widgets/compact_search_field.dart';
 import '../widgets/studio_audio_widgets.dart';
 import 'audio_dsp_widgets.dart';
 part 'fluid_rack.dart';
@@ -56,7 +61,7 @@ class _Studio extends State<FluidEqWorkbench> {
   int opraRevision = 0;
   int style = 0, sub = 0, index = 0, ticks = 0;
   bool inspector = true, polling = false, sending = false;
-  final name = TextEditingController(), path = TextEditingController();
+  final name = TextEditingController();
   Timer? timer;
   final pulse = ValueNotifier(0);
   final history = <double>[],
@@ -90,7 +95,6 @@ class _Studio extends State<FluidEqWorkbench> {
     timer?.cancel();
     pulse.dispose();
     name.dispose();
-    path.dispose();
     super.dispose();
   }
 
@@ -122,16 +126,10 @@ class _Studio extends State<FluidEqWorkbench> {
           throw StateError('无法读取 FluidEQ，请检查后台连接后重试');
         }
         if (result['bands'] != null) {
-          final oldPath = data['effects']?['convolver']?['path'];
           confirmed = result;
           restore();
           if (result.containsKey('selectedPreset'))
             active = result['selectedPreset'];
-          final current = data['effects']?['convolver']?['path'] ?? '';
-          if (oldPath != current) {
-            path.text = current;
-            impulse = [];
-          }
           if (result['impulse'] != null)
             impulse = (result['impulse'] as List).map(audioNumber).toList();
           if (timer == null) {
@@ -150,6 +148,9 @@ class _Studio extends State<FluidEqWorkbench> {
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                 content: Text(_clean(
                     '已应用到 FluidEQ · ${result["appliedTitle"] ?? "本地曲线"}'))));
+          case 'importConfig':
+            beforeBypass = null;
+            index = 0;
           case 'savePreset':
           case 'applyPreset':
             if (msg['operation'] == 'applyPreset') beforeBypass = null;
@@ -549,6 +550,32 @@ class _Studio extends State<FluidEqWorkbench> {
               ])),
             management()
           ]));
+  void showStudioError(Object failure) => setState(() => error = '$failure');
+
+  Future<void> transferPreset({required bool exporting}) async {
+    try {
+      if (exporting) {
+        final path =
+            await NativeFilePicker.save('导出 DSP 方案', 'json', 'celeste-dsp');
+        if (path == null || !mounted) return;
+        final result = await request(
+            {'operation': 'exportConfig', if (active != null) 'name': active});
+        await File(path)
+            .writeAsString(const JsonEncoder.withIndent('  ').convert(result));
+      } else {
+        final path = await NativeFilePicker.open('导入 DSP 方案', ['json']);
+        if (path == null) return;
+        final file = File(path);
+        if (await file.length() > 1024 * 1024)
+          throw const FormatException('DSP 方案文件过大');
+        final config = jsonDecode(await file.readAsString());
+        if (mounted) send('importConfig', {'config': config});
+      }
+    } catch (e) {
+      if (mounted) showStudioError(e);
+    }
+  }
+
   Widget management() =>
       card(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         title('方案配置'),
@@ -567,6 +594,8 @@ class _Studio extends State<FluidEqWorkbench> {
             decoration:
                 const InputDecoration(hintText: '方案名称', counterText: '')),
         Wrap(children: [
+          button('导入 DSP 方案', () => transferPreset(exporting: false)),
+          button('导出 DSP 方案', () => transferPreset(exporting: true)),
           button('新建配置', () {
             final n = name.text.trim();
             if (n.isEmpty || names.contains(n)) {

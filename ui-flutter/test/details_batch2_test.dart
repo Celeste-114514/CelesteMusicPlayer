@@ -1,3 +1,4 @@
+import 'package:celeste_ui/widgets/celeste_dialog.dart';
 import 'dart:async';
 
 import 'package:celeste_ui/bridge/pipe_client.dart';
@@ -296,7 +297,7 @@ void main() {
       'name': 'Favorites',
       'trackIds': ['t1']
     });
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(CelesteDialog), findsNothing);
     expect(find.text('加入歌单'), findsNothing);
   });
 
@@ -328,7 +329,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除文件（移入回收站）'));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byType(CelesteDialog), findsOneWidget);
     expect(find.text('管理歌曲'), findsNothing);
     expect(client.commands.where((c) => c['operation'] == 'recycle'), isEmpty);
     await tester.tap(find.text('取消'));
@@ -428,6 +429,8 @@ void main() {
     expect(find.text('leaf'), findsOneWidget);
     await mouse.moveTo(tester.getCenter(find.text('other')));
     await tester.pump(const Duration(milliseconds: 150));
+    expect(find.text('leaf'), findsOneWidget);
+    await tester.pumpAndSettle();
     expect(find.text('leaf'), findsNothing);
     // Dispose with a close timer pending.
     await mouse.moveTo(tester.getCenter(find.text('parent')));

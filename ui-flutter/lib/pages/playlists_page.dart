@@ -1,3 +1,5 @@
+import '../widgets/celeste_dialog.dart';
+import '../window/native_file_picker.dart';
 import '../widgets/artwork_generator.dart';
 import 'package:flutter/material.dart';
 import '../bridge/pipe_client.dart';
@@ -122,31 +124,8 @@ class _PlaylistsHubPageState extends State<PlaylistsHubPage> {
   }
 
   Future<String?> _name(String title, {String value = ''}) {
-    var draft = value;
-    return showDialog<String>(
-        context: context,
-        builder: (c) => AlertDialog(
-                title: Text(title),
-                content: TextFormField(
-                    initialValue: value,
-                    autofocus: true,
-                    maxLength: 120,
-                    decoration: const InputDecoration(labelText: '歌单名称'),
-                    onChanged: (v) => draft = v,
-                    onFieldSubmitted: (v) {
-                      if (v.trim().isNotEmpty) Navigator.pop(c, v.trim());
-                    }),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(c),
-                      child: const Text('取消')),
-                  TextButton(
-                      onPressed: () {
-                        if (draft.trim().isNotEmpty)
-                          Navigator.pop(c, draft.trim());
-                      },
-                      child: const Text('保存'))
-                ]));
+    return showCelesteInputDialog(context,
+        title: title, initialValue: value, label: '歌单名称', maxLength: 120);
   }
 
   Future<void> _safe(Future<void> Function() action) async {
@@ -165,8 +144,46 @@ class _PlaylistsHubPageState extends State<PlaylistsHubPage> {
         await _command('createPlaylist', {'name': name});
         await _load();
       });
+  Future<void> _importPlaylist() => _safe(() async {
+        final path =
+            await NativeFilePicker.open('导入播放列表', ['m3u', 'm3u8', 'json']);
+        if (path == null || !mounted) return;
+        final suggested = path
+            .split(RegExp(r'[/\\]'))
+            .last
+            .replaceFirst(RegExp(r'\.[^.]+$'), '');
+        final name = await _name('导入到歌单（可输入新名称）', value: suggested);
+        if (name == null || !mounted) return;
+        await _command('importM3u', {'path': path, 'name': name});
+        await _load();
+      });
+
   Future<void> _act(PlaylistView list, String action, {TrackItem? track}) =>
       _safe(() async {
+        if (action == 'export') {
+          final format =
+              await _command('playlistExportFormat', {'name': list.name});
+          if (!mounted) return;
+          final name = list.name.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
+          final path = await NativeFilePicker.save(
+              '导出播放列表', format['extension'] as String, name);
+          if (path != null && mounted)
+            await _command('exportPlaylist', {'name': list.name, 'path': path});
+          return;
+        }
+        if (action == 'artwork') {
+          await showArtworkEditorDialog(context,
+              artworkId: 'playlist:${list.name}',
+              title: list.name,
+              images: [
+                for (final t in list.tracks.take(4))
+                  CoverImage(
+                      client: widget.client,
+                      trackId: t.id,
+                      palette: widget.palette)
+              ]);
+          return;
+        }
         if (action == 'rename') {
           final name = await _name('重命名歌单', value: list.name);
           if (name == null || name == list.name) return;
@@ -178,21 +195,11 @@ class _PlaylistsHubPageState extends State<PlaylistsHubPage> {
           return;
         }
         if (action == 'delete') {
-          final confirmed = await showDialog<bool>(
-              context: context,
-              builder: (c) => AlertDialog(
-                      title: const Text('删除歌单？'),
-                      content: Text('删除“${list.name}”？音乐文件会保留。'),
-                      actions: [
-                        TextButton(
-                            onPressed: () => Navigator.pop(c, false),
-                            child: const Text('取消')),
-                        TextButton(
-                            onPressed: () => Navigator.pop(c, true),
-                            style: TextButton.styleFrom(
-                                foregroundColor: Colors.redAccent),
-                            child: const Text('删除'))
-                      ]));
+          final confirmed = await showCelesteConfirmDialog(context,
+              title: '删除歌单？',
+              message: '删除“${list.name}”？音乐文件会保留。',
+              destructive: true,
+              confirmLabel: '删除');
           if (confirmed != true) return;
           await _command('deletePlaylist', {'name': list.name});
           if (mounted && _selected == list.name)
@@ -238,6 +245,12 @@ class _PlaylistsHubPageState extends State<PlaylistsHubPage> {
                 icon: Icons.edit_outlined,
                 items: [
                   ContextMenuAction(
+                      label: '编辑封面',
+                      value: 'artwork',
+                      icon: Icons.image_outlined),
+                  ContextMenuAction(
+                      label: '导出播放列表', value: 'export', icon: Icons.save_alt),
+                  ContextMenuAction(
                       label: '重命名歌单', value: 'rename', icon: Icons.edit),
                   ContextMenuAction(
                       label: '删除歌单',
@@ -266,10 +279,17 @@ class _PlaylistsHubPageState extends State<PlaylistsHubPage> {
           palette: p,
           title: '播放列表',
           onBack: widget.onBack,
-          trailing: FilledButton.icon(
-              onPressed: _create,
-              icon: const Icon(Icons.add),
-              label: const Text('新建歌单'))),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            OutlinedButton.icon(
+                onPressed: _importPlaylist,
+                icon: const Icon(Icons.file_open),
+                label: const Text('导入歌单')),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+                onPressed: _create,
+                icon: const Icon(Icons.add),
+                label: const Text('新建歌单')),
+          ])),
       if (_error.isNotEmpty)
         TextButton(onPressed: _load, child: Text('$_error · 点击重试')),
       Expanded(
@@ -411,13 +431,20 @@ class PlaylistDetailPage extends StatelessWidget {
                                 'play',
                                 'shuffle',
                                 'queue',
-                                if (!playlist.smart) ...['rename', 'delete']
+                                if (!playlist.smart) ...[
+                                  'artwork',
+                                  'export',
+                                  'rename',
+                                  'delete'
+                                ]
                               ])
                                 IconButton(
                                     tooltip: const {
                                       'play': '播放',
                                       'shuffle': '随机播放',
                                       'queue': '加入队列',
+                                      'artwork': '编辑封面',
+                                      'export': '导出播放列表',
                                       'rename': '重命名歌单',
                                       'delete': '删除歌单'
                                     }[action],
@@ -427,6 +454,8 @@ class PlaylistDetailPage extends StatelessWidget {
                                           'play': Icons.play_arrow,
                                           'shuffle': Icons.shuffle,
                                           'queue': Icons.queue_music,
+                                          'artwork': Icons.image_outlined,
+                                          'export': Icons.save_alt,
                                           'rename': Icons.edit,
                                           'delete': Icons.delete_outline
                                         }[action],

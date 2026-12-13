@@ -1,3 +1,4 @@
+import '../widgets/celeste_dialog.dart';
 import 'artwork_generator.dart';
 import 'symfonium_widgets.dart';
 import 'track_context_menu.dart';
@@ -56,19 +57,8 @@ Future<void> showAlbumContextMenu(
     toast('已复制');
   }
 
-  Future<void> info(String title, String text) => showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-              backgroundColor: p.surfaceHigh,
-              title: Text(title),
-              content: SingleChildScrollView(child: SelectableText(text)),
-              actions: [
-                TextButton(
-                    onPressed: () => copy(text), child: const Text('复制')),
-                TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('关闭'))
-              ]));
+  Future<void> info(String title, String text) =>
+      showCelesteInfoDialog(context, title: title, text: text);
   try {
     final loaded = await Future.wait<Object>([
       client.sendCommand('trackAction', {'operation': 'get', 'trackIds': ids}),

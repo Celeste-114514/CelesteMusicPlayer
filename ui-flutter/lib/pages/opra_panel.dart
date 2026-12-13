@@ -147,13 +147,14 @@ class _OpraPanelState extends State<_OpraPanel> {
                     icon: const Icon(Icons.refresh)),
                 TextButton(
                     onPressed: importText,
-                    child: const Text('导入本地 AutoEQ/APO 文本'))
+                    child: const Text('粘贴 AutoEQ/APO 文本')),
+                TextButton(
+                    onPressed: importFile,
+                    child: const Text('导入 AutoEQ/APO 文件'))
               ]),
-          TextField(
+          CompactSearchField(
               controller: query,
-              decoration: const InputDecoration(
-                  hintText: '搜索品牌或耳机型号（至少两个字符）',
-                  prefixIcon: Icon(Icons.search)),
+              hint: '搜索品牌或耳机型号（至少两个字符）',
               onChanged: (_) {
                 revision++;
                 debounce?.cancel();
@@ -224,8 +225,10 @@ class _OpraPanelState extends State<_OpraPanel> {
     String input = '';
     final ok = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-                title: const Text('导入本地 AutoEQ/APO 文本'),
+        builder: (ctx) => CelesteDialog(
+                maxWidth: 560,
+                icon: Icons.equalizer,
+                title: '导入本地 AutoEQ/APO 文本',
                 content: SizedBox(
                     width: 500,
                     child: TextField(
@@ -243,6 +246,23 @@ class _OpraPanelState extends State<_OpraPanel> {
                       child: const Text('导入'))
                 ]));
     if (!mounted || ok != true) return;
+    applyText(input);
+  }
+
+  Future<void> importFile() async {
+    try {
+      final path = await NativeFilePicker.open('导入 AutoEQ/APO 文件', ['txt']);
+      if (path == null) return;
+      final text = await File(path).readAsString();
+      if (mounted) applyText(text);
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  void applyText(String input) {
     final rows = <_Json>[];
     double preamp = 0;
     try {

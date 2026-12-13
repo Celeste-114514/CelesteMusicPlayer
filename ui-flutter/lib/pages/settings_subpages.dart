@@ -1,3 +1,4 @@
+import '../widgets/celeste_dialog.dart';
 import '../window/native_file_picker.dart';
 import 'inline_choice.dart';
 import 'settings_search_index.dart';
@@ -173,42 +174,19 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
       if (mounted) setState(() => busy = false);
     }
     if (ok && showResult && mounted)
-      await showDialog<void>(
-          context: context,
-          builder: (c) => AlertDialog(
-                  title: const Text('操作结果'),
-                  content: SingleChildScrollView(
-                      child: SelectableText(const JsonEncoder.withIndent('  ')
-                          .convert(result)
-                          .replaceAll('ECHO', '原生音频'))),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(c),
-                        child: const Text('关闭'))
-                  ]));
+      await showCelesteInfoDialog(context,
+          title: '操作结果',
+          text: const JsonEncoder.withIndent('  ').convert(result));
   }
 
   Future<String?> input(String title, String value,
       {bool secret = false}) async {
-    final ctrl = TextEditingController(text: value);
-    final result = await showDialog<String>(
-        context: context,
-        builder: (c) => AlertDialog(
-                title: Text(title),
-                content: TextField(
-                    controller: ctrl, autofocus: true, obscureText: secret),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(c),
-                      child: const Text('取消')),
-                  FilledButton(
-                      onPressed: () => Navigator.pop(c, ctrl.text),
-                      child: const Text('保存'))
-                ]));
-    // The dialog's exit animation may still use its controller.
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    ctrl.dispose();
-    return result;
+    return showCelesteInputDialog(context,
+        title: title,
+        initialValue: value,
+        obscureText: secret,
+        allowEmpty: true,
+        trim: false);
   }
 
   Future<void> patch(String id, dynamic value) => act(() async {
@@ -305,25 +283,35 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
       final editable = !busy && d['readOnly'] != true;
       return ListTile(
         title: Text(label),
-        subtitle: Text([currentPath, clean(d['note'])].where((v) => v.isNotEmpty).join('\n')),
-        trailing: currentPath.isEmpty ? const Icon(Icons.folder_open) : IconButton(
-          tooltip: '清空路径',
-          onPressed: editable ? () => patch(id, '') : null,
-          icon: const Icon(Icons.clear),
-        ),
-        onTap: editable ? () => act(() async {
-          final path = d['kind'] == 'folder'
-              ? await NativeFilePicker.folder(label)
-              : await NativeFilePicker.open(label, id == 'DesktopLyricFontFile'
-                  ? ['ttf', 'otf', 'woff', 'woff2'] : NativeFilePicker.images);
-          if (path != null && mounted) {
-            final r = await settings('patch', {
-              'revision': snapshot['revision'],
-              'changes': {id: path}
-            });
-            if (r['conflict'] == true) throw StateError(r['message'].toString());
-          }
-        }) : null,
+        subtitle: Text([currentPath, clean(d['note'])]
+            .where((v) => v.isNotEmpty)
+            .join('\n')),
+        trailing: currentPath.isEmpty
+            ? const Icon(Icons.folder_open)
+            : IconButton(
+                tooltip: '清空路径',
+                onPressed: editable ? () => patch(id, '') : null,
+                icon: const Icon(Icons.clear),
+              ),
+        onTap: editable
+            ? () => act(() async {
+                  final path = d['kind'] == 'folder'
+                      ? await NativeFilePicker.folder(label)
+                      : await NativeFilePicker.open(
+                          label,
+                          id == 'DesktopLyricFontFile'
+                              ? ['ttf', 'otf', 'woff', 'woff2']
+                              : NativeFilePicker.images);
+                  if (path != null && mounted) {
+                    final r = await settings('patch', {
+                      'revision': snapshot['revision'],
+                      'changes': {id: path}
+                    });
+                    if (r['conflict'] == true)
+                      throw StateError(r['message'].toString());
+                  }
+                })
+            : null,
       );
     }
     return button(label, () async {
@@ -358,8 +346,17 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
                     icon: const Icon(Icons.remove_circle_outline),
                     onPressed: busy
                         ? null
-                        : () => act(() => settings('folders',
-                            {'action': 'remove', 'path': f['path']})))),
+                        : () async {
+                            if (await showCelesteConfirmDialog(context,
+                                    title: '删除媒体源？',
+                                    message: "从曲库移除 ${f['path']}？音乐文件会保留。",
+                                    destructive: true,
+                                    confirmLabel: '删除') &&
+                                mounted) {
+                              await act(() => settings('folders',
+                                  {'action': 'remove', 'path': f['path']}));
+                            }
+                          })),
           button('添加本地媒体源', () async {
             await act(() async {
               final path = await NativeFilePicker.folder('添加本地媒体源');
@@ -412,18 +409,21 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
         if (!mounted) return;
         final next = await showDialog<String>(
             context: context,
-            builder: (c) => SimpleDialog(
-                    title: Text(path.isEmpty ? '根目录' : path),
+            builder: (c) => CelesteDialog(
+                icon: Icons.folder_open,
+                title: path.isEmpty ? '根目录' : path,
+                content: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       for (final f in data['folders'] as List? ?? [])
-                        SimpleDialogOption(
+                        TextButton(
                             onPressed: () => Navigator.pop(c, '${f['path']}'),
                             child: Text('${f['name']}')),
                       for (final t in data['tracks'] as List? ?? [])
                         Padding(
                             padding: const EdgeInsets.all(12),
                             child: Text('${t['title']}')),
-                    ]));
+                    ])));
         if (next != null && mounted) {
           setState(() => busy = false);
           await browseSource(source, next);
@@ -509,19 +509,10 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
               (snapshot['defs'] as List? ?? [])
                   .any((d) => d['group'] == g['id'])))
             button('恢复 ${clean(g['label'])}', () async {
-              final yes = await showDialog<bool>(
-                  context: context,
-                  builder: (c) => AlertDialog(
-                          title: Text('恢复 ${clean(g['label'])}？'),
-                          content: const Text('这会覆盖该分组的当前偏好。'),
-                          actions: [
-                            TextButton(
-                                onPressed: () => Navigator.pop(c, false),
-                                child: const Text('取消')),
-                            FilledButton(
-                                onPressed: () => Navigator.pop(c, true),
-                                child: const Text('恢复默认'))
-                          ]));
+              final yes = await showCelesteConfirmDialog(context,
+                  title: '恢复 ${clean(g['label'])}？',
+                  message: '这会覆盖该分组的当前偏好。',
+                  confirmLabel: '恢复默认');
               if (yes == true)
                 await act(() => settings('reset', {'group': g['id']}));
             })
@@ -545,18 +536,25 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
         ]),
       ];
   Future<void> exportPreferences() => act(() async {
-    final path = await NativeFilePicker.save('导出设置备份', 'json', 'celeste-settings');
-    if (path != null && mounted) await settings('export', {'path': path});
-  });
+        final path =
+            await NativeFilePicker.save('导出设置备份', 'json', 'celeste-settings');
+        if (path != null && mounted) {
+          final result = await settings('export', {'path': path});
+          if (mounted)
+            ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(clean(result['message']))));
+        }
+      });
 
   Future<void> importPreferences() => act(() async {
-    final path = await NativeFilePicker.open('恢复设置备份', ['json']);
-    if (path != null && mounted) {
-      final result = await settings('import', {'path': path});
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(clean(result['message'] ?? '设置备份已恢复'))));
-    }
-  });
+        final path = await NativeFilePicker.open('恢复设置备份', ['json']);
+        if (path != null && mounted) {
+          final result = await settings('import', {'path': path});
+          if (mounted)
+            ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(clean(result['message'] ?? '设置备份已恢复'))));
+        }
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -653,54 +651,57 @@ class _SourceDialogState extends State<_SourceDialog> {
       if (provider == 'jellyfin' || provider == 'emby') 'userId',
       if (provider == 'baidu') ...['clientId', 'clientSecret', 'refreshToken']
     ];
-    return AlertDialog(
-        title: Text(widget.source == null ? '新建网络源' : '编辑网络源'),
-        content: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-              inlineChoice<String>(
-                  '来源类型',
-                  provider,
-                  networkProviders,
-                  widget.source != null
-                      ? null
-                      : (v) => setState(() => provider = v)),
-              if (['jellyfin', 'emby'].contains(provider))
-                inlineChoice<String>(
-                    '认证方式',
-                    auth,
-                    const {'password': '密码', 'token': '令牌'},
-                    (v) => setState(() => auth = v)),
-              for (final key in visible)
-                TextField(
-                    controller: fields[key],
-                    obscureText: ['secret', 'clientSecret', 'refreshToken']
-                        .contains(key),
-                    decoration: InputDecoration(
-                        suffixIcon: mount && key == 'endpoint' ? IconButton(
-                          tooltip: '选择 Windows 文件夹',
-                          icon: const Icon(Icons.folder_open),
-                          onPressed: () async {
-                            try {
-                              final path = await NativeFilePicker.folder('选择 Windows 文件夹');
-                              if (mounted && path != null) fields[key]!.text = path;
-                            } catch (e) {
-                              if (mounted) setState(() => validationError = '$e');
-                            }
-                          },
-                        ) : null,
-                        labelText: labels[key],
-                        helperText: key == 'secret' &&
-                                widget.source?['hasSecret'] == true
+    return CelesteDialog(
+        maxWidth: 560,
+        icon: Icons.cloud_outlined,
+        title: widget.source == null ? '新建网络源' : '编辑网络源',
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          inlineChoice<String>(
+              '来源类型',
+              provider,
+              networkProviders,
+              widget.source != null
+                  ? null
+                  : (v) => setState(() => provider = v)),
+          if (['jellyfin', 'emby'].contains(provider))
+            inlineChoice<String>(
+                '认证方式',
+                auth,
+                const {'password': '密码', 'token': '令牌'},
+                (v) => setState(() => auth = v)),
+          for (final key in visible)
+            TextField(
+                controller: fields[key],
+                obscureText:
+                    ['secret', 'clientSecret', 'refreshToken'].contains(key),
+                decoration: InputDecoration(
+                    suffixIcon: mount && key == 'endpoint'
+                        ? IconButton(
+                            tooltip: '选择 Windows 文件夹',
+                            icon: const Icon(Icons.folder_open),
+                            onPressed: () async {
+                              try {
+                                final path = await NativeFilePicker.folder(
+                                    '选择 Windows 文件夹');
+                                if (mounted && path != null)
+                                  fields[key]!.text = path;
+                              } catch (e) {
+                                if (mounted)
+                                  setState(() => validationError = '$e');
+                              }
+                            },
+                          )
+                        : null,
+                    labelText: labels[key],
+                    helperText:
+                        key == 'secret' && widget.source?['hasSecret'] == true
                             ? '留空保留已保存凭据'
                             : null)),
-              if (mount) const Text('使用 Windows 已连接的共享目录或 SSHFS 挂载目录。'),
-              if (validationError != null)
-                Text(validationError!,
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error)),
-            ]))),
+          if (mount) const Text('使用 Windows 已连接的共享目录或 SSHFS 挂载目录。'),
+          if (validationError != null)
+            Text(validationError!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        ]),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context), child: const Text('取消')),
