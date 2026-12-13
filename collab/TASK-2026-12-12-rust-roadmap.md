@@ -86,3 +86,10 @@
 - 新增与界面完全解耦的 `UnifiedMetadataCache`（同时编入 `CelesteMusicPlayer.Core` 供未来任意前端桥接直接复用）：单次 `TagLib.File.Create` 同时提取音质规格与 ReplayGain，双层缓存（内存 + SQLite），并支持 `GetCachedBatch` 批量查询与 `UpdateAudioSpecs` 补写二义容器探测结果。
 - `ReplayGainReader.ReadForAudio` 与 `AudioInfoFormatter.ProbePartsUncached` 均已切到优先命中 `UnifiedMetadataCache`，起播前与重启后不再重复开盘读标签或重复起 `ffmpeg` 探测。
 - `TagEditTests` 新增 `UnifiedMetadataCacheTests`（覆盖单次读盘命中、内存命中、清内存模拟重启命中 SQLite、批量查询与改文件自动失效），57 项测试全部通过，主工程 Release 构建 0 错误。
+
+### 2026-12-13 P3-3.1：C# 后台本机命名管道桥接已落地
+
+- 新增 `CelesteMusicPlayer/CelestePipeBridgeServer.cs`：使用 `NamedPipeServerStream`（`PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly`，独立 `Channel<string>` 异步写队列防并发读写死锁），沿用 `celeste.command` / `celeste.reply` / `celeste.state` NDJSON 协议。
+- 接入 `App.xaml.cs` 与 `MainWindow.WindowCoordination.cs`：`--pipe-bridge`（可选 `--pipe-name=<名>`）启动纯无窗口 C# 后台服务，不创建 WebView2，不干扰日常播放器单实例。
+- 支持命令：`ping`、`ready`、`library`（含 P2 统一元数据索引音质字段）、`coverPath`（解析本地缩略图文件路径供 Flutter 直接 `Image.file` 渲染）、播放控制（`playTrack`/`playAll`/`togglePlay`/`play`/`next`/`previous`/`seek`/`setVolume`/`favorite`/`setPlaybackOrder`/`transport`）、`nowPlaying`/`home`/`browse`/`queue`/`audioSettings`/`audioChain`/`audioReadout`/`dsp`/`folders`/`more`/`diagnostics`/`shutdown`。
+- 端到端实机冒烟验证通过：`celeste.hello` 握手、`ping`→`pong`、`ready` 返回真实曲库（3,795 首 / 573 张专辑）、收到 `celeste.state` 推送、`audioReadout` 正常、`shutdown` 退出码 0；主工程 Release 构建 0 错误。

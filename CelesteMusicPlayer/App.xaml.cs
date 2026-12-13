@@ -169,6 +169,27 @@ namespace CelesteMusicPlayer
                 return;
             }
 
+            // P3 无窗口命名管道桥接模式（供 Flutter Windows 原生前端直连现有 C# 后台，不建 WebView2）
+            if (HasCommandLineFlag("--pipe-bridge"))
+            {
+                string? customPipe = GetCommandLineOption("--pipe-name=");
+                try { LibraryDb.EnsureMigrated(); }
+                catch (Exception caught) { global::CelesteMusicPlayer.StartupLog.WriteException("App.OnLaunched.PipeBridge.LibraryDb", caught); }
+                MainWindow bridgeHost = new();
+                _owner = bridgeHost;
+                bridgeHost.StartPipeBridgeSession(customPipe, () =>
+                {
+                    bridgeHost.DispatcherQueue.TryEnqueue(() =>
+                    {
+                        try { AppSettingsStore.MarkAppCleanExit(); } catch { }
+                        try { Exit(); } catch { }
+                        Environment.Exit(0);
+                    });
+                });
+                StartupLog.Write("[PipeBridge] 无窗口后台桥接模式已启动 pipe=" + (customPipe ?? CelestePipeBridgeServer.DefaultPipeName));
+                return;
+            }
+
             // 双击音频文件打开：命令行参数里带的那个音频文件路径（没有就是 null）
             string? externalFile = QuickPlayLauncher.TryGetFileFromCommandLine();
             StartupLog.Write("OnLaunched externalFile=" + (externalFile ?? "(none)"));
@@ -367,6 +388,19 @@ namespace CelesteMusicPlayer
             {
                 StartupLog.WriteException("BringCurrentWindowToFront", ex);
             }
+        }
+
+        private static string? GetCommandLineOption(string prefix)
+        {
+            foreach (string arg in Environment.GetCommandLineArgs())
+            {
+                if (arg.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    string val = arg[prefix.Length..].Trim();
+                    if (!string.IsNullOrEmpty(val)) return val;
+                }
+            }
+            return null;
         }
     }
 }

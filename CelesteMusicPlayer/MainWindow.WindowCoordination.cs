@@ -14,7 +14,17 @@ namespace CelesteMusicPlayer
         internal void OpenWebShell() => WindowCoordinator.Show();
 
         /// <summary>W13：启动路径专用。MainWindow 不再是窗口，显式开一次网页会话即可。</summary>
+        private CelestePipeBridgeServer? _pipeBridge;
+
         internal void StartWebShellSession() { OpenWebShell(); base.Activate(); RunPostLoadStartup(); }
+
+        internal void StartPipeBridgeSession(string? pipeName, Action? onShutdownRequested = null)
+        {
+            _pipeBridge?.Dispose();
+            _pipeBridge = new CelestePipeBridgeServer(new LegacyWebPlayerServices(this), pipeName, onShutdownRequested);
+            _pipeBridge.Start();
+            RunPostLoadStartup();
+        }
 
         internal void RestoreMainWindow()
         {
