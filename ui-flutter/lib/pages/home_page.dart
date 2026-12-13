@@ -1,3 +1,4 @@
+import '../widgets/track_context_menu.dart';
 import 'package:flutter/material.dart';
 
 import '../bridge/pipe_client.dart';
@@ -166,25 +167,28 @@ class SymfoniumHomePage extends StatelessWidget {
           SliverToBoxAdapter(
             child: SizedBox(
               height: 270,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                scrollDirection: Axis.horizontal,
-                itemCount: rediscoverAlbums.take(10).length,
-                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (context, index) {
-                  final album = rediscoverAlbums[index];
-                  return _albumMenu(
-                      context,
-                      album,
-                      _RediscoverBigCard(
-                        album: album,
-                        client: client,
-                        palette: p,
-                        onOpen: () => onOpenAlbum(album),
-                        onPlay: () => onPlayAlbum(album),
-                      ));
-                },
-              ),
+              child: _HorizontalShelfScroller(
+                  palette: p,
+                  builder: (controller) => ListView.separated(
+                        controller: controller,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        scrollDirection: Axis.horizontal,
+                        itemCount: rediscoverAlbums.take(10).length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 12),
+                        itemBuilder: (context, index) {
+                          final album = rediscoverAlbums[index];
+                          return _albumMenu(
+                              context,
+                              album,
+                              _RediscoverBigCard(
+                                album: album,
+                                client: client,
+                                palette: p,
+                                onOpen: () => onOpenAlbum(album),
+                                onPlay: () => onPlayAlbum(album),
+                              ));
+                        },
+                      )),
             ),
           ),
         ],
@@ -196,24 +200,27 @@ class SymfoniumHomePage extends StatelessWidget {
           SliverToBoxAdapter(
             child: SizedBox(
               height: 112,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                scrollDirection: Axis.horizontal,
-                itemCount: lastPlayedAlbums.take(6).length,
-                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (context, index) {
-                  final album = lastPlayedAlbums[index];
-                  return _albumMenu(
-                      context,
-                      album,
-                      _LastPlayedBannerCard(
-                        album: album,
-                        client: client,
-                        palette: p,
-                        onOpen: () => onOpenAlbum(album),
-                      ));
-                },
-              ),
+              child: _HorizontalShelfScroller(
+                  palette: p,
+                  builder: (controller) => ListView.separated(
+                        controller: controller,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        scrollDirection: Axis.horizontal,
+                        itemCount: lastPlayedAlbums.take(6).length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 12),
+                        itemBuilder: (context, index) {
+                          final album = lastPlayedAlbums[index];
+                          return _albumMenu(
+                              context,
+                              album,
+                              _LastPlayedBannerCard(
+                                album: album,
+                                client: client,
+                                palette: p,
+                                onOpen: () => onOpenAlbum(album),
+                              ));
+                        },
+                      )),
             ),
           ),
         ],
@@ -225,47 +232,51 @@ class SymfoniumHomePage extends StatelessWidget {
           SliverToBoxAdapter(
             child: SizedBox(
               height: 164,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                scrollDirection: Axis.horizontal,
-                itemCount: randomArtists.take(12).length,
-                separatorBuilder: (_, __) => const SizedBox(width: 14),
-                itemBuilder: (context, index) {
-                  final artist = randomArtists[index];
-                  return GestureDetector(
-                    onTap: () => onOpenArtist(artist),
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: SizedBox(
-                        width: 126,
-                        child: Column(
-                          children: [
-                            CoverImage(
-                              client: client,
-                              trackId: artist.coverTrackId,
-                              size: 124,
-                              circle: true,
-                              palette: p,
-                              fallbackIcon: Icons.person_outline_rounded,
+              child: _HorizontalShelfScroller(
+                  palette: p,
+                  builder: (controller) => ListView.separated(
+                        controller: controller,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        scrollDirection: Axis.horizontal,
+                        itemCount: randomArtists.take(12).length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 14),
+                        itemBuilder: (context, index) {
+                          final artist = randomArtists[index];
+                          return GestureDetector(
+                            onTap: () => onOpenArtist(artist),
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: SizedBox(
+                                width: 126,
+                                child: Column(
+                                  children: [
+                                    CoverImage(
+                                      client: client,
+                                      trackId: artist.coverTrackId,
+                                      size: 124,
+                                      circle: true,
+                                      palette: p,
+                                      fallbackIcon:
+                                          Icons.person_outline_rounded,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      artist.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                          color: p.onBg,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w500),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                            const SizedBox(height: 8),
-                            Text(
-                              artist.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  color: p.onBg,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w500),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
+                          );
+                        },
+                      )),
             ),
           ),
         ],
@@ -277,24 +288,27 @@ class SymfoniumHomePage extends StatelessWidget {
           SliverToBoxAdapter(
             child: SizedBox(
               height: 62,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                scrollDirection: Axis.horizontal,
-                itemCount: randomAlbums.take(12).length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (context, index) {
-                  final album = randomAlbums[index];
-                  return _albumMenu(
-                      context,
-                      album,
-                      _WideStripAlbumCard(
-                        album: album,
-                        client: client,
-                        palette: p,
-                        onOpen: () => onOpenAlbum(album),
-                      ));
-                },
-              ),
+              child: _HorizontalShelfScroller(
+                  palette: p,
+                  builder: (controller) => ListView.separated(
+                        controller: controller,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        scrollDirection: Axis.horizontal,
+                        itemCount: randomAlbums.take(12).length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 10),
+                        itemBuilder: (context, index) {
+                          final album = randomAlbums[index];
+                          return _albumMenu(
+                              context,
+                              album,
+                              _WideStripAlbumCard(
+                                album: album,
+                                client: client,
+                                palette: p,
+                                onOpen: () => onOpenAlbum(album),
+                              ));
+                        },
+                      )),
             ),
           ),
         ],
@@ -306,53 +320,58 @@ class SymfoniumHomePage extends StatelessWidget {
           SliverToBoxAdapter(
             child: SizedBox(
               height: 92,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                scrollDirection: Axis.horizontal,
-                itemCount: lastPlayedAlbums.take(6).length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (context, index) {
-                  final album = lastPlayedAlbums[index];
-                  return _albumMenu(
-                      context,
-                      album,
-                      GestureDetector(
-                        onTap: () => onPlayAlbum(album),
-                        child: MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: SizedBox(
-                            width: 88,
-                            height: 88,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                CoverImage(
-                                    client: client,
-                                    trackId: album.coverTrackId,
-                                    radius: 8,
-                                    palette: p),
-                                Positioned(
-                                  left: 6,
-                                  bottom: 6,
-                                  child: Container(
-                                    width: 26,
-                                    height: 26,
-                                    decoration: BoxDecoration(
-                                      color:
-                                          Colors.black.withValues(alpha: 0.62),
-                                      shape: BoxShape.circle,
+              child: _HorizontalShelfScroller(
+                  palette: p,
+                  builder: (controller) => ListView.separated(
+                        controller: controller,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        scrollDirection: Axis.horizontal,
+                        itemCount: lastPlayedAlbums.take(6).length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 10),
+                        itemBuilder: (context, index) {
+                          final album = lastPlayedAlbums[index];
+                          return _albumMenu(
+                              context,
+                              album,
+                              GestureDetector(
+                                onTap: () => onPlayAlbum(album),
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  child: SizedBox(
+                                    width: 88,
+                                    height: 88,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        CoverImage(
+                                            client: client,
+                                            trackId: album.coverTrackId,
+                                            radius: 8,
+                                            palette: p),
+                                        Positioned(
+                                          left: 6,
+                                          bottom: 6,
+                                          child: Container(
+                                            width: 26,
+                                            height: 26,
+                                            decoration: BoxDecoration(
+                                              color: Colors.black
+                                                  .withValues(alpha: 0.62),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(
+                                                Icons.play_arrow_rounded,
+                                                color: Colors.white,
+                                                size: 16),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    child: const Icon(Icons.play_arrow_rounded,
-                                        color: Colors.white, size: 16),
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ));
-                },
-              ),
+                              ));
+                        },
+                      )),
             ),
           ),
         ],
@@ -368,35 +387,39 @@ class SymfoniumHomePage extends StatelessWidget {
                 (context, index) {
                   final t = mostPlayedTracks[index];
                   final active = t.id == currentTrackId;
-                  return ListTile(
-                    dense: true,
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                    leading: CoverImage(
-                        client: client,
-                        trackId: t.id,
-                        size: 42,
-                        radius: 6,
-                        palette: p),
-                    title: Text(
-                      t.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          color: active ? p.accent : p.onBg,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500),
-                    ),
-                    subtitle: Text(
-                      t.year > 0 ? '${t.artist} · ${t.year}' : t.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.muted, fontSize: 12),
-                    ),
-                    trailing: Text(fmtDuration(t.duration),
-                        style: TextStyle(color: p.muted, fontSize: 12)),
-                    onTap: () => onPlayTrack(t),
-                  );
+                  return TrackMenuRegion(
+                      track: t,
+                      client: client,
+                      palette: p,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 2),
+                        leading: CoverImage(
+                            client: client,
+                            trackId: t.id,
+                            size: 42,
+                            radius: 6,
+                            palette: p),
+                        title: Text(
+                          t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: active ? p.accent : p.onBg,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500),
+                        ),
+                        subtitle: Text(
+                          t.year > 0 ? '${t.artist} · ${t.year}' : t.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: p.muted, fontSize: 12),
+                        ),
+                        trailing: Text(fmtDuration(t.duration),
+                            style: TextStyle(color: p.muted, fontSize: 12)),
+                        onTap: () => onPlayTrack(t),
+                      ));
                 },
                 childCount: mostPlayedTracks.take(8).length,
               ),
@@ -784,4 +807,89 @@ class _WideStripAlbumCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _HorizontalShelfScroller extends StatefulWidget {
+  final SymfoniumPalette palette;
+  final Widget Function(ScrollController) builder;
+  const _HorizontalShelfScroller(
+      {required this.palette, required this.builder});
+  @override
+  State<_HorizontalShelfScroller> createState() =>
+      _HorizontalShelfScrollerState();
+}
+
+class _HorizontalShelfScrollerState extends State<_HorizontalShelfScroller> {
+  final _controller = ScrollController();
+  bool _left = false, _right = false;
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_update);
+  }
+
+  void _update() {
+    if (!mounted || !_controller.hasClients) return;
+    final p = _controller.position;
+    final left = p.pixels > 2;
+    final right = p.maxScrollExtent > 2 && p.pixels < p.maxScrollExtent - 2;
+    if (left != _left || right != _right)
+      setState(() {
+        _left = left;
+        _right = right;
+      });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _page(int direction) {
+    if (!_controller.hasClients) return;
+    final p = _controller.position;
+    _controller.animateTo(
+        (p.pixels + direction * p.viewportDimension * .72)
+            .clamp(0.0, p.maxScrollExtent),
+        duration: CelesteMotion.emphasized,
+        curve: CelesteMotion.emphasizedDecel);
+  }
+
+  Widget _button(bool visible, int direction) => AnimatedOpacity(
+      opacity: visible ? 1 : 0,
+      duration: CelesteMotion.fast,
+      child: IgnorePointer(
+          ignoring: !visible,
+          child: IconButton.filled(
+              tooltip: direction < 0 ? '向左翻页' : '向右翻页',
+              style: IconButton.styleFrom(
+                  backgroundColor:
+                      widget.palette.surfaceHigh.withValues(alpha: .88),
+                  foregroundColor: widget.palette.onBg,
+                  hoverColor: widget.palette.accent.withValues(alpha: .3)),
+              onPressed: () => _page(direction),
+              icon: Icon(direction < 0
+                  ? Icons.chevron_left_rounded
+                  : Icons.chevron_right_rounded))));
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollMetricsNotification>(
+          onNotification: (_) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+            return false;
+          },
+          child: Stack(children: [
+            Positioned.fill(child: widget.builder(_controller)),
+            Positioned(
+                left: 4,
+                top: 0,
+                bottom: 0,
+                child: Center(child: _button(_left, -1))),
+            Positioned(
+                right: 4,
+                top: 0,
+                bottom: 0,
+                child: Center(child: _button(_right, 1))),
+          ]));
 }

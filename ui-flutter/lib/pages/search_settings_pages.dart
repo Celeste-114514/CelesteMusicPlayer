@@ -1,3 +1,4 @@
+import '../widgets/track_context_menu.dart';
 import 'package:flutter/material.dart';
 
 import '../bridge/pipe_client.dart';
@@ -58,7 +59,14 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
             ..clear()
             ..addAll(['albumArtists', 'albums', 'tracks']);
         } else {
-          _filters.addAll(['albumArtists', 'albums', 'tracks', 'allArtists', 'genres', 'playlists']);
+          _filters.addAll([
+            'albumArtists',
+            'albums',
+            'tracks',
+            'allArtists',
+            'genres',
+            'playlists'
+          ]);
         }
         return;
       }
@@ -75,27 +83,39 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
     final p = widget.palette;
     final q = _query.trim().toLowerCase();
 
-    final matchedArtists = q.isEmpty || (!_filters.contains('albumArtists') && !_filters.contains('allArtists'))
+    final matchedArtists = q.isEmpty ||
+            (!_filters.contains('albumArtists') &&
+                !_filters.contains('allArtists'))
         ? const <ArtistGroup>[]
-        : widget.artists.where((a) => a.name.toLowerCase().contains(q)).take(20).toList();
+        : widget.artists
+            .where((a) => a.name.toLowerCase().contains(q))
+            .take(20)
+            .toList();
 
     final matchedAlbums = q.isEmpty || !_filters.contains('albums')
         ? const <AlbumGroup>[]
         : widget.albums
-            .where((a) => a.name.toLowerCase().contains(q) || a.artist.toLowerCase().contains(q))
+            .where((a) =>
+                a.name.toLowerCase().contains(q) ||
+                a.artist.toLowerCase().contains(q))
             .take(24)
             .toList();
 
     final matchedTracks = q.isEmpty || !_filters.contains('tracks')
         ? const <TrackItem>[]
-        : widget.tracks.where((t) {
-            if (_favoritesOnly && !t.isFavorite) return false;
-            return t.title.toLowerCase().contains(q) ||
-                t.artist.toLowerCase().contains(q) ||
-                t.album.toLowerCase().contains(q);
-          }).take(80).toList();
+        : widget.tracks
+            .where((t) {
+              if (_favoritesOnly && !t.isFavorite) return false;
+              return t.title.toLowerCase().contains(q) ||
+                  t.artist.toLowerCase().contains(q) ||
+                  t.album.toLowerCase().contains(q);
+            })
+            .take(80)
+            .toList();
 
-    final hasResults = matchedArtists.isNotEmpty || matchedAlbums.isNotEmpty || matchedTracks.isNotEmpty;
+    final hasResults = matchedArtists.isNotEmpty ||
+        matchedAlbums.isNotEmpty ||
+        matchedTracks.isNotEmpty;
 
     return Column(
       children: [
@@ -115,14 +135,16 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                   hintStyle: TextStyle(color: p.muted, fontSize: 14),
                   filled: true,
                   fillColor: p.surfaceHigh,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                   suffixIcon: _query.isNotEmpty
                       ? IconButton(
                           onPressed: () {
                             _controller.clear();
                             setState(() => _query = '');
                           },
-                          icon: Icon(Icons.close_rounded, color: p.muted, size: 18),
+                          icon: Icon(Icons.close_rounded,
+                              color: p.muted, size: 18),
                         )
                       : null,
                   border: OutlineInputBorder(
@@ -136,13 +158,20 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  _chip(p, 'all', '全部', Icons.apps_rounded, _filters.length >= 6),
-                  _chip(p, 'albumArtists', '专辑艺术家', Icons.groups_outlined, _filters.contains('albumArtists')),
-                  _chip(p, 'albums', '专辑', Icons.album_outlined, _filters.contains('albums')),
-                  _chip(p, 'tracks', '曲目', Icons.music_note_rounded, _filters.contains('tracks')),
-                  _chip(p, 'allArtists', '所有艺术家', Icons.people_outline_rounded, _filters.contains('allArtists')),
-                  _chip(p, 'genres', '流派', Icons.style_outlined, _filters.contains('genres')),
-                  _chip(p, 'playlists', '播放列表', Icons.queue_music_rounded, _filters.contains('playlists')),
+                  _chip(
+                      p, 'all', '全部', Icons.apps_rounded, _filters.length >= 6),
+                  _chip(p, 'albumArtists', '专辑艺术家', Icons.groups_outlined,
+                      _filters.contains('albumArtists')),
+                  _chip(p, 'albums', '专辑', Icons.album_outlined,
+                      _filters.contains('albums')),
+                  _chip(p, 'tracks', '曲目', Icons.music_note_rounded,
+                      _filters.contains('tracks')),
+                  _chip(p, 'allArtists', '所有艺术家', Icons.people_outline_rounded,
+                      _filters.contains('allArtists')),
+                  _chip(p, 'genres', '流派', Icons.style_outlined,
+                      _filters.contains('genres')),
+                  _chip(p, 'playlists', '播放列表', Icons.queue_music_rounded,
+                      _filters.contains('playlists')),
                 ],
               ),
               const SizedBox(height: 8),
@@ -158,7 +187,9 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text('仅喜爱的项目', style: TextStyle(color: p.onBg.withValues(alpha: 0.88), fontSize: 13)),
+                  Text('仅喜爱的项目',
+                      style: TextStyle(
+                          color: p.onBg.withValues(alpha: 0.88), fontSize: 13)),
                 ],
               ),
             ],
@@ -168,21 +199,26 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
           child: !hasResults
               ? Align(
                   alignment: const Alignment(0, -0.78),
-                  child: Text('无结果', style: TextStyle(color: p.muted, fontSize: 13.5)),
+                  child: Text('无结果',
+                      style: TextStyle(color: p.muted, fontSize: 13.5)),
                 )
               : ListView(
                   padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
                   children: [
                     if (matchedArtists.isNotEmpty) ...[
                       Text('艺术家 (${matchedArtists.length})',
-                          style: TextStyle(color: p.accent, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                          style: TextStyle(
+                              color: p.accent,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600)),
                       const SizedBox(height: 10),
                       SizedBox(
                         height: 120,
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           itemCount: matchedArtists.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 14),
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: 14),
                           itemBuilder: (_, i) {
                             final a = matchedArtists[i];
                             return GestureDetector(
@@ -197,7 +233,8 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                                       size: 82,
                                       circle: true,
                                       palette: p,
-                                      fallbackIcon: Icons.person_outline_rounded,
+                                      fallbackIcon:
+                                          Icons.person_outline_rounded,
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
@@ -205,7 +242,8 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       textAlign: TextAlign.center,
-                                      style: TextStyle(color: p.onBg, fontSize: 12),
+                                      style: TextStyle(
+                                          color: p.onBg, fontSize: 12),
                                     ),
                                   ],
                                 ),
@@ -218,14 +256,18 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                     ],
                     if (matchedAlbums.isNotEmpty) ...[
                       Text('专辑 (${matchedAlbums.length})',
-                          style: TextStyle(color: p.accent, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                          style: TextStyle(
+                              color: p.accent,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600)),
                       const SizedBox(height: 10),
                       SizedBox(
                         height: 174,
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           itemCount: matchedAlbums.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 12),
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: 12),
                           itemBuilder: (_, i) {
                             final al = matchedAlbums[i];
                             return SizedBox(
@@ -245,29 +287,46 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                     ],
                     if (matchedTracks.isNotEmpty) ...[
                       Text('曲目 (${matchedTracks.length})',
-                          style: TextStyle(color: p.accent, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                          style: TextStyle(
+                              color: p.accent,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600)),
                       const SizedBox(height: 6),
                       ...matchedTracks.map((t) {
                         final active = t.id == widget.currentTrackId;
-                        return ListTile(
-                          dense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                          leading: CoverImage(client: widget.client, trackId: t.id, size: 40, radius: 6, palette: p),
-                          title: Text(
-                            t.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: active ? p.accent : p.onBg, fontSize: 13.5),
-                          ),
-                          subtitle: Text(
-                            '${t.artist} · ${t.album}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: p.muted, fontSize: 12),
-                          ),
-                          trailing: Text(fmtDuration(t.duration), style: TextStyle(color: p.muted, fontSize: 12)),
-                          onTap: () => widget.onPlayTrack(t),
-                        );
+                        return TrackMenuRegion(
+                            track: t,
+                            client: widget.client,
+                            palette: p,
+                            child: ListTile(
+                              dense: true,
+                              contentPadding:
+                                  const EdgeInsets.symmetric(horizontal: 4),
+                              leading: CoverImage(
+                                  client: widget.client,
+                                  trackId: t.id,
+                                  size: 40,
+                                  radius: 6,
+                                  palette: p),
+                              title: Text(
+                                t.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    color: active ? p.accent : p.onBg,
+                                    fontSize: 13.5),
+                              ),
+                              subtitle: Text(
+                                '${t.artist} · ${t.album}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.muted, fontSize: 12),
+                              ),
+                              trailing: Text(fmtDuration(t.duration),
+                                  style:
+                                      TextStyle(color: p.muted, fontSize: 12)),
+                              onTap: () => widget.onPlayTrack(t),
+                            ));
                       }),
                     ],
                   ],
@@ -277,7 +336,8 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
     );
   }
 
-  Widget _chip(SymfoniumPalette p, String key, String label, IconData icon, bool selected) {
+  Widget _chip(SymfoniumPalette p, String key, String label, IconData icon,
+      bool selected) {
     return TactilePress(
       onTap: () => _toggleFilter(key),
       pressedScale: 0.94,
@@ -286,10 +346,14 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
         curve: CelesteMotion.standardCurve,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: selected ? p.tonal.withValues(alpha: 0.72) : p.surfaceHigh.withValues(alpha: 0.55),
+          color: selected
+              ? p.tonal.withValues(alpha: 0.72)
+              : p.surfaceHigh.withValues(alpha: 0.55),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: selected ? p.accent.withValues(alpha: 0.55) : Colors.white.withValues(alpha: 0.08),
+            color: selected
+                ? p.accent.withValues(alpha: 0.55)
+                : Colors.white.withValues(alpha: 0.08),
           ),
         ),
         child: Row(
@@ -359,7 +423,8 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
   @override
   void didUpdateWidget(covariant SymfoniumSettingsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialSubPage != oldWidget.initialSubPage && widget.initialSubPage != null) {
+    if (widget.initialSubPage != oldWidget.initialSubPage &&
+        widget.initialSubPage != null) {
       _subPage = widget.initialSubPage;
     }
   }
@@ -368,10 +433,16 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
   Widget build(BuildContext context) {
     final p = widget.palette;
     final Widget page = switch (_subPage) {
-      'interface' => KeyedSubtree(key: const ValueKey('settings_interface'), child: _buildInterfaceSubPage(p)),
-      'playback' => KeyedSubtree(key: const ValueKey('settings_playback'), child: _buildPlaybackSubPage(p)),
-      'about' => KeyedSubtree(key: const ValueKey('settings_about'), child: _buildAboutSubPage(p)),
-      _ => KeyedSubtree(key: const ValueKey('settings_root'), child: _buildSettingsRoot(p)),
+      'interface' => KeyedSubtree(
+          key: const ValueKey('settings_interface'),
+          child: _buildInterfaceSubPage(p)),
+      'playback' => KeyedSubtree(
+          key: const ValueKey('settings_playback'),
+          child: _buildPlaybackSubPage(p)),
+      'about' => KeyedSubtree(
+          key: const ValueKey('settings_about'), child: _buildAboutSubPage(p)),
+      _ => KeyedSubtree(
+          key: const ValueKey('settings_root'), child: _buildSettingsRoot(p)),
     };
 
     return CelestePageSwitcher(
@@ -386,7 +457,9 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
       children: [
         Row(
           children: [
-            Text('Celeste', style: TextStyle(color: p.onBg, fontSize: 18, fontWeight: FontWeight.w600)),
+            Text('Celeste',
+                style: TextStyle(
+                    color: p.onBg, fontSize: 18, fontWeight: FontWeight.w600)),
             const Spacer(),
             IconButton(
               tooltip: '关于',
@@ -398,26 +471,40 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
         const SizedBox(height: 8),
         _groupTitle(p, '设置'),
         _groupedCard(p, [
-          _SettingRowData(Icons.touch_app_outlined, '界面', '深浅主题与主页 7 大区块编排', () => setState(() => _subPage = 'interface')),
+          _SettingRowData(Icons.touch_app_outlined, '界面', '深浅主题与主页 7 大区块编排',
+              () => setState(() => _subPage = 'interface')),
           _SettingRowData(Icons.radio_outlined, '播放', 'ECHO 原生音频引擎与输出链路状态', () {
             widget.onRefreshAudioReadout();
             setState(() => _subPage = 'playback');
           }),
-          _SettingRowData(Icons.arrow_circle_down_outlined, '离线、缓存和下载', 'P2 SQLite 统一元数据与缩略图缓存', null),
+          _SettingRowData(Icons.arrow_circle_down_outlined, '离线、缓存和下载',
+              'P2 SQLite 统一元数据与缩略图缓存', null),
           _SettingRowData(Icons.tune_rounded, '高级', '命名管道桥接与桌面性能选项', null),
         ]),
         const SizedBox(height: 18),
         _groupTitle(p, '杂项'),
         _groupedCard(p, [
-          _SettingRowData(Icons.devices_outlined, '管理媒体源', '本地音乐库（${widget.trackCount} 首曲目 / ${widget.albumCount} 张专辑）', null),
+          _SettingRowData(
+              Icons.devices_outlined,
+              '管理媒体源',
+              '本地音乐库（${widget.trackCount} 首曲目 / ${widget.albumCount} 张专辑）',
+              null),
           _SettingRowData(Icons.sync_rounded, '同步管理器', '实时监听 C# 后台曲库索引', null),
           _SettingRowData(Icons.history_rounded, '备份与还原', '设置与歌单持久化', null),
         ]),
         const SizedBox(height: 18),
         _groupTitle(p, '关于'),
         _groupedCard(p, [
-          _SettingRowData(Icons.article_outlined, '更新日志', 'Flutter Windows 原生界面 + C# 命名管道桥接', () => setState(() => _subPage = 'about')),
-          _SettingRowData(Icons.info_outline_rounded, '关于', 'Celeste Music Player (Symfonium M3)', () => setState(() => _subPage = 'about')),
+          _SettingRowData(
+              Icons.article_outlined,
+              '更新日志',
+              'Flutter Windows 原生界面 + C# 命名管道桥接',
+              () => setState(() => _subPage = 'about')),
+          _SettingRowData(
+              Icons.info_outline_rounded,
+              '关于',
+              'Celeste Music Player (Symfonium M3)',
+              () => setState(() => _subPage = 'about')),
         ]),
       ],
     );
@@ -439,8 +526,10 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
           Column(
             children: [
               SwitchListTile(
-                title: Text('深色主题（Symfonium Dark）', style: TextStyle(color: p.onBg, fontSize: 14)),
-                subtitle: Text('切换 Material 3 深色 / 浅色模式', style: TextStyle(color: p.muted, fontSize: 12)),
+                title: Text('深色主题（Symfonium Dark）',
+                    style: TextStyle(color: p.onBg, fontSize: 14)),
+                subtitle: Text('切换 Material 3 深色 / 浅色模式',
+                    style: TextStyle(color: p.muted, fontSize: 12)),
                 value: widget.isDark,
                 onChanged: (_) => widget.onToggleTheme(),
               ),
@@ -453,9 +542,11 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('全局动效速度', style: TextStyle(color: p.onBg, fontSize: 14)),
+                          Text('全局动效速度',
+                              style: TextStyle(color: p.onBg, fontSize: 14)),
                           const SizedBox(height: 2),
-                          Text('控制页面转场、悬停缩放、播放页展开与微交互速度', style: TextStyle(color: p.muted, fontSize: 12)),
+                          Text('控制页面转场、悬停缩放、播放页展开与微交互速度',
+                              style: TextStyle(color: p.muted, fontSize: 12)),
                         ],
                       ),
                     ),
@@ -484,21 +575,29 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
             children: [
               _homeSwitch(p, '顶部徽标与快捷工具条', c.showHero, (v) => c.showHero = v),
               _divider(p),
-              _homeSwitch(p, '三枚 Tonal 混播按钮（曲目/专辑/年代）', c.showMixes, (v) => c.showMixes = v),
+              _homeSwitch(p, '三枚 Tonal 混播按钮（曲目/专辑/年代）', c.showMixes,
+                  (v) => c.showMixes = v),
               _divider(p),
-              _homeSwitch(p, '最近添加的专辑（8 列高密度封面墙）', c.showRecentAlbums, (v) => c.showRecentAlbums = v),
+              _homeSwitch(p, '最近添加的专辑（8 列高密度封面墙）', c.showRecentAlbums,
+                  (v) => c.showRecentAlbums = v),
               _divider(p),
-              _homeSwitch(p, '重新发现专辑（横向沉浸大卡）', c.showRediscoverAlbums, (v) => c.showRediscoverAlbums = v),
+              _homeSwitch(p, '重新发现专辑（横向沉浸大卡）', c.showRediscoverAlbums,
+                  (v) => c.showRediscoverAlbums = v),
               _divider(p),
-              _homeSwitch(p, '最后播放的专辑（宽幅横幅）', c.showLastPlayed, (v) => c.showLastPlayed = v),
+              _homeSwitch(p, '最后播放的专辑（宽幅横幅）', c.showLastPlayed,
+                  (v) => c.showLastPlayed = v),
               _divider(p),
-              _homeSwitch(p, '随机艺术家（圆形头像）', c.showRandomArtists, (v) => c.showRandomArtists = v),
+              _homeSwitch(p, '随机艺术家（圆形头像）', c.showRandomArtists,
+                  (v) => c.showRandomArtists = v),
               _divider(p),
-              _homeSwitch(p, '随机专辑（扁平宽条）', c.showRandomAlbums, (v) => c.showRandomAlbums = v),
+              _homeSwitch(p, '随机专辑（扁平宽条）', c.showRandomAlbums,
+                  (v) => c.showRandomAlbums = v),
               _divider(p),
-              _homeSwitch(p, '继续播放专辑', c.showContinuePlaying, (v) => c.showContinuePlaying = v),
+              _homeSwitch(p, '继续播放专辑', c.showContinuePlaying,
+                  (v) => c.showContinuePlaying = v),
               _divider(p),
-              _homeSwitch(p, '最常播放的歌曲', c.showMostPlayedTracks, (v) => c.showMostPlayedTracks = v),
+              _homeSwitch(p, '最常播放的歌曲', c.showMostPlayedTracks,
+                  (v) => c.showMostPlayedTracks = v),
             ],
           ),
         ),
@@ -538,11 +637,16 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
                                 children: [
                                   SizedBox(
                                     width: 170,
-                                    child: Text(e.key, style: TextStyle(color: p.muted, fontSize: 13)),
+                                    child: Text(e.key,
+                                        style: TextStyle(
+                                            color: p.muted, fontSize: 13)),
                                   ),
                                   Expanded(
                                     child: Text('${e.value}',
-                                        style: TextStyle(color: p.onBg, fontSize: 13, fontWeight: FontWeight.w500)),
+                                        style: TextStyle(
+                                            color: p.onBg,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w500)),
                                   ),
                                 ],
                               ),
@@ -559,7 +663,10 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 18, 24),
       children: [
-        SymfoniumSubHeader(palette: p, title: '关于 Celeste', onBack: () => setState(() => _subPage = null)),
+        SymfoniumSubHeader(
+            palette: p,
+            title: '关于 Celeste',
+            onBack: () => setState(() => _subPage = null)),
         _cardContainer(
           p,
           Padding(
@@ -568,7 +675,10 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('Celeste Music Player · Flutter Windows 原生界面',
-                    style: TextStyle(color: p.onBg, fontSize: 16, fontWeight: FontWeight.w600)),
+                    style: TextStyle(
+                        color: p.onBg,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 Text(
                   '设计语言：Symfonium Material Design 3\n'
@@ -584,7 +694,8 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
     );
   }
 
-  Widget _homeSwitch(SymfoniumPalette p, String title, bool val, ValueChanged<bool> setter) {
+  Widget _homeSwitch(
+      SymfoniumPalette p, String title, bool val, ValueChanged<bool> setter) {
     return SwitchListTile(
       dense: true,
       title: Text(title, style: TextStyle(color: p.onBg, fontSize: 13.5)),
@@ -600,7 +711,9 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
   Widget _groupTitle(SymfoniumPalette p, String text) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
-      child: Text(text, style: TextStyle(color: p.accent, fontSize: 13, fontWeight: FontWeight.w600)),
+      child: Text(text,
+          style: TextStyle(
+              color: p.accent, fontSize: 13, fontWeight: FontWeight.w600)),
     );
   }
 
@@ -612,10 +725,13 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
           for (int i = 0; i < items.length; i++) ...[
             if (i > 0) _divider(p),
             ListTile(
-              leading: Icon(items[i].icon, color: p.onBg.withValues(alpha: 0.82), size: 20),
-              title: Text(items[i].title, style: TextStyle(color: p.onBg, fontSize: 14)),
+              leading: Icon(items[i].icon,
+                  color: p.onBg.withValues(alpha: 0.82), size: 20),
+              title: Text(items[i].title,
+                  style: TextStyle(color: p.onBg, fontSize: 14)),
               subtitle: items[i].subtitle != null
-                  ? Text(items[i].subtitle!, style: TextStyle(color: p.muted, fontSize: 12))
+                  ? Text(items[i].subtitle!,
+                      style: TextStyle(color: p.muted, fontSize: 12))
                   : null,
               onTap: items[i].onTap,
             ),
@@ -628,7 +744,9 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
   Widget _cardContainer(SymfoniumPalette p, Widget child) {
     return Container(
       decoration: BoxDecoration(
-        color: widget.isDark ? const Color(0xFF182234) : p.surfaceHigh.withValues(alpha: 0.6),
+        color: widget.isDark
+            ? const Color(0xFF182234)
+            : p.surfaceHigh.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(14),
       ),
       clipBehavior: Clip.antiAlias,
@@ -636,7 +754,8 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
     );
   }
 
-  Widget _divider(SymfoniumPalette p) => Divider(height: 1, color: p.bg.withValues(alpha: 0.55));
+  Widget _divider(SymfoniumPalette p) =>
+      Divider(height: 1, color: p.bg.withValues(alpha: 0.55));
 }
 
 class _SettingRowData {

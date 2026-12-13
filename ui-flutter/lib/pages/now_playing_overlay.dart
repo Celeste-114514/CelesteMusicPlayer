@@ -68,7 +68,18 @@ class NowPlayingOverlay extends StatefulWidget {
   State<NowPlayingOverlay> createState() => _NowPlayingOverlayState();
 }
 
-class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
+class _NowPlayingOverlayState extends State<NowPlayingOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _discCtrl;
+
+  void _syncDisc() {
+    if (widget.playback.isPlaying && !CelesteMotion.reduced) {
+      if (!_discCtrl.isAnimating) _discCtrl.repeat();
+    } else {
+      _discCtrl.stop(canceled: false);
+    }
+  }
+
   final ScrollController _lyricScroll = ScrollController();
 
   String _loadedTrackId = '';
@@ -91,6 +102,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
   @override
   void initState() {
     super.initState();
+    _discCtrl =
+        AnimationController(vsync: this, duration: const Duration(seconds: 24));
+    _syncDisc();
     _waveformPeaks = _fallbackWaveform(widget.playback.trackId);
     _fetchNowPlaying(force: true);
     _fetchWaveform(widget.playback.trackId);
@@ -99,6 +113,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
   @override
   void didUpdateWidget(covariant NowPlayingOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _syncDisc();
     if (widget.playback.trackId != oldWidget.playback.trackId) {
       _retryCount = 0;
       _lastActiveLyricIdx = -1;
@@ -114,6 +129,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
   void dispose() {
     _retryTimer?.cancel();
     _toastTimer?.cancel();
+    _discCtrl.dispose();
     _lyricScroll.dispose();
     super.dispose();
   }
@@ -141,7 +157,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
     if (res['ok'] == true && res['data'] is Map) {
       final raw = (res['data']['peaks'] as List?) ?? const [];
       if (raw.isNotEmpty) {
-        final sampled = _resamplePeaks(raw.map((e) => (e as num).toDouble().abs()).toList(), 72);
+        final sampled = _resamplePeaks(
+            raw.map((e) => (e as num).toDouble().abs()).toList(), 72);
         setState(() => _waveformPeaks = sampled);
       }
     }
@@ -153,7 +170,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
     final out = <double>[];
     for (int i = 0; i < count; i++) {
       final start = (i * src.length / count).floor();
-      final end = math.max(start + 1, ((i + 1) * src.length / count).floor()).clamp(1, src.length);
+      final end = math
+          .max(start + 1, ((i + 1) * src.length / count).floor())
+          .clamp(1, src.length);
       double peak = 0;
       for (int j = start; j < end; j++) {
         if (src[j] > peak) peak = src[j];
@@ -196,7 +215,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
         _loadedTrackId = tid;
         _lyricState = state;
         _lyrics = parsed;
-        _audioInfo = data['audio'] is Map ? Map<String, dynamic>.from(data['audio'] as Map) : null;
+        _audioInfo = data['audio'] is Map
+            ? Map<String, dynamic>.from(data['audio'] as Map)
+            : null;
       });
 
       if (state == 'loading' && _retryCount < 4) {
@@ -215,7 +236,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
       'trackId': widget.playback.trackId,
     });
     if (!mounted) return;
-    if (res['ok'] == true && res['data'] is Map && res['data']['message'] != null) {
+    if (res['ok'] == true &&
+        res['data'] is Map &&
+        res['data']['message'] != null) {
       _showToast(res['data']['message'].toString());
     } else if (res['error'] != null) {
       _showToast(res['error'].toString());
@@ -240,7 +263,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
     final idx = _computeActiveLyricIndex();
     if (idx >= 0 && idx != _lastActiveLyricIdx && _lyricScroll.hasClients) {
       _lastActiveLyricIdx = idx;
-      final target = (idx * 48.0 - 130.0).clamp(0.0, _lyricScroll.position.maxScrollExtent);
+      final target = (idx * 48.0 - 130.0)
+          .clamp(0.0, _lyricScroll.position.maxScrollExtent);
       _lyricScroll.animateTo(
         target,
         duration: CelesteMotion.standard,
@@ -257,7 +281,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
     final kbps = (a['kbps'] as num?)?.toInt() ?? 0;
     if (bits >= 24 || rate > 48000) {
       final khz = rate / 1000.0;
-      final khzStr = khz == khz.roundToDouble() ? '${khz.toInt()}kHz' : '${khz.toStringAsFixed(1)}kHz';
+      final khzStr = khz == khz.roundToDouble()
+          ? '${khz.toInt()}kHz'
+          : '${khz.toStringAsFixed(1)}kHz';
       return 'Hi-Res · $bits/$khzStr';
     }
     if (bits >= 16 && kbps >= 500) return '无损';
@@ -272,7 +298,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
     final accent = widget.dynamicAccent ?? const Color(0xFF6BA6C9);
     final pb = widget.playback;
     final duration = pb.durationSeconds > 0 ? pb.durationSeconds : 1.0;
-    final position = (_draggingSeconds ?? pb.positionSeconds).clamp(0.0, duration);
+    final position =
+        (_draggingSeconds ?? pb.positionSeconds).clamp(0.0, duration);
     final remaining = (duration - position).clamp(0.0, duration);
 
     return Material(
@@ -324,7 +351,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                           center: const Alignment(0.35, 0.95),
                           radius: 0.78,
                           colors: [
-                            Color.lerp(fill, const Color(0xFF7A3852), 0.55)!.withValues(alpha: 0.34),
+                            Color.lerp(fill, const Color(0xFF7A3852), 0.55)!
+                                .withValues(alpha: 0.34),
                             Colors.transparent,
                           ],
                         ),
@@ -402,12 +430,15 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
               bottom: 76,
               child: Center(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.72),
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: Text(_toastMessage!, style: const TextStyle(color: Colors.white, fontSize: 12.5)),
+                  child: Text(_toastMessage!,
+                      style:
+                          const TextStyle(color: Colors.white, fontSize: 12.5)),
                 ),
               ),
             ),
@@ -416,7 +447,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
     );
   }
 
-  Widget _buildLeftDiscOrLyrics(SymfoniumPalette p, Color accent, LivePlaybackState pb) {
+  Widget _buildLeftDiscOrLyrics(
+      SymfoniumPalette p, Color accent, LivePlaybackState pb) {
     final activeIdx = _computeActiveLyricIndex();
     return Stack(
       children: [
@@ -437,7 +469,10 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                 : LayoutBuilder(
                     key: ValueKey<String>('disc_${pb.trackId}'),
                     builder: (context, constraints) {
-                      final diameter = math.min(constraints.maxWidth * 0.94, constraints.maxHeight * 0.88).clamp(220.0, 560.0);
+                      final diameter = math
+                          .min(constraints.maxWidth * 0.94,
+                              constraints.maxHeight * 0.88)
+                          .clamp(220.0, 560.0);
                       return TactilePress(
                         onTap: () => setState(() => _showLyricsMode = true),
                         pressedScale: 0.98,
@@ -455,14 +490,17 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                               ),
                             ],
                           ),
-                          child: CoverImage(
-                            client: widget.client,
-                            trackId: pb.trackId,
-                            size: diameter,
-                            circle: true,
-                            decodeSize: 720,
-                            palette: p,
-                          ),
+                          child: RotationTransition(
+                              key: const ValueKey('rotating-disc'),
+                              turns: _discCtrl,
+                              child: CoverImage(
+                                client: widget.client,
+                                trackId: pb.trackId,
+                                size: diameter,
+                                circle: true,
+                                decodeSize: 720,
+                                palette: p,
+                              )),
                         ),
                       );
                     },
@@ -487,7 +525,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                _showLyricsMode ? Icons.album_outlined : Icons.subtitles_outlined,
+                _showLyricsMode
+                    ? Icons.album_outlined
+                    : Icons.subtitles_outlined,
                 color: Colors.white,
                 size: 19,
               ),
@@ -505,9 +545,15 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.4, color: accent)),
+            SizedBox(
+                width: 24,
+                height: 24,
+                child:
+                    CircularProgressIndicator(strokeWidth: 2.4, color: accent)),
             const SizedBox(height: 12),
-            Text('正在读取歌词…', style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 13)),
+            Text('正在读取歌词…',
+                style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.65), fontSize: 13)),
           ],
         ),
       );
@@ -518,9 +564,13 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.lyrics_outlined, color: Colors.white.withValues(alpha: 0.35), size: 44),
+            Icon(Icons.lyrics_outlined,
+                color: Colors.white.withValues(alpha: 0.35), size: 44),
             const SizedBox(height: 10),
-            Text('当前曲目暂无内嵌或同目录歌词', style: TextStyle(color: Colors.white.withValues(alpha: 0.56), fontSize: 13.5)),
+            Text('当前曲目暂无内嵌或同目录歌词',
+                style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.56),
+                    fontSize: 13.5)),
           ],
         ),
       );
@@ -531,7 +581,12 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
       shaderCallback: (bounds) => const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Colors.transparent, Colors.white, Colors.white, Colors.transparent],
+        colors: [
+          Colors.transparent,
+          Colors.white,
+          Colors.white,
+          Colors.transparent
+        ],
         stops: [0.0, 0.12, 0.88, 1.0],
       ).createShader(bounds),
       blendMode: BlendMode.dstIn,
@@ -553,7 +608,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                 style: TextStyle(
                   color: active
                       ? Colors.white
-                      : Colors.white.withValues(alpha: line.isTranslation ? 0.4 : 0.5),
+                      : Colors.white
+                          .withValues(alpha: line.isTranslation ? 0.4 : 0.5),
                   fontSize: active ? 20 : (line.isTranslation ? 13.5 : 16),
                   fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                   height: 1.4,
@@ -591,7 +647,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 1.5),
                         margin: const EdgeInsets.only(right: 8),
                         decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: 0.9),
@@ -599,7 +656,10 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                         ),
                         child: const Text(
                           'C',
-                          style: TextStyle(color: Color(0xFF131921), fontSize: 10.5, fontWeight: FontWeight.w800),
+                          style: TextStyle(
+                              color: Color(0xFF131921),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800),
                         ),
                       ),
                       Expanded(
@@ -651,11 +711,18 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
             PopupMenuButton<String>(
               tooltip: '更多操作',
               color: const Color(0xFF1F2733),
-              icon: Icon(Icons.more_vert_rounded, color: Colors.white.withValues(alpha: 0.82), size: 20),
+              icon: Icon(Icons.more_vert_rounded,
+                  color: Colors.white.withValues(alpha: 0.82), size: 20),
               onSelected: _runMoreAction,
               itemBuilder: (context) => const [
-                PopupMenuItem(value: 'copy', child: Text('复制歌名与艺术家', style: TextStyle(color: Colors.white))),
-                PopupMenuItem(value: 'reveal', child: Text('在文件夹中显示', style: TextStyle(color: Colors.white))),
+                PopupMenuItem(
+                    value: 'copy',
+                    child: Text('复制歌名与艺术家',
+                        style: TextStyle(color: Colors.white))),
+                PopupMenuItem(
+                    value: 'reveal',
+                    child:
+                        Text('在文件夹中显示', style: TextStyle(color: Colors.white))),
               ],
             ),
           ],
@@ -669,7 +736,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
           progress: progress,
           activeColor: Color.lerp(accent, Colors.white, 0.15)!,
           inactiveColor: Colors.white.withValues(alpha: 0.26),
-          onSeekRatioPreview: (ratio) => setState(() => _draggingSeconds = ratio * duration),
+          onSeekRatioPreview: (ratio) =>
+              setState(() => _draggingSeconds = ratio * duration),
           onSeekRatioCommit: (ratio) {
             setState(() => _draggingSeconds = null);
             widget.onSeekSeconds(ratio * duration);
@@ -682,17 +750,26 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
           children: [
             Text(
               fmtDuration(position),
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.68), fontSize: 11.5),
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.68), fontSize: 11.5),
             ),
             Text(
               _qualityCenterLabel(),
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.64), fontSize: 11.5, fontWeight: FontWeight.w500),
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.64),
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500),
             ),
             GestureDetector(
-              onTap: () => setState(() => _showRemainingTime = !_showRemainingTime),
+              onTap: () =>
+                  setState(() => _showRemainingTime = !_showRemainingTime),
               child: Text(
-                _showRemainingTime ? '-${fmtDuration(remaining)}' : fmtDuration(duration),
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.68), fontSize: 11.5),
+                _showRemainingTime
+                    ? '-${fmtDuration(remaining)}'
+                    : fmtDuration(duration),
+                style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.68),
+                    fontSize: 11.5),
               ),
             ),
           ],
@@ -709,14 +786,16 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                 widget.onCycleOrder('RepeatAll');
                 _showToast('已切换为列表循环');
               },
-              icon: Icon(Icons.repeat_rounded, color: Colors.white.withValues(alpha: 0.78), size: 21),
+              icon: Icon(Icons.repeat_rounded,
+                  color: Colors.white.withValues(alpha: 0.78), size: 21),
             ),
             TactilePress(
               onTap: widget.onPrevious,
               child: IconButton(
                 tooltip: '上一曲',
                 onPressed: widget.onPrevious,
-                icon: const Icon(Icons.skip_previous_outlined, color: Colors.white, size: 30),
+                icon: const Icon(Icons.skip_previous_outlined,
+                    color: Colors.white, size: 30),
               ),
             ),
             TactilePress(
@@ -729,13 +808,17 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                   color: Color.lerp(accent, const Color(0xFF4F88AD), 0.35),
                   shape: BoxShape.circle,
                   boxShadow: [
-                    BoxShadow(color: accent.withValues(alpha: 0.36), blurRadius: 20, offset: const Offset(0, 6)),
+                    BoxShadow(
+                        color: accent.withValues(alpha: 0.36),
+                        blurRadius: 20,
+                        offset: const Offset(0, 6)),
                   ],
                 ),
                 child: IconButton(
                   tooltip: pb.isPlaying ? '暂停' : '播放',
                   onPressed: widget.onTogglePlay,
-                  icon: AnimatedPlayPauseIcon(isPlaying: pb.isPlaying, color: Colors.white, size: 32),
+                  icon: AnimatedPlayPauseIcon(
+                      isPlaying: pb.isPlaying, color: Colors.white, size: 32),
                 ),
               ),
             ),
@@ -744,7 +827,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
               child: IconButton(
                 tooltip: '下一曲',
                 onPressed: widget.onNext,
-                icon: const Icon(Icons.skip_next_outlined, color: Colors.white, size: 30),
+                icon: const Icon(Icons.skip_next_outlined,
+                    color: Colors.white, size: 30),
               ),
             ),
             IconButton(
@@ -753,7 +837,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                 widget.onCycleOrder('Shuffle');
                 _showToast('已切换为随机播放');
               },
-              icon: Icon(Icons.shuffle_rounded, color: Colors.white.withValues(alpha: 0.78), size: 21),
+              icon: Icon(Icons.shuffle_rounded,
+                  color: Colors.white.withValues(alpha: 0.78), size: 21),
             ),
           ],
         ),
@@ -768,12 +853,15 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Row(
                     children: [
-                      Icon(Icons.volume_down_rounded, color: Colors.white.withValues(alpha: 0.72), size: 18),
+                      Icon(Icons.volume_down_rounded,
+                          color: Colors.white.withValues(alpha: 0.72),
+                          size: 18),
                       Expanded(
                         child: SliderTheme(
                           data: SliderTheme.of(context).copyWith(
                             trackHeight: 3,
-                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
+                            thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 5.5),
                           ),
                           child: Slider(
                             value: pb.volume.clamp(0, 100),
@@ -786,7 +874,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
                         ),
                       ),
                       Text('${pb.volume.round()}%',
-                          style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 11.5)),
+                          style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.72),
+                              fontSize: 11.5)),
                     ],
                   ),
                 )
@@ -797,13 +887,16 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
-            _bottomIcon(Icons.bedtime_outlined, '睡眠定时（即将接入）', () => _showToast('睡眠定时将在设置页接入')),
+            _bottomIcon(Icons.bedtime_outlined, '睡眠定时（即将接入）',
+                () => _showToast('睡眠定时将在设置页接入')),
             _bottomIcon(Icons.radio_outlined, 'ECHO 音频输出链路', () {
               widget.onClose();
               widget.onOpenAudioSettings();
             }),
-            _bottomIcon(Icons.speed_outlined, '音质与采样率详情', () => _showToast(_qualityCenterLabel())),
-            _bottomIcon(Icons.keyboard_double_arrow_up_rounded, '播放队列', widget.onOpenQueue),
+            _bottomIcon(Icons.speed_outlined, '音质与采样率详情',
+                () => _showToast(_qualityCenterLabel())),
+            _bottomIcon(Icons.keyboard_double_arrow_up_rounded, '播放队列',
+                widget.onOpenQueue),
             _bottomIcon(
               Icons.lyrics_outlined,
               _showLyricsMode ? '切换回唱片封面' : '查看实时歌词',
@@ -844,7 +937,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay> {
         icon: Icon(
           icon,
           size: 20,
-          color: highlighted ? (accent ?? Colors.white) : Colors.white.withValues(alpha: 0.78),
+          color: highlighted
+              ? (accent ?? Colors.white)
+              : Colors.white.withValues(alpha: 0.78),
         ),
       ),
     );
@@ -870,7 +965,8 @@ class _InteractiveWaveformBar extends StatefulWidget {
   });
 
   @override
-  State<_InteractiveWaveformBar> createState() => _InteractiveWaveformBarState();
+  State<_InteractiveWaveformBar> createState() =>
+      _InteractiveWaveformBarState();
 }
 
 class _InteractiveWaveformBarState extends State<_InteractiveWaveformBar> {
@@ -886,17 +982,20 @@ class _InteractiveWaveformBarState extends State<_InteractiveWaveformBar> {
 
         return MouseRegion(
           cursor: SystemMouseCursors.click,
-          onHover: (e) => setState(() => _hoverRatio = ratioFrom(e.localPosition)),
+          onHover: (e) =>
+              setState(() => _hoverRatio = ratioFrom(e.localPosition)),
           onExit: (_) => setState(() => _hoverRatio = null),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapDown: (d) => widget.onSeekRatioCommit(ratioFrom(d.localPosition)),
+            onTapDown: (d) =>
+                widget.onSeekRatioCommit(ratioFrom(d.localPosition)),
             onHorizontalDragStart: (d) {
               _dragging = true;
               widget.onSeekRatioPreview(ratioFrom(d.localPosition));
             },
             onHorizontalDragUpdate: (d) {
-              if (_dragging) widget.onSeekRatioPreview(ratioFrom(d.localPosition));
+              if (_dragging)
+                widget.onSeekRatioPreview(ratioFrom(d.localPosition));
             },
             onHorizontalDragEnd: (_) {
               if (_dragging) {
@@ -947,22 +1046,31 @@ class _WaveformPainter extends CustomPainter {
     final barW = (slotW * 0.52).clamp(2.0, 4.5);
     final midY = size.height * 0.56;
 
-    final activePaint = Paint()..color = activeColor..style = PaintingStyle.fill;
-    final inactivePaint = Paint()..color = inactiveColor..style = PaintingStyle.fill;
-    final hoverPaint = Paint()..color = Colors.white.withValues(alpha: 0.72)..style = PaintingStyle.fill;
+    final activePaint = Paint()
+      ..color = activeColor
+      ..style = PaintingStyle.fill;
+    final inactivePaint = Paint()
+      ..color = inactiveColor
+      ..style = PaintingStyle.fill;
+    final hoverPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.72)
+      ..style = PaintingStyle.fill;
 
     for (int i = 0; i < count; i++) {
       final t = (i + 0.5) / count;
       final isPlayed = t <= progress;
       final isNearHover = hoverRatio != null && (t - hoverRatio!).abs() < 0.025;
       final amp = peaks[i].clamp(0.10, 1.0);
-      final h = (amp * size.height * (isNearHover ? 0.96 : 0.84)).clamp(3.0, size.height);
+      final h = (amp * size.height * (isNearHover ? 0.96 : 0.84))
+          .clamp(3.0, size.height);
       final x = i * slotW + (slotW - barW) / 2;
       final rect = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(x + barW / 2, midY), width: barW, height: h),
+        Rect.fromCenter(
+            center: Offset(x + barW / 2, midY), width: barW, height: h),
         Radius.circular(barW / 2),
       );
-      canvas.drawRRect(rect, isNearHover ? hoverPaint : (isPlayed ? activePaint : inactivePaint));
+      canvas.drawRRect(rect,
+          isNearHover ? hoverPaint : (isPlayed ? activePaint : inactivePaint));
     }
   }
 

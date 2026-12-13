@@ -1,3 +1,4 @@
+import 'widgets/track_context_menu.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -519,18 +520,23 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   }
 
   Future<void> _playTracks(List<TrackItem> list) async {
+    list = list
+        .where((t) => !TrackViewState.instance.blocked.contains(t.id))
+        .toList();
     if (list.isEmpty) return;
     await _client
         .sendCommand('playAll', {'trackIds': list.map((t) => t.id).toList()});
   }
 
   Future<void> _playTrack(TrackItem track) async {
+    if (TrackViewState.instance.blocked.contains(track.id)) return;
     await _client.sendCommand('playTrack', {'trackId': track.id});
   }
 
   Future<void> _playShuffleTracks() async {
     if (_tracks.isEmpty) return;
-    final copy = List<TrackItem>.from(_tracks)..shuffle(Random());
+    final copy = _tracks.where(TrackViewState.instance.canMix).toList()
+      ..shuffle(Random());
     await _playTracks(copy.take(200).toList());
   }
 
@@ -541,7 +547,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   }
 
   Future<void> _playYearMix() async {
-    final withYear = _tracks.where((t) => t.year >= 1950).toList();
+    final withYear = _tracks
+        .where((t) => t.year >= 1950 && TrackViewState.instance.canMix(t))
+        .toList();
     if (withYear.isEmpty) {
       await _playShuffleTracks();
       return;
@@ -596,7 +604,12 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                 kind: _transitionKind,
                                 child: KeyedSubtree(
                                   key: ValueKey<String>(_currentRouteKey()),
-                                  child: _buildBody(p),
+                                  child: TrackMenuScope(
+                                      tracks: _tracks,
+                                      onArtist: _openArtistByName,
+                                      onAlbum: (a) =>
+                                          _pushPage(_AlbumDetailRoute(a)),
+                                      child: _buildBody(p)),
                                 ),
                               ),
                             ),

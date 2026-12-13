@@ -143,6 +143,20 @@ internal sealed class WebTrackActionService(IWebTrackActionHost host, WebOperati
         if (songs.Length is < 1 or > 50000) throw new ArgumentException("请选择歌曲。");
         switch (operation)
         {
+            case "playlists":
+                return new { names = NamedPlaylistStore.List().Where(name => NamedPlaylistStore.LoadSongs(name).Contains(songs[0].PersistenceKey, StringComparer.OrdinalIgnoreCase)).ToArray() };
+            case "markPlayed":
+                foreach (var song in songs) TrackStatsStore.RecordPlayStart(song.PersistenceKey);
+                break;
+            case "rescan":
+                if (songs[0].IsRemote) throw new InvalidOperationException("远程歌曲不能重扫本地标签。");
+                var tags = await Task.Run(() => TagEditorService.ReadTag(songs[0].FilePath)).ConfigureAwait(true);
+                return new { tags = $"歌名：{tags.Title}\n艺术家：{tags.Artist}\n专辑：{tags.Album}\n年份：{tags.Year}\n流派：{tags.Genre}" };
+            case "recycle":
+                if (AppSettingsStore.Load().DisableDeleteFromDisk || songs.Any(song => song.IsRemote)) throw new InvalidOperationException("当前歌曲不允许从磁盘删除。");
+                foreach (var path in songs.Select(song => song.FilePath).Distinct(StringComparer.OrdinalIgnoreCase))
+                    Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin, Microsoft.VisualBasic.FileIO.UICancelOption.ThrowException);
+                break;
             case "get": return new { favorite = songs.All(song => TrackStatsStore.Get(song.PersistenceKey)?.IsFavorite == true),
                 canDelete = !AppSettingsStore.Load().DisableDeleteFromDisk && songs.All(song => !song.IsRemote), count = songs.Length };
             case "play": if (fromQueue) host.PlayQueueIndex(indices[0]); else host.PlaySong(songs[0]); break;

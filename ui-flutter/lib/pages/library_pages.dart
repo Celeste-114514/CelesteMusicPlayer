@@ -1,3 +1,4 @@
+import '../widgets/track_context_menu.dart';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -382,18 +383,22 @@ class AlbumDetailPage extends StatelessWidget {
                 rightActions: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      tooltip: '收藏',
-                      onPressed: () {},
-                      icon: Icon(Icons.favorite_border_rounded,
-                          color: p.onBg.withValues(alpha: 0.8), size: 20),
-                    ),
-                    IconButton(
-                      tooltip: '更多',
-                      onPressed: () {},
-                      icon: Icon(Icons.more_vert_rounded,
-                          color: p.onBg.withValues(alpha: 0.8), size: 20),
-                    ),
+                    AlbumFavoriteButton(album: album, client: client),
+                    Builder(
+                        builder: (c) => IconButton(
+                            tooltip: '专辑菜单',
+                            icon: const Icon(Icons.more_vert_rounded),
+                            onPressed: () {
+                              final box = c.findRenderObject()! as RenderBox;
+                              showAlbumContextMenu(context,
+                                  position: box.localToGlobal(
+                                      Offset(0, box.size.height)),
+                                  album: album,
+                                  client: client,
+                                  palette: p,
+                                  onPlay: (a) => onPlayTracks(a.tracks),
+                                  onOpenArtist: onOpenArtistName);
+                            })),
                   ],
                 ),
               ),
@@ -419,40 +424,45 @@ class AlbumDetailPage extends StatelessWidget {
             (context, i) {
               final t = album.tracks[i];
               final active = t.id == currentTrackId;
-              return ListTile(
-                dense: true,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 1),
-                leading: SizedBox(
-                  width: 28,
-                  child: Text(
-                    t.trackNumber > 0 ? '${t.trackNumber}' : '${i + 1}',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: active ? p.accent : p.muted,
-                      fontSize: 13,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w400,
+              return TrackMenuRegion(
+                  track: t,
+                  client: client,
+                  palette: p,
+                  child: ListTile(
+                    dense: true,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 20, vertical: 1),
+                    leading: SizedBox(
+                      width: 28,
+                      child: Text(
+                        t.trackNumber > 0 ? '${t.trackNumber}' : '${i + 1}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: active ? p.accent : p.muted,
+                          fontSize: 13,
+                          fontWeight:
+                              active ? FontWeight.w700 : FontWeight.w400,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                title: Text(
-                  t.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: active ? p.accent : p.onBg,
-                    fontSize: 13.5,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                ),
-                subtitle: t.qualityBadge.isNotEmpty
-                    ? Text(t.qualityBadge,
-                        style: TextStyle(color: p.muted, fontSize: 11))
-                    : null,
-                trailing: Text(fmtDuration(t.duration),
-                    style: TextStyle(color: p.muted, fontSize: 12)),
-                onTap: () => onPlayTrack(t),
-              );
+                    title: Text(
+                      t.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: active ? p.accent : p.onBg,
+                        fontSize: 13.5,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                    subtitle: t.qualityBadge.isNotEmpty
+                        ? Text(t.qualityBadge,
+                            style: TextStyle(color: p.muted, fontSize: 11))
+                        : null,
+                    trailing: Text(fmtDuration(t.duration),
+                        style: TextStyle(color: p.muted, fontSize: 12)),
+                    onTap: () => onPlayTrack(t),
+                  ));
             },
             childCount: album.tracks.length,
           ),
@@ -862,33 +872,37 @@ class ArtistDetailPage extends StatelessWidget {
             (context, i) {
               final t = topTracks[i];
               final active = t.id == currentTrackId;
-              return ListTile(
-                dense: true,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 22, vertical: 1),
-                leading: CoverImage(
-                    client: client,
-                    trackId: t.id,
-                    size: 42,
-                    radius: 6,
-                    palette: p),
-                title: Text(
-                  t.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      color: active ? p.accent : p.onBg, fontSize: 13.5),
-                ),
-                subtitle: Text(
-                  t.year > 0 ? '${t.album} · ${t.year}' : t.album,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.muted, fontSize: 12),
-                ),
-                trailing: Text(fmtDuration(t.duration),
-                    style: TextStyle(color: p.muted, fontSize: 12)),
-                onTap: () => onPlayTrack(t),
-              );
+              return TrackMenuRegion(
+                  track: t,
+                  client: client,
+                  palette: p,
+                  child: ListTile(
+                    dense: true,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 22, vertical: 1),
+                    leading: CoverImage(
+                        client: client,
+                        trackId: t.id,
+                        size: 42,
+                        radius: 6,
+                        palette: p),
+                    title: Text(
+                      t.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          color: active ? p.accent : p.onBg, fontSize: 13.5),
+                    ),
+                    subtitle: Text(
+                      t.year > 0 ? '${t.album} · ${t.year}' : t.album,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.muted, fontSize: 12),
+                    ),
+                    trailing: Text(fmtDuration(t.duration),
+                        style: TextStyle(color: p.muted, fontSize: 12)),
+                    onTap: () => onPlayTrack(t),
+                  ));
             },
             childCount: topTracks.length,
           ),
@@ -1234,40 +1248,43 @@ class _TracksListPageState extends State<TracksListPage> {
         Expanded(
           child: ListView.builder(
             itemCount: list.length,
-            itemExtent: 58,
             itemBuilder: (context, i) {
               final t = list[i];
               final active = t.id == widget.currentTrackId;
               final sub = t.year > 0 ? '${t.artist} · ${t.year}' : t.artist;
-              return ListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-                leading: CoverImage(
-                    client: widget.client,
-                    trackId: t.id,
-                    size: 42,
-                    radius: 6,
-                    palette: p),
-                title: Text(
-                  t.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: active ? p.accent : p.onBg,
-                    fontSize: 13.5,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                ),
-                subtitle: Text(
-                  sub,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.muted, fontSize: 12),
-                ),
-                trailing: Text(fmtDuration(t.duration),
-                    style: TextStyle(color: p.muted, fontSize: 12)),
-                onTap: () => widget.onPlayTrack(t),
-              );
+              return TrackMenuRegion(
+                  track: t,
+                  client: widget.client,
+                  palette: p,
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+                    leading: CoverImage(
+                        client: widget.client,
+                        trackId: t.id,
+                        size: 42,
+                        radius: 6,
+                        palette: p),
+                    title: Text(
+                      t.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: active ? p.accent : p.onBg,
+                        fontSize: 13.5,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                    subtitle: Text(
+                      sub,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.muted, fontSize: 12),
+                    ),
+                    trailing: Text(fmtDuration(t.duration),
+                        style: TextStyle(color: p.muted, fontSize: 12)),
+                    onTap: () => widget.onPlayTrack(t),
+                  ));
             },
           ),
         ),

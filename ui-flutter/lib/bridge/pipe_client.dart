@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 
 /// Celeste C# 后台命名管道客户端（通过原生 C++ Runner 的 OVERLAPPED 线程桥接通信）。
 /// 彻底避免 Dart FFI 手工内存管理与 GetLastError 竞争导致的堆破坏问题。
@@ -10,12 +11,23 @@ class CelestePipeClient {
   static const MethodChannel _channel = MethodChannel('celeste/pipe');
 
   final String pipeName;
+  final coverChanges = ValueNotifier<int>(0);
+  int _coverGeneration = 0;
+  void clearCoverCache(Iterable<String> ids) {
+    final tracks = ids.toSet();
+    _coverGeneration++;
+    _coverRequests.clear();
+    _coverCache.removeWhere((key, _) => tracks.contains(key.split("|").first));
+    coverChanges.value++;
+  }
+
   bool _connected = false;
   Process? _spawnedBackend;
 
   int _reqSeq = 0;
   final Map<String, Completer<Map<String, dynamic>>> _pending = {};
-  final StreamController<Map<String, dynamic>> _events = StreamController.broadcast();
+  final StreamController<Map<String, dynamic>> _events =
+      StreamController.broadcast();
   final Map<String, Future<String?>> _coverRequests = {};
   final Map<String, String?> _coverCache = {};
 
@@ -52,7 +64,8 @@ class CelestePipeClient {
   }
 
   /// 连接后台命名管道；若尚未启动则自动拉起同目录无窗口 C# 后台，并绑定当前进程 PID。
-  Future<bool> connect({String? backendExePath, bool enableEchoNative = true}) async {
+  Future<bool> connect(
+      {String? backendExePath, bool enableEchoNative = true}) async {
     if (await _tryOpenPipe()) {
       return true;
     }
@@ -116,7 +129,8 @@ class CelestePipeClient {
     _pending.clear();
   }
 
-  Future<Map<String, dynamic>> sendCommand(String command, [Map<String, dynamic>? extra]) async {
+  Future<Map<String, dynamic>> sendCommand(String command,
+      [Map<String, dynamic>? extra]) async {
     if (!_connected) return {'ok': false, 'error': '未连接到后台'};
     final reqId = 'f${++_reqSeq}';
     final payload = <String, dynamic>{
@@ -129,7 +143,8 @@ class CelestePipeClient {
     final completer = Completer<Map<String, dynamic>>();
     _pending[reqId] = completer;
 
-    final ok = await _channel.invokeMethod<bool>('sendLine', jsonEncode(payload));
+    final ok =
+        await _channel.invokeMethod<bool>('sendLine', jsonEncode(payload));
     if (ok != true) {
       _pending.remove(reqId);
       return {'ok': false, 'error': '管道写入失败'};
@@ -148,14 +163,18 @@ class CelestePipeClient {
     if (trackId.isEmpty) return Future.value(null);
     final key = '$trackId|$size';
     if (_coverCache.containsKey(key)) return Future.value(_coverCache[key]);
+    final generation = _coverGeneration;
     return _coverRequests.putIfAbsent(key, () async {
       try {
-        final resp = await sendCommand('coverPath', {'trackId': trackId, 'size': size});
-        final path = resp['ok'] == true && resp['data'] is Map ? resp['data']['path']?.toString() : null;
-        _coverCache[key] = path;
+        final resp =
+            await sendCommand('coverPath', {'trackId': trackId, 'size': size});
+        final path = resp['ok'] == true && resp['data'] is Map
+            ? resp['data']['path']?.toString()
+            : null;
+        if (generation == _coverGeneration) _coverCache[key] = path;
         return path;
       } finally {
-        _coverRequests.remove(key);
+        if (generation == _coverGeneration) _coverRequests.remove(key);
       }
     });
   }
@@ -163,7 +182,8 @@ class CelestePipeClient {
   Future<void> dispose() async {
     if (_connected && _spawnedBackend != null) {
       try {
-        await sendCommand('shutdown').timeout(const Duration(milliseconds: 600));
+        await sendCommand('shutdown')
+            .timeout(const Duration(milliseconds: 600));
       } catch (_) {}
     }
     _connected = false;

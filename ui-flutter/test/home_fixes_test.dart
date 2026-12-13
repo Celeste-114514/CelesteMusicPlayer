@@ -92,14 +92,17 @@ void main() {
       }
       final bar = find.byType(SymfoniumFloatingBar);
       await tester.tapAt(tester.getTopLeft(bar) + const Offset(80, 35));
-      await tester.pumpAndSettle();
+      // Playback now has a continuously ticking disc; wait only for entry.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       expect(find.byType(NowPlayingOverlay), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byType(NowPlayingOverlay), findsNothing);
       await tester.tapAt(tester.getTopLeft(bar) + const Offset(80, 35));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       await tester.tapAt(const Offset(600, 25));
       await tester.pumpAndSettle();
       expect(find.byType(NowPlayingOverlay), findsNothing);

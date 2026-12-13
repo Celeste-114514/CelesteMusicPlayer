@@ -1,3 +1,4 @@
+import 'track_context_menu.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -31,6 +32,7 @@ Future<void> showAlbumContextMenu(
   required CelestePipeClient client,
   required SymfoniumPalette palette,
   required ValueChanged<AlbumGroup> onPlay,
+  ValueChanged<String>? onOpenArtist,
 }) async {
   final p = palette;
   final ids = album.tracks.map((t) => t.id).toList();
@@ -74,7 +76,7 @@ Future<void> showAlbumContextMenu(
           child: Row(children: [
             Icon(icon, size: 19, color: p.accent),
             const SizedBox(width: 12),
-            Text(text, style: TextStyle(color: p.onBg))
+            Flexible(child: Text(text, style: TextStyle(color: p.onBg)))
           ]));
   final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
   final action = await showMenu<String>(
@@ -96,18 +98,40 @@ Future<void> showAlbumContextMenu(
             'favorite',
             liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
             liked ? '取消喜欢专辑' : '喜欢专辑'),
+        item('artist', Icons.person_outline, '前往 ${album.artist}'),
+        item('rating', Icons.star_outline, '更改用户评分...'),
         item('reveal', Icons.folder_open_rounded, '在文件夹中显示'),
         item('tags', Icons.edit_outlined, '编辑专辑标签'),
         item('loudness', Icons.graphic_eq_rounded, '分析响度'),
         item('copy', Icons.copy_rounded, '复制专辑信息'),
         item('cover', Icons.image_outlined, '复制专辑封面'),
         const PopupMenuDivider(),
+        item('genius', Icons.search, 'Genius 搜索'),
+        item('refreshCover', Icons.refresh, '刷新/移除已缓存封面'),
         item('hide', Icons.visibility_off_outlined, '隐藏专辑'),
         item('merge', Icons.merge_rounded, '合并专辑'),
       ]);
   if (action == null || !context.mounted) return;
   try {
     switch (action) {
+      case 'artist':
+        (onOpenArtist ?? TrackMenuScope.of(context)?.onArtist)
+            ?.call(album.artist);
+      case 'rating':
+        final rating = await showUserRatingDialog(context);
+        if (rating != null &&
+            await command('trackAction', {
+              'operation': 'rating',
+              'trackIds': ids,
+              'value': rating
+            })) toast('已更新专辑评分');
+      case 'genius':
+        await openMusicSearch('${album.artist} ${album.name}', genius: true);
+      case 'refreshCover':
+        client.clearCoverCache(ids);
+        PaintingBinding.instance.imageCache.clear();
+        PaintingBinding.instance.imageCache.clearLiveImages();
+        toast('已清除封面内存缓存并刷新');
       case 'play':
         onPlay(album);
       case 'shuffle':
@@ -278,4 +302,71 @@ class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
                 },
                 child: const Text('创建并加入'))
           ]);
+}
+
+class AlbumFavoriteButton extends StatefulWidget {
+  final AlbumGroup album;
+  final CelestePipeClient client;
+  const AlbumFavoriteButton(
+      {super.key, required this.album, required this.client});
+  @override
+  State<AlbumFavoriteButton> createState() => _AlbumFavoriteButtonState();
+}
+
+class _AlbumFavoriteButtonState extends State<AlbumFavoriteButton> {
+  bool _liked = false, _busy = false;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant AlbumFavoriteButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.album != widget.album) _load();
+  }
+
+  Future<void> _load() async {
+    final album = widget.album;
+    final r = await widget.client.sendCommand('trackAction', {
+      'operation': 'get',
+      'trackIds': album.tracks.map((t) => t.id).toList()
+    });
+    if (mounted && identical(album, widget.album))
+      setState(() => _liked = (r['data'] as Map?)?['favorite'] == true);
+  }
+
+  Future<void> _toggle() async {
+    setState(() => _busy = true);
+    try {
+      await _load();
+      final r = await widget.client.sendCommand('trackAction', {
+        'operation': 'favorite',
+        'value': !_liked,
+        'trackIds': widget.album.tracks.map((t) => t.id).toList()
+      });
+      if (mounted) {
+        if (r['ok'] == true) {
+          setState(() => _liked = !_liked);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text((r['error'] ?? '操作失败').toString())));
+        }
+      }
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('操作失败：$error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+      tooltip: _liked ? '取消喜欢专辑' : '喜欢专辑',
+      onPressed: _busy ? null : _toggle,
+      icon: Icon(
+          _liked ? Icons.favorite_rounded : Icons.favorite_border_rounded));
 }

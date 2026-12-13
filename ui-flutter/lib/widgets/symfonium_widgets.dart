@@ -37,23 +37,43 @@ class CoverImage extends StatefulWidget {
 class _CoverImageState extends State<CoverImage> {
   String? _path;
   String _loadedId = '';
+  int _loadRevision = 0;
 
   @override
   void initState() {
     super.initState();
+    widget.client.coverChanges.addListener(_reloadCover);
     _load();
+  }
+
+  void _reloadCover() {
+    _loadedId = "";
+    _load();
+  }
+
+  @override
+  void dispose() {
+    widget.client.coverChanges.removeListener(_reloadCover);
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant CoverImage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.client != widget.client) {
+      oldWidget.client.coverChanges.removeListener(_reloadCover);
+      widget.client.coverChanges.addListener(_reloadCover);
+    }
     if (oldWidget.trackId != widget.trackId ||
-        oldWidget.decodeSize != widget.decodeSize) {
+        oldWidget.decodeSize != widget.decodeSize ||
+        oldWidget.client != widget.client) {
+      _loadedId = '';
       _load();
     }
   }
 
   Future<void> _load() async {
+    final revision = ++_loadRevision;
     if (widget.trackId.isEmpty) {
       if (mounted && _path != null) setState(() => _path = null);
       return;
@@ -62,7 +82,7 @@ class _CoverImageState extends State<CoverImage> {
     _loadedId = widget.trackId;
     final p = await widget.client
         .resolveCoverPath(widget.trackId, size: widget.decodeSize);
-    if (mounted && _loadedId == widget.trackId) {
+    if (mounted && revision == _loadRevision) {
       setState(() => _path = p);
     }
   }
@@ -73,9 +93,9 @@ class _CoverImageState extends State<CoverImage> {
     if (_path != null && File(_path!).existsSync()) {
       content = Image.file(
         File(_path!),
-        key: ValueKey<String>(_path!),
-        width: widget.size,
-        height: widget.size,
+        key: ValueKey<String>('$_path|$_loadRevision'),
+        width: widget.size ?? double.infinity,
+        height: widget.size ?? double.infinity,
         fit: BoxFit.cover,
         cacheWidth: widget.decodeSize,
         filterQuality: FilterQuality.medium,
@@ -89,6 +109,13 @@ class _CoverImageState extends State<CoverImage> {
     }
 
     final animated = AnimatedSwitcher(
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+          fit: StackFit.passthrough,
+          alignment: Alignment.center,
+          children: [
+            ...previousChildren,
+            if (currentChild != null) currentChild
+          ]),
       duration: CelesteMotion.fast,
       switchInCurve: CelesteMotion.standardCurve,
       switchOutCurve: CelesteMotion.standardCurve,
@@ -106,8 +133,8 @@ class _CoverImageState extends State<CoverImage> {
 
   Widget _placeholder() {
     return Container(
-      width: widget.size,
-      height: widget.size,
+      width: widget.size ?? double.infinity,
+      height: widget.size ?? double.infinity,
       color: widget.palette.surfaceHigh,
       alignment: Alignment.center,
       child: Icon(
