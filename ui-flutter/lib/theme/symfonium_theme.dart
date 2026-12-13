@@ -14,6 +14,8 @@ class SymfoniumPalette {
   final Color defaultBarFill;
   final Color defaultBarAccent;
 
+  Color get border => muted.withValues(alpha: 0.22);
+
   const SymfoniumPalette({
     required this.bg,
     required this.rail,

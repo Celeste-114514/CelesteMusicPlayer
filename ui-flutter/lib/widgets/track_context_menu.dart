@@ -5,6 +5,7 @@ import '../bridge/pipe_client.dart';
 import '../models/library_models.dart';
 import '../theme/symfonium_theme.dart';
 import 'symfonium_widgets.dart';
+import 'cascading_context_menu.dart';
 
 class TrackViewState extends ChangeNotifier {
   static final instance = TrackViewState();
@@ -99,41 +100,35 @@ class TrackMenuRegion extends StatelessWidget {
       });
 }
 
-Future<int?> showUserRatingDialog(BuildContext context) => showDialog<int>(
-    context: context,
-    builder: (c) => SimpleDialog(title: const Text('更改用户评分'), children: [
-          for (var n = 1; n <= 5; n++)
-            SimpleDialogOption(
-                onPressed: () => Navigator.pop(c, n),
-                child: Row(children: [
-                  for (var i = 0; i < 5; i++)
-                    Icon(
-                        i < n ? Icons.star_rounded : Icons.star_border_rounded),
-                  Text('  $n 星')
-                ])),
-        ]));
+List<ContextMenuEntry<String>> userRatingMenuEntries() => [
+      for (var n = 1; n <= 5; n++)
+        ContextMenuAction(
+            label: '$n 星', icon: Icons.star_rounded, value: 'rating:$n'),
+    ];
+
+Future<List<String>> loadPlaylistNames(CelestePipeClient client) async {
+  final res = await client.sendCommand('browse', {'operation': 'get'});
+  if (res['ok'] != true)
+    throw StateError((res['error'] ?? '读取歌单失败').toString());
+  return ((res['data'] as Map?)?['playlists'] as List? ?? [])
+      .whereType<Map>()
+      .map((e) => e['name'].toString())
+      .toList();
+}
+
+List<ContextMenuEntry<String>> playlistMenuEntries(List<String> names) => [
+      for (final name in names)
+        ContextMenuAction(
+            label: name, icon: Icons.playlist_play, value: 'playlist:$name'),
+      const ContextMenuDivider(),
+      const ContextMenuAction(
+          label: '新建歌单...', icon: Icons.add, value: 'playlist:'),
+    ];
 
 Future<void> addTracksToPlaylist(
-    BuildContext context, CelestePipeClient client, List<String> ids) async {
-  final res = await client.sendCommand('browse', {'operation': 'get'});
-  if (!context.mounted) return;
-  if (res['ok'] != true) throw StateError(res['error'].toString());
-  final playlists = ((res['data'] as Map?)?['playlists'] as List? ?? [])
-      .whereType<Map>()
-      .toList();
-  final choice = await showDialog<String>(
-      context: context,
-      builder: (c) => SimpleDialog(title: const Text('加入歌单'), children: [
-            for (final list in playlists)
-              SimpleDialogOption(
-                  onPressed: () => Navigator.pop(c, list['name'].toString()),
-                  child: Text(list['name'].toString())),
-            SimpleDialogOption(
-                onPressed: () => Navigator.pop(c, ''),
-                child: const Text('新建歌单...')),
-          ]));
-  if (choice == null || !context.mounted) return;
-  var name = choice;
+    BuildContext context, CelestePipeClient client, List<String> ids,
+    {required String playlistName}) async {
+  var name = playlistName;
   if (name.isEmpty) {
     name = await showDialog<String>(
             context: context, builder: (_) => const _NameDialog()) ??
@@ -193,60 +188,80 @@ Future<void> showTrackContextMenu(BuildContext context,
                 TextButton(
                     onPressed: () => Navigator.pop(c), child: const Text('关闭'))
               ]));
-  Future<String?> choose(String title, Map<String, String> options) =>
-      showDialog<String>(
-          context: context,
-          builder: (c) => SimpleDialog(title: Text(title), children: [
-                for (final e in options.entries)
-                  SimpleDialogOption(
-                      onPressed: () => Navigator.pop(c, e.key),
-                      child: Text(e.value,
-                          style: e.key == 'delete'
-                              ? const TextStyle(color: Colors.red)
-                              : null))
-              ]));
   try {
-    final state = await command('get');
+    final loaded =
+        await Future.wait<Object>([command('get'), loadPlaylistNames(client)]);
     if (!context.mounted) return;
+    final state = loaded[0] as Map<String, dynamic>;
+    final names = loaded[1] as List<String>;
     final liked = state['favorite'] == true;
     final view = TrackViewState.instance;
-    PopupMenuItem<String> item(String id, IconData icon, String title) =>
-        PopupMenuItem(
-            value: id,
-            child: Row(children: [
-              Icon(icon, size: 19, color: palette.accent),
-              const SizedBox(width: 12),
-              Flexible(child: Text(title))
-            ]));
-    final overlay =
-        Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final action = await showMenu<String>(
-        context: context,
-        color: palette.surfaceHigh,
-        position: RelativeRect.fromSize(
-            Rect.fromPoints(position, position), overlay.size),
-        items: [
-          item('play', Icons.play_arrow, '播放'),
-          item('next', Icons.playlist_play, '下一首播放'),
-          item('addQueue', Icons.queue_music,
-              '加入队列 · ≈ ${fmtDuration(track.duration)}'),
-          item('mix', Icons.shuffle, '即兴混播（找相似歌曲）'),
-          const PopupMenuDivider(),
-          item('favorite', liked ? Icons.favorite : Icons.favorite_border,
-              liked ? '取消喜欢' : '喜欢'),
-          item('rating', Icons.star_outline, '更改用户评分...'),
-          item('playlist', Icons.playlist_add, '加入歌单...'),
-          const PopupMenuDivider(),
-          item('artist', Icons.person_outline, '前往艺术家'),
-          item('album', Icons.album_outlined, '定位到专辑'),
-          item('view', Icons.search, '查看与查找...'),
-          const PopupMenuDivider(),
-          item('tags', Icons.edit_outlined, '编辑标签'),
-          item('reveal', Icons.folder_open, '在文件夹中显示'),
-          item('copy', Icons.copy, '复制歌名与艺术家'),
-          item('manage', Icons.settings_outlined, '管理歌曲...'),
-        ]);
+    ContextMenuAction<String> item(String id, IconData icon, String title,
+            {bool destructive = false}) =>
+        ContextMenuAction(
+            value: id, icon: icon, label: title, destructive: destructive);
+    final action = await showCascadingContextMenu<
+        String>(context, position: position, palette: palette, items: [
+      item('play', Icons.play_arrow, '播放'),
+      item('next', Icons.playlist_play, '下一首播放'),
+      item('addQueue', Icons.queue_music,
+          '加入队列 · ≈ ${fmtDuration(track.duration)}'),
+      item('mix', Icons.shuffle, '即兴混播（找相似歌曲）'),
+      const ContextMenuDivider(),
+      item('favorite', liked ? Icons.favorite : Icons.favorite_border,
+          liked ? '取消喜欢' : '喜欢'),
+      ContextMenuSubmenu(
+          label: '更改用户评分',
+          icon: Icons.star_outline,
+          items: userRatingMenuEntries()),
+      ContextMenuSubmenu(
+          label: '加入歌单',
+          icon: Icons.playlist_add,
+          items: playlistMenuEntries(names)),
+      const ContextMenuDivider(),
+      item('artist', Icons.person_outline, '前往艺术家'),
+      ContextMenuSubmenu(label: '查看与查找', icon: Icons.search, items: [
+        item('album', Icons.album_outlined, '定位到专辑'),
+        item('cover', Icons.image_outlined, '查看封面'),
+        item('audio', Icons.info_outline, '详细信息 / 音频体检'),
+        item('lists', Icons.playlist_play, '收在哪些歌单'),
+        item('web', Icons.search, '网络搜索'),
+        item('genius', Icons.search, 'Genius 搜索'),
+      ]),
+      const ContextMenuDivider(),
+      item('tags', Icons.edit_outlined, '编辑标签'),
+      item('reveal', Icons.folder_open, '在文件夹中显示'),
+      item('copy', Icons.copy, '复制歌名与艺术家'),
+      ContextMenuSubmenu(label: '管理歌曲', icon: Icons.settings_outlined, items: [
+        item('block', Icons.block,
+            view.blocked.contains(track.id) ? '解除禁播（本次会话）' : '禁播这首歌（本次会话）'),
+        item(
+            'exclude',
+            Icons.shuffle,
+            view.excluded.contains(track.id)
+                ? '恢复个人混播（本次会话）'
+                : '从个人混播中排除（本次会话）'),
+        item('played', Icons.check, '标记为已播放'),
+        item('rescan', Icons.refresh, '重扫内嵌标签'),
+        const ContextMenuDivider(),
+        item('hide', Icons.visibility_off_outlined, '在曲库中隐藏（支持撤销）'),
+        if (state['canDelete'] == true)
+          item('delete', Icons.delete_outline, '删除文件（移入回收站）',
+              destructive: true),
+      ]),
+    ]);
     if (action == null || !context.mounted) return;
+    if (action.startsWith('rating:')) {
+      final n = int.parse(action.substring(7));
+      await command('rating', {'value': n});
+      toast('已评分：$n 星');
+      return;
+    }
+    if (action.startsWith('playlist:')) {
+      await addTracksToPlaylist(context, client, [track.id],
+          playlistName: action.substring(9));
+      return;
+    }
     switch (action) {
       case 'play':
       case 'next':
@@ -274,14 +289,6 @@ Future<void> showTrackContextMenu(BuildContext context,
       case 'favorite':
         await command('favorite', {'value': !liked});
         toast(liked ? '已取消喜欢' : '已喜欢');
-      case 'rating':
-        final n = await showUserRatingDialog(context);
-        if (n != null) {
-          await command('rating', {'value': n});
-          toast('已评分：$n 星');
-        }
-      case 'playlist':
-        await addTracksToPlaylist(context, client, [track.id]);
       case 'artist':
         scope?.onArtist(track.artist);
       case 'album':
@@ -305,99 +312,73 @@ Future<void> showTrackContextMenu(BuildContext context,
       case 'tags':
         await info('单曲标签（可复制）',
             '歌名：${track.title}\n艺术家：${track.artist}\n专辑：${track.album}\n专辑艺术家：${track.albumArtist}\n年份：${track.year}\n流派：${track.genre}\n曲目号：${track.trackNumber}\n文件：${track.filePath}');
-      case 'view':
-        final sub = await choose('查看与查找', {
-          'cover': '查看封面大图',
-          'audio': '详细信息 / 音频体检',
-          'lists': '收在哪些歌单',
-          'web': '网络搜索',
-          'genius': 'Genius 搜索'
-        });
-        if (!context.mounted) return;
-        switch (sub) {
-          case 'cover':
-            await showDialog<void>(
-                context: context,
-                builder: (_) => Dialog(
-                    child: SizedBox(
-                        width: 600,
-                        height: 600,
-                        child: CoverImage(
-                            client: client,
-                            trackId: track.id,
-                            palette: palette,
-                            decodeSize: 1024))));
-          case 'audio':
-            await info('详细信息 / 音频体检',
-                '${track.title}\n${track.qualityBadge}\n时长：${fmtDuration(track.duration)}\n文件：${track.filePath}\n\n以上为文件元数据，未进行响度测量。');
-          case 'lists':
-            final data = await command('playlists');
-            if (context.mounted)
-              await info(
-                  '收在哪些歌单',
-                  (data['names'] as List? ?? []).join('\n').isEmpty
-                      ? '尚未加入歌单'
-                      : (data['names'] as List).join('\n'));
-          case 'web':
-          case 'genius':
-            await openMusicSearch('${track.title} ${track.artist}',
-                genius: sub == 'genius');
-        }
-      case 'manage':
-        final sub = await choose('管理歌曲', {
-          'exclude': view.excluded.contains(track.id)
-              ? '允许加入个人混播（本次会话）'
-              : '从个人混播中排除（本次会话）',
-          'block':
-              view.blocked.contains(track.id) ? '解除禁播（本次会话）' : '禁播这首歌（本次会话）',
-          'played': '标记为已播放',
-          'rescan': '重扫内嵌标签',
-          'hide': '在曲库中隐藏（支持撤销）',
-          if (state['canDelete'] == true) 'delete': '删除文件（移入回收站）'
-        });
-        if (!context.mounted) return;
-        switch (sub) {
-          case 'exclude':
-          case 'block':
-            view.toggleMix(track, block: sub == 'block');
-            toast('已更新本次会话偏好');
-          case 'played':
-            await command('markPlayed');
-            toast('已标记为已播放');
-          case 'rescan':
-            final data = await command('rescan');
-            if (context.mounted)
-              await info('重新读取的内嵌标签', data['tags'].toString());
-          case 'hide':
-            view.hide(track);
-            messenger.showSnackBar(SnackBar(
-                content: const Text('已隐藏歌曲（本次会话）'),
-                action: SnackBarAction(
-                    label: '撤销', onPressed: () => view.restore(track))));
-          case 'delete':
-            final confirmed = await showDialog<bool>(
-                context: context,
-                builder: (c) => AlertDialog(
-                        title: const Text('删除文件',
-                            style: TextStyle(color: Colors.red)),
-                        content: Text(
-                            '确定将以下文件移入回收站？同一文件的其他 CUE 曲目也会受到影响。\n${track.filePath}'),
-                        actions: [
-                          TextButton(
-                              onPressed: () => Navigator.pop(c, false),
-                              child: const Text('取消')),
-                          TextButton(
-                              onPressed: () => Navigator.pop(c, true),
-                              child: const Text('移入回收站',
-                                  style: TextStyle(color: Colors.red)))
-                        ]));
-            if (confirmed == true) {
-              await command('recycle');
-              for (final sibling in scope?.tracks ?? [track]) {
-                if (sibling.filePath == track.filePath) view.hide(sibling);
-              }
-              toast('已移入回收站');
-            }
+      case 'cover':
+        await showDialog<void>(
+            context: context,
+            builder: (_) => Dialog(
+                child: SizedBox(
+                    width: 600,
+                    height: 600,
+                    child: CoverImage(
+                        client: client,
+                        trackId: track.id,
+                        palette: palette,
+                        decodeSize: 1024))));
+      case 'audio':
+        await info('详细信息 / 音频体检',
+            '${track.title}\n${track.qualityBadge}\n时长：${fmtDuration(track.duration)}\n文件：${track.filePath}\n\n以上为文件元数据，未进行响度测量。');
+      case 'lists':
+        final data = await command('playlists');
+        if (context.mounted)
+          await info(
+              '收在哪些歌单',
+              (data['names'] as List? ?? []).join('\n').isEmpty
+                  ? '尚未加入歌单'
+                  : (data['names'] as List).join('\n'));
+      case 'web':
+      case 'genius':
+        await openMusicSearch('${track.title} ${track.artist}',
+            genius: action == 'genius');
+      case 'exclude':
+      case 'block':
+        view.toggleMix(track, block: action == 'block');
+        toast('已更新本次会话偏好');
+      case 'played':
+        await command('markPlayed');
+        toast('已标记为已播放');
+      case 'rescan':
+        final rescanned = await command('rescan');
+        if (context.mounted)
+          await info('重新读取的内嵌标签', rescanned['tags'].toString());
+      case 'hide':
+        view.hide(track);
+        messenger.showSnackBar(SnackBar(
+            content: const Text('已隐藏歌曲（本次会话）'),
+            action: SnackBarAction(
+                label: '撤销', onPressed: () => view.restore(track))));
+      case 'delete':
+        final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (c) => AlertDialog(
+                    title:
+                        const Text('删除文件', style: TextStyle(color: Colors.red)),
+                    content: Text(
+                        '确定将以下文件移入回收站？同一文件的其他 CUE 曲目也会受到影响。\n${track.filePath}'),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(c, false),
+                          child: const Text('取消')),
+                      TextButton(
+                          onPressed: () => Navigator.pop(c, true),
+                          child: const Text('移入回收站',
+                              style: TextStyle(color: Colors.red)))
+                    ]));
+        if (confirmed == true) {
+          await command('recycle');
+          for (final sibling in scope?.tracks ?? [track]) {
+            if (sibling.filePath == track.filePath) view.hide(sibling);
+          }
+          toast('已移入回收站');
         }
     }
   } catch (e) {

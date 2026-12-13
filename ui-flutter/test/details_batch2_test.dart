@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:celeste_ui/bridge/pipe_client.dart';
 import 'package:celeste_ui/models/library_models.dart';
 import 'package:celeste_ui/pages/home_page.dart';
@@ -8,6 +10,10 @@ import 'package:celeste_ui/widgets/symfonium_widgets.dart';
 import 'package:celeste_ui/widgets/track_context_menu.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:celeste_ui/widgets/cascading_context_menu.dart';
+import 'package:celeste_ui/widgets/album_context_menu.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 
 class FakeClient extends CelestePipeClient {
   final commands = <Map<String, dynamic>>[];
@@ -17,7 +23,14 @@ class FakeClient extends CelestePipeClient {
     commands.add({'command': command, ...?extra});
     return {
       'ok': true,
-      'data': {'favorite': false, 'lyricState': 'none'}
+      'data': {
+        'favorite': false,
+        'lyricState': 'none',
+        'canDelete': true,
+        'playlists': [
+          {'name': 'Favorites'}
+        ]
+      }
     };
   }
 
@@ -217,6 +230,272 @@ void main() {
       'operation': 'next',
       'trackIds': ['t1']
     });
+  });
+
+  Future<void> trackMenu(WidgetTester tester, FakeClient client) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: TrackMenuRegion(
+      track: track,
+      client: client,
+      palette: p,
+      child: const ListTile(title: Text('Song')),
+    ))));
+    await tester.tap(find.byTooltip('歌曲菜单'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('hover opens track actions in overlay and leaf closes all levels',
+      (tester) async {
+    final client = FakeClient();
+    await trackMenu(tester, client);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('管理歌曲')));
+    await tester.pumpAndSettle();
+    expect(find.text('标记为已播放'), findsOneWidget);
+    expect(find.byType(SimpleDialog), findsNothing);
+    expect(
+        find.ancestor(of: find.text('标记为已播放'), matching: find.byType(Overlay)),
+        findsWidgets);
+    await tester.tap(find.text('标记为已播放'));
+    await tester.pumpAndSettle();
+    expect(client.commands.last, {
+      'command': 'trackAction',
+      'operation': 'markPlayed',
+      'trackIds': ['t1']
+    });
+    expect(find.text('管理歌曲'), findsNothing);
+    expect(find.text('标记为已播放'), findsNothing);
+  });
+
+  testWidgets('track submenu supports tap, direct rating and existing playlist',
+      (tester) async {
+    final client = FakeClient();
+    await trackMenu(tester, client);
+    await tester.tap(find.text('更改用户评分'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4 星'));
+    await tester.pumpAndSettle();
+    expect(client.commands.last['operation'], 'rating');
+    expect(client.commands.last['value'], 4);
+    await tester.tap(find.byTooltip('歌曲菜单'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('加入歌单'));
+    await tester.pumpAndSettle();
+    expect(find.text('新建歌单...'), findsOneWidget);
+    await tester.tap(find.text('Favorites'));
+    await tester.pumpAndSettle();
+    expect(client.commands.last, {
+      'command': 'albumPlaylist',
+      'name': 'Favorites',
+      'trackIds': ['t1']
+    });
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('加入歌单'), findsNothing);
+  });
+
+  testWidgets('Escape and outside click dismiss every track menu level',
+      (tester) async {
+    await trackMenu(tester, FakeClient());
+    await tester.tap(find.text('查看与查找'));
+    await tester.pumpAndSettle();
+    expect(find.text('收在哪些歌单'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('查看与查找'), findsNothing);
+    expect(find.text('收在哪些歌单'), findsNothing);
+    await tester.tap(find.byTooltip('歌曲菜单'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('查看与查找'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(1190, 990));
+    await tester.pumpAndSettle();
+    expect(find.text('收在哪些歌单'), findsNothing);
+    expect(find.text('查看与查找'), findsNothing);
+  });
+
+  testWidgets('delete leaf retains confirmation before recycling',
+      (tester) async {
+    final client = FakeClient();
+    await trackMenu(tester, client);
+    await tester.tap(find.text('管理歌曲'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除文件（移入回收站）'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('管理歌曲'), findsNothing);
+    expect(client.commands.where((c) => c['operation'] == 'recycle'), isEmpty);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(client.commands.where((c) => c['operation'] == 'recycle'), isEmpty);
+  });
+
+  testWidgets('album playlist, rating, copy and management are cascading',
+      (tester) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = FakeClient();
+    final album = AlbumGroup(
+        name: 'Album',
+        artist: 'Artist',
+        year: 2026,
+        coverTrackId: track.id,
+        tracks: [track]);
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Builder(
+                builder: (context) => TextButton(
+                    onPressed: () => showAlbumContextMenu(context,
+                        position: const Offset(20, 20),
+                        album: album,
+                        client: client,
+                        palette: p,
+                        onPlay: (_) {}),
+                    child: const Text('open'))))));
+    for (final pair in [
+      ['整张加入歌单', 'Favorites'],
+      ['更改用户评分', '5 星'],
+      ['复制专辑信息', '复制完整曲目清单'],
+      ['更多操作', '隐藏专辑'],
+    ]) {
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(pair[0]));
+      await tester.pumpAndSettle();
+      expect(find.text(pair[1]), findsOneWidget);
+      expect(find.byType(SimpleDialog), findsNothing);
+      if (pair[0] == '整张加入歌单' || pair[0] == '更改用户评分') {
+        await tester.tap(find.text(pair[1]));
+        await tester.pumpAndSettle();
+        expect(client.commands.last[pair[0] == '更改用户评分' ? 'value' : 'name'],
+            pair[0] == '更改用户评分' ? 5 : 'Favorites');
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+      expect(find.text(pair[0]), findsNothing);
+    }
+  });
+
+  Future<void> genericMenu(
+      WidgetTester tester, List<ContextMenuEntry<String>> items,
+      {Offset position = const Offset(20, 20),
+      ValueChanged<String?>? onSelected}) async {
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Builder(
+                builder: (context) => TextButton(
+                    onPressed: () async {
+                      final result = await showCascadingContextMenu<String>(
+                          context,
+                          position: position,
+                          palette: p,
+                          items: items);
+                      onSelected?.call(result);
+                    },
+                    child: const Text('open'))))));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+      'diagonal crossing keeps child open and cancels pending close on entry',
+      (tester) async {
+    await genericMenu(tester, const [
+      ContextMenuSubmenu(
+          label: 'parent',
+          items: [ContextMenuAction(label: 'leaf', value: 'leaf')]),
+      ContextMenuAction(label: 'other', value: 'other'),
+    ]);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('parent')));
+    await tester.pump();
+    await mouse.moveTo(tester.getCenter(find.text('other')));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.text('leaf'), findsOneWidget);
+    await mouse.moveTo(tester.getCenter(find.text('leaf')));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('leaf'), findsOneWidget);
+    await mouse.moveTo(tester.getCenter(find.text('other')));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.text('leaf'), findsNothing);
+    // Dispose with a close timer pending.
+    await mouse.moveTo(tester.getCenter(find.text('parent')));
+    await tester.pump();
+    await mouse.moveTo(tester.getCenter(find.text('other')));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('submenus flip left and clamp to the viewport', (tester) async {
+    await genericMenu(
+        tester,
+        [
+          ContextMenuSubmenu(label: 'parent', items: [
+            for (var i = 0; i < 8; i++)
+              ContextMenuAction(label: 'leaf $i', value: '$i'),
+          ]),
+        ],
+        position: const Offset(790, 590));
+    final parent = tester.getRect(find.text('parent'));
+    await tester.tap(find.text('parent'));
+    await tester.pumpAndSettle();
+    final child = tester.getRect(find.text('leaf 0'));
+    expect(child.left, lessThan(parent.left));
+    expect(child.top, greaterThanOrEqualTo(8));
+    expect(tester.getRect(find.text('leaf 7')).bottom, lessThanOrEqualTo(592));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('async child returns the selected value and closes the cascade',
+      (tester) async {
+    final completer = Completer<List<ContextMenuEntry<String>>>();
+    String? selected;
+    await genericMenu(
+        tester,
+        [
+          ContextMenuSubmenu(label: 'async', loadItems: () => completer.future),
+        ],
+        onSelected: (value) => selected = value);
+    await tester.tap(find.text('async'));
+    await tester.pump();
+    completer
+        .complete(const [ContextMenuAction(label: 'loaded', value: 'result')]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('loaded'));
+    await tester.pumpAndSettle();
+    expect(selected, 'result');
+    expect(find.text('async'), findsNothing);
+    expect(find.text('loaded'), findsNothing);
+  });
+
+  testWidgets('async children ignore completion after menu disposal',
+      (tester) async {
+    final completer = Completer<List<ContextMenuEntry<String>>>();
+    await genericMenu(tester, [
+      ContextMenuSubmenu(label: 'async', loadItems: () => completer.future)
+    ]);
+    await tester.tap(find.text('async'));
+    await tester.pump();
+    expect(find.text('正在加载...'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    completer.complete(const [ContextMenuAction(label: 'late', value: 'late')]);
+    await tester.pumpAndSettle();
+    expect(find.text('late'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   test('session hiding, undo and mix exclusions share track identity', () {
