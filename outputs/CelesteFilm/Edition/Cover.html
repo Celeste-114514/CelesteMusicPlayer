@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8">
+<style>
+*{margin:0} body{overflow:hidden;background:#060910}
+main{width:1672px;height:941px;transform-origin:0 0;background:url(Backplate.png) center/cover}
+img{position:absolute;width:1280px;height:720px;transform-origin:0 0;border-radius:55px;box-shadow:0 0 0 4px #b6cdff,0 10px 10px 3px #182649,0 24px 40px #000b}
+#logo{width:139px;height:139px;left:81px;top:100px;box-shadow:0 0 0 2px #242c42;border-radius:32px}
+</style>
+<main><img id="logo" src="../Logo.png"></main>
+<script>
+let el=document.querySelector('main')
+el.style.transform='scale('+1920/1672+','+1080/941+')'
+function card(file,x0,y0,x1,y1,x2,y2,x3,y3){
+ const dx=x0-x1+x2-x3,dy=y0-y1+y2-y3,D=(x1-x2)*(y3-y2)-(x3-x2)*(y1-y2)
+ const g=(dx*(y3-y2)-dy*(x3-x2))/D,h=((x1-x2)*dy-(y1-y2)*dx)/D
+ const a=[(x1*(1+g)-x0)/1280,(y1*(1+g)-y0)/1280,0,g/1280,(x3*(1+h)-x0)/720,(y3*(1+h)-y0)/720,0,h/720,0,0,1,0,x0,y0,0,1]
+ let im=new Image();im.src=file+'.png';im.style.transform='matrix3d('+a.join(',')+')';el.append(im)
+}
+card('samsung',1029,132,1543,37,1553,344,1000,408)
+card('spotplay',887,243,1531,289,1482,661,816,604)
+card('apple',773,414,1539,452,1517,870,713,826)
+</script>
+
