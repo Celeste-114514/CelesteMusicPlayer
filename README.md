@@ -1,4 +1,4 @@
-﻿<img src="CelesteMusicPlayer/Assets/AppIcon.png" alt="Celeste" width="84" />
+﻿<img src="CelesteMusicPlayer/Assets/AppIcon.ico" alt="Celeste" width="84" />
 
 # CelesteMusicPlayer
 
