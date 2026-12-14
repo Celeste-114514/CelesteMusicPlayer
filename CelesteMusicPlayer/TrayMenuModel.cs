@@ -18,6 +18,8 @@ namespace CelesteMusicPlayer
         /// <summary>动作标识。与显示文案解耦：改中文不用改命令，换宿主也不用改。</summary>
         internal static class Actions
         {
+            internal const string Theme = "toggleTheme";
+            internal const string Taskbar = "toggleTaskbarPlayer";
             internal const string ShowMain = "showMain";
             internal const string ShowMini = "showMini";
             internal const string ShowScattered = "showScattered";
@@ -54,7 +56,7 @@ namespace CelesteMusicPlayer
         /// </summary>
         internal static bool IsKnownAction(string? actionId) => actionId switch
         {
-            Actions.ShowMain or Actions.ShowMini or Actions.ShowScattered or Actions.ToggleLyrics
+            Actions.Theme or Actions.Taskbar or Actions.ShowMain or Actions.ShowMini or Actions.ShowScattered or Actions.ToggleLyrics
                 or Actions.UnlockLyrics or Actions.Previous or Actions.TogglePlay or Actions.Next
                 or Actions.Favorite or Actions.OpenSettings or Actions.OpenDsp or Actions.OpenLogs or Actions.OpenUpdate
                 or Actions.Exit => true,
@@ -88,31 +90,36 @@ namespace CelesteMusicPlayer
         internal static List<Item> Build(MainWindow owner, string? pendingUpdateVersion)
         {
             var items = new List<Item>();
-            bool playing = owner?.IsEnginePlayingNow ?? false;
-            bool flutterMode = owner?.IsPipeBridgeHeadless ?? false;
+            bool flutterMode = owner.IsPipeBridgeHeadless;
+            var live = flutterMode ? owner.PlaybackStateSource.Capture() : null;
+            bool playing = live?.playing ?? owner.IsEnginePlayingNow;
 
             // 顶部状态行（禁用态，不参与交互）：正在播放的「歌名 - 艺术家」或播放器名。
             items.Add(new Item { label = TrackStatus(owner), enabled = false, group = 0 });
-            items.Add(new Item { actionId = Actions.ShowMain, label = flutterMode ? "显示 / 置顶主窗口" : "显示主界面", group = 0 });
-            if (!flutterMode)
+            items.Add(new Item { actionId = Actions.ShowMain, label = flutterMode ? "显示主窗口" : "显示主界面", group = 0 });
+            items.Add(new Item { actionId = Actions.ShowScattered, label = "零散播放器", group = 0 });
+            items.Add(new Item { actionId = Actions.ShowMini, label = "迷你播放器", group = 0, @checked = live?.miniPlayer });
+            if (flutterMode)
             {
-                items.Add(new Item { actionId = Actions.ShowMini, label = "迷你播放器", group = 0 });
-                items.Add(new Item { actionId = Actions.ShowScattered, label = "零散播放", group = 0 });
+                items.Add(new Item { actionId = Actions.Taskbar, label = "任务栏播放条", group = 0, @checked = live?.taskbarPlayer });
+                if (owner.LyricsLocked)
+                    items.Add(new Item { actionId = Actions.UnlockLyrics, label = "解锁桌面歌词", group = 0 });
             }
             // 桌面歌词有真实开关状态（和快捷键同一个字段），所以这里可以放心显示勾选
-            items.Add(new Item { actionId = Actions.ToggleLyrics, label = "桌面歌词", group = 0, @checked = owner?.DesktopLyricsEnabledPublic ?? false });
+            items.Add(new Item { actionId = Actions.ToggleLyrics, label = "桌面歌词", group = 0, @checked = owner.DesktopLyricsEnabledPublic });
 
-            items.Add(new Item { separator = true, group = 1 });
+            if (!flutterMode) items.Add(new Item { separator = true, group = 1 });
             items.Add(new Item { actionId = Actions.Previous, label = "上一首", group = 1 });
             items.Add(new Item { actionId = Actions.TogglePlay, label = playing ? "暂停" : "播放", group = 1 });
             items.Add(new Item { actionId = Actions.Next, label = "下一首", group = 1 });
-            items.Add(new Item { actionId = Actions.Favorite, label = "添加到我喜欢", group = 1, @checked = owner == null ? null : owner.IsCurrentFavoritePublic() });
+            items.Add(new Item { actionId = Actions.Favorite, label = live?.favorite == true ? "取消喜欢" : "添加到我喜欢", group = 1, @checked = live?.favorite ?? owner.IsCurrentFavoritePublic() });
 
             items.Add(new Item { separator = true, group = 2 });
             items.Add(new Item { actionId = Actions.OpenDsp, label = "音效处理（参数均衡器）", group = 2 });
             // 更新/设置必须跳网页的对应位置，不能打开旧的 WinUI 关于面板
             if (!string.IsNullOrEmpty(pendingUpdateVersion))
                 items.Add(new Item { actionId = Actions.OpenUpdate, label = "发现新版本 " + pendingUpdateVersion, group = 2 });
+            if (flutterMode) items.Add(new Item { actionId = Actions.Theme, label = "切换深浅色", group = 2 });
             items.Add(new Item { actionId = Actions.OpenSettings, label = "设置", group = 2 });
             items.Add(new Item { actionId = Actions.OpenLogs, label = "打开日志文件夹", group = 2 });
             items.Add(new Item { actionId = Actions.Exit, label = flutterMode ? "退出 Celeste" : "退出播放器", group = 2 });

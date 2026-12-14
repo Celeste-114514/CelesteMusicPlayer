@@ -51,6 +51,7 @@ namespace CelesteMusicPlayer
             {
                 try
                 {
+                    if (IsPipeBridgeHeadless) ApplyDesktopSettings(state, ids);
                     if (ids.Contains("AlwaysOnTop")) ApplyAlwaysOnTopFromSettings();
                     if (ids.Contains("TaskbarPlayerEnabled")) ApplyTaskbarPlayerPreference();
                     if (ids.Contains("EnableGlobalHotkeys") || ids.Contains("CustomHotkeys")) RestartGlobalHotkeysFromSettings();

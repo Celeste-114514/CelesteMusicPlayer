@@ -1,10 +1,12 @@
 import 'pages/tag_editor_page.dart';
+import 'pages/settings_subpages.dart';
 import 'models/ui_profile.dart';
 import 'widgets/track_context_menu.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'widgets/album_context_menu.dart';
@@ -221,6 +223,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
 
     await _eventSub?.cancel();
     _eventSub = _client.events.listen(_handleBridgeEvent);
+    _sentDesktopColors = null;
 
     final ready = await _client.sendCommand('ready');
     if (!mounted) return;
@@ -393,6 +396,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     switch (event['event']) {
       case 'window.show':
         CelesteWindowControls.show();
+      case 'ui.toggleTheme':
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        UiProfileController.instance.patch({'themeMode': dark ? 'light' : 'dark'});
       case 'ui.navigate':
         _navigateToBridgeTarget(event['target']?.toString() ?? '');
       case 'library.updated':
@@ -402,9 +408,15 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     }
   }
 
-  /// 托盘菜单 / 后台 `ui.navigate` 事件的目标页路由。
+  bool _lyricsOptionsVisible = false;
+
   void _navigateToBridgeTarget(String target) {
     switch (target) {
+      case 'desktopLyrics':
+        if (_lyricsOptionsVisible) return;
+        _lyricsOptionsVisible = true;
+        showDesktopLyricSettings(context, _client)
+            .whenComplete(() => _lyricsOptionsVisible = false);
       case 'dsp':
         _switchTab(4);
       case 'settings':
@@ -714,12 +726,31 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     super.dispose();
   }
 
+  List<int>? _sentDesktopColors;
+
+  // Send resolved M3 roles only when the palette changes, including cover seeds.
+  void _syncDesktopColors(SymfoniumPalette p) {
+    if (!_client.isConnected) return;
+    final colors = [
+      p.bg, p.rail, p.surfaceHigh, p.onBg, p.muted, p.accent,
+      p.scheme!.onPrimary, p.tonal, p.tonalText
+    ].map((c) => c.toARGB32() & 0xffffff).toList();
+    if (listEquals(colors, _sentDesktopColors)) return;
+    _sentDesktopColors = colors;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _sentDesktopColors == colors && _client.isConnected) {
+        unawaited(_client.sendCommand('desktop', {'action': 'theme', 'colors': colors}));
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final profile = UiProfileController.instance.profile;
     final p = SymfoniumPalette.fromProfile(
         profile, MediaQuery.platformBrightnessOf(context),
         dynamicCoverSeed: UiProfileController.instance.dynamicCoverSeed);
+    _syncDesktopColors(p);
     return Scaffold(
       backgroundColor: p.bg,
       body: CallbackShortcuts(

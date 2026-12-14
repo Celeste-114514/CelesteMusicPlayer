@@ -21,6 +21,7 @@ namespace CelesteMusicPlayer
         private WebQuickPlayerWindow? _scatteredWindow;
         internal void ShowScatteredWindow()
         {
+            if (IsPipeBridgeHeadless) { OpenDesktopPlayer(true); return; }
             QuickPlayerCoordinator.PauseMain = PrepareForQuickPlayback;
             _scatteredWindow = QuickPlayerCoordinator.Show();
         }

@@ -1,4 +1,5 @@
 import '../widgets/celeste_dialog.dart';
+import 'desktop_lyrics_settings.dart';
 import '../widgets/auxiliary_dialogs.dart';
 import '../window/native_file_picker.dart';
 import 'inline_choice.dart';
@@ -9,6 +10,25 @@ import 'package:flutter/material.dart';
 import '../bridge/pipe_client.dart';
 import '../theme/symfonium_theme.dart';
 import '../widgets/symfonium_widgets.dart';
+
+Future<void> showDesktopLyricSettings(
+    BuildContext context, CelestePipeClient client) async {
+  await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+              width: 760,
+              height: 710,
+              child: SettingsSubpage(
+                  section: 'desktop',
+                  title: '桌面歌词',
+                  client: client,
+                  palette: Theme.of(ctx).brightness == Brightness.dark
+                      ? SymfoniumPalette.dark
+                      : SymfoniumPalette.light,
+                  onBack: () => Navigator.pop(ctx)))));
+}
 
 const networkProviders = {
   'webdav': 'WebDAV',
@@ -456,6 +476,13 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
       ];
   List<Widget> systemCards() => [
         card('播放窗口与任务栏', [
+          for (final action in const {
+            'showMini': '打开迷你播放器',
+            'showScattered': '打开零散播放器',
+            'toggleLyrics': '显示或隐藏桌面歌词',
+          }.entries)
+            button(action.value, () => act(() => request('desktop', {'action': action.key}))),
+          button('桌面歌词设置', () => showDesktopLyricSettings(context, widget.client)),
           for (final d in <Map<String, dynamic>>[
             {'id': 'MiniPlayerAlwaysOnTop', 'label': '迷你播放器置顶', 'kind': 'bool'},
             {
@@ -590,6 +617,17 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
               : ListView(padding: const EdgeInsets.all(18), children: [
                   if (error != null)
                     button('读取失败，点击重试', reload, subtitle: error),
+                  if (widget.section == 'desktop')
+                    DesktopLyricsSettings(
+                        client: widget.client,
+                        defs: (snapshot['defs'] as List? ?? []).whereType<Map>().toList(),
+                        field: field,
+                        reload: reload),
+                  if (widget.section == 'lyrics')
+                    button('桌面歌词设置', () async {
+                      await showDesktopLyricSettings(context, widget.client);
+                      if (mounted) await reload();
+                    }, subtitle: '逐字高亮、双语、单曲校准与多屏位置'),
                   if (widget.section == 'sources') ...sourceCards(),
                   for (final group in defs.map((d) => d['group']).toSet())
                     card(

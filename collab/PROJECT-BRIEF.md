@@ -17,7 +17,7 @@
 ## 1. 这是什么
 
 Windows 桌面 HiFi 音乐播放器。C# / .NET 10（`net10.0-windows10.0.19041.0`），日常验证发布为 `win-x64`。
-正式界面由原生 Windows 窗口、WinForms 宿主和 WebView2 组成。窗口、托盘、任务栏和媒体控制由 C# 对接 Windows。网页处理布局和交互，播放、解码、曲库与 DSP 由宿主服务管理。
+旧网页界面由原生 Windows 窗口、WinForms 宿主和 WebView2 组成。新版由 Flutter 主界面和 C# 原生桌面组件组成。窗口、托盘、任务栏和媒体控制由 C# 对接 Windows。网页处理布局和交互，播放、解码、曲库与 DSP 由宿主服务管理。
 
 ## 2. 搜索地盘（先读这一节）
 
@@ -109,14 +109,16 @@ Windows 桌面 HiFi 音乐播放器。C# / .NET 10（`net10.0-windows10.0.19041.
 
 2026-10-27 确认网页壳为正式主界面。正常启动、托盘恢复和文件激活使用原生窗口与网页。C# 中的 `MainWindow` 负责主播放、曲库和设置等后台服务。
 
-当前交付目录为 `dist/bugfix-20261104-borderless/`。用户日常验证统一双击仓库根目录 `打开当前播放器.lnk`，直接启动 EXE，避免批处理黑窗；由 `tools/NewCurrentPlayerShortcut.ps1` 重建。`tools/OpenCeleste.cmd` 保留为工具兼容入口，指向同一目录。旧 dist 目录保留回退，不表示当前运行版本；`dist/web-ui-current/` 当前是普通目录，不是最新版链接。
+2026-12-14 起默认验证目录为 `dist/flutter-prototype-20261213/`，入口为 `celeste_ui.exe`，同目录的 `CelesteMusicPlayer.exe` 由 Flutter 以无窗口管道模式启动。原网页交付目录 `dist/bugfix-20261104-borderless/` 保留回退。用户日常验证统一双击仓库根目录 `打开当前播放器.lnk`，直接启动 EXE，避免批处理黑窗；由 `tools/NewCurrentPlayerShortcut.ps1` 重建。`tools/OpenCeleste.cmd` 保留为工具兼容入口，指向同一目录。旧 dist 目录保留回退，不表示当前运行版本；`dist/web-ui-current/` 当前是普通目录，不是最新版链接。
 
 **交付必须面向不懂代码的用户**：默认同步上述固定运行目录；结论明确“已同步/尚未同步”、是否需重启和回退位置。提交号只是源码回退点，不能当程序入口。若必须更换验证目录，同步更新根目录快捷方式、生成脚本、工具入口和 `先看这里-仓库与验证入口.md`，不要再让用户在多个产物目录找 EXE。
+
+**以下网页交付说明仅适用于旧版。**
 
 **★ 网页源码唯一真身：`outputs/webview2-shell/`。**
 `dist/*/WebShell/` 是**构建产物**（`CelesteMusicPlayer.csproj` 的 Content 条目负责拷贝），
 **在 dist 下改会被下次构建覆盖，等于白改。** 改完 src 之后要手动 `cp` 同步到正在实跑的那个 dist 目录
-（当前是 `dist/bugfix-20261104-borderless/WebShell/`）才能立刻看到效果。
+（旧版为 `dist/bugfix-20261104-borderless/WebShell/`）才能立刻看到效果。
 
 文件：`index.html`、`shell.js`、`shell.css`（主壳）、`navigation.css`、`library.css`、`collections.css`、
 `songs.css`、`corner.css`、`transport*.css|js`、`albums.js`、`artists.js`、`browse.js`、`sort-menus.js`、`waveform.js`。

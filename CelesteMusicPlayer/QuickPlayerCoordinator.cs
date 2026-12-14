@@ -13,5 +13,10 @@ internal static class QuickPlayerCoordinator
         }
         Window.Activate(); return Window;
     }
-    internal static void PauseForMain() { if (Window != null && (Window.Session.Engine.IsPlaying || Window.Session.Busy)) Window.PauseForMain(); }
+    internal static QuickPlaybackSession? DesktopSession { get; set; }
+    internal static void PauseForMain()
+    {
+        if (DesktopSession is { } session && (session.Engine.IsPlaying || session.Busy)) session.Pause();
+        if (Window != null && (Window.Session.Engine.IsPlaying || Window.Session.Busy)) Window.PauseForMain();
+    }
 }

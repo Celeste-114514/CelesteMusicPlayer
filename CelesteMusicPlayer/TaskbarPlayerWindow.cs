@@ -41,8 +41,8 @@ namespace CelesteMusicPlayer
             try
             {
                 if (!TryPlace(out RECT bounds, out nint taskbar)) { _window.Hide(); _shown = false; return; }
-                _state = _owner.PlaybackStateSource.Capture(); _background = SampleBackground(taskbar);
-                if (Environment.TickCount64 - _appearanceAt >= 1000) { _appearanceAt = Environment.TickCount64; RefreshAppearanceAccent(); }
+                _state = _owner.PlaybackStateSource.Capture(); if (!_owner.IsPipeBridgeHeadless) _background = SampleBackground(taskbar);
+                if (!_owner.IsPipeBridgeHeadless && Environment.TickCount64 - _appearanceAt >= 1000) { _appearanceAt = Environment.TickCount64; RefreshAppearanceAccent(); }
                 if (_coverTrack != _state.trackId) { _coverTrack = _state.trackId; _cover?.Dispose(); _cover = null; int generation = ++_coverGeneration; string? path = _owner.GetCurrentPlayingItem()?.FilePath; _ = LoadCoverAsync(path, generation); }
                 if (!_shown || !_lastBounds.Equals(bounds)) { _window.Show(Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom)); _shown = true; _lastBounds = bounds; Status($"原生显示 {bounds.Left},{bounds.Top} {bounds.Width}x{bounds.Height}"); }
                 _window.Invalidate();
@@ -62,6 +62,23 @@ namespace CelesteMusicPlayer
         }
         private void Paint(Graphics g, float width, float height)
         {
+            if (_owner.IsPipeBridgeHeadless)
+            {
+                var m = DesktopMaterial.Current;
+                g.Clear(m.Surface);
+                float side = Math.Clamp(height - 6, 14, 38), artTop = (height - side) / 2;
+                m.Cover(g, _cover, new(6,artTop,side,side));
+                float left = 14 + side;
+                float w = Math.Max(4,width - left - 98);
+                DesktopPopupDrawing.Text(g,_state.title,12,m.Ink,new(left,height/2 - 17,w,16),true);
+                DesktopPopupDrawing.Text(g,_state.artist,10,m.Muted,new(left,height/2 - 1,w,13));
+                m.Progress(g,new(left,height - 3,w,2),_state.position,_state.duration);
+                float size = Math.Min(27,height - 2);
+                for (int i = 0; i < 3; i++)
+                    m.Transport(g,i == 0 ? "previous" : i == 1 ? "togglePlay" : "next",
+                        new(width-90+i*27,(height-size)/2,27,size),_state.playing,false,_state.busy);
+                return;
+            }
             Color background; try { background = ColorTranslator.FromHtml(_background); } catch { background = Color.FromArgb(37, 37, 37); }
             bool light = background.R * .2126 + background.G * .7152 + background.B * .0722 > 145;
             Color ink = light ? Color.FromArgb(56, 51, 46) : Color.FromArgb(238, 232, 223), muted = light ? Color.FromArgb(116, 108, 96) : Color.FromArgb(177, 169, 157), accent = light ? Color.FromArgb(155, 120, 75) : Color.FromArgb(217, 185, 133);

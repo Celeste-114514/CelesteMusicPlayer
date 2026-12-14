@@ -10,5 +10,9 @@
     <Compile Include="../../CelesteMusicPlayer/TaskbarPlayerWindow.cs" Link="TaskbarPlayerWindow.cs" />
     <Compile Include="../../CelesteMusicPlayer/TaskbarPlayerLayout.cs" Link="TaskbarPlayerLayout.cs" />
     <Compile Include="../../CelesteMusicPlayer/PlaybackSnapshot.cs" Link="PlaybackSnapshot.cs" />
+    <Compile Include="../../CelesteMusicPlayer/DesktopMaterial.cs" Link="DesktopMaterial.cs" />
+    <Compile Include="../../CelesteMusicPlayer/DesktopLyricFrame.cs" Link="DesktopLyricFrame.cs" />
+    <Compile Include="../../CelesteMusicPlayer/MaterialPlayerDeck.cs" Link="MaterialPlayerDeck.cs" />
+    <Compile Include="../../CelesteMusicPlayer/MaterialLyricsOverlay.cs" Link="MaterialLyricsOverlay.cs" />
   </ItemGroup>
 </Project>

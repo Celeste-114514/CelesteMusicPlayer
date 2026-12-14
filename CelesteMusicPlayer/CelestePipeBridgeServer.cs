@@ -57,6 +57,7 @@ namespace CelesteMusicPlayer
         }
 
         internal string PipeName => _pipeName;
+        internal Func<JsonElement,object>? DesktopCommand { get; init; }
 
         /// <summary>
         /// 主动向 Flutter 前端推送事件（托盘菜单等后台入口触发）。
@@ -258,6 +259,9 @@ namespace CelesteMusicPlayer
         {
             switch (command)
             {
+                case "desktop":
+                    return await RunOnUiAsync(() => (DesktopCommand ?? throw new InvalidOperationException("桌面组件不可用"))(msg)).ConfigureAwait(false);
+
                 case "ping":
                     return new { pong = true, version = 1, pipe = _pipeName, pid = Environment.ProcessId };
 

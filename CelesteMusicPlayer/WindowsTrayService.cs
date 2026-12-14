@@ -31,6 +31,7 @@ namespace CelesteMusicPlayer
 
             _menu = new TrayMenuWindow
             {
+                Material = owner.IsPipeBridgeHeadless,
                 IconRectProvider = () => _icon.TryGetIconRect(out WindowsTrayIcon.RECT rect)
                     ? rect
                     : (WindowsTrayIcon.RECT?)null
@@ -162,7 +163,13 @@ namespace CelesteMusicPlayer
                 if (_menu.IsVisible) { _menu.Hide(); return; }
                 _owner.SuspendTaskbarPlayer(true);
                 List<TrayMenuModel.Item> items = TrayMenuModel.Build(_owner, _pendingUpdateVersion);
-                (string mode, Dictionary<string, string> vars) = BuildTheme();
+                (string mode, Dictionary<string, string> vars) = _owner.IsPipeBridgeHeadless
+                    ? ("material", new Dictionary<string, string>()) : BuildTheme();
+                if (_owner.IsPipeBridgeHeadless)
+                {
+                    _menu.Track = _owner.PlaybackStateSource.Capture();
+                    _ = _menu.LoadCoverAsync(_owner.GetCurrentPlayingItem()?.FilePath);
+                }
                 _ = ShowMenuAsync(items, vars, mode);
             }
             catch (Exception ex) { _owner.SuspendTaskbarPlayer(false); StartupLog.WriteException("WindowsTrayService.OnRightClick", ex); }

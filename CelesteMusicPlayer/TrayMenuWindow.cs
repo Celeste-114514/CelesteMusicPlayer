@@ -22,13 +22,41 @@ namespace CelesteMusicPlayer
         internal Func<WindowsTrayIcon.RECT?>? IconRectProvider { get; set; }
         internal event Action<string>? Invoked;
         internal event Action? Hidden;
+        internal bool Material { get; init; }
+        internal PlaybackSnapshot? Track { get; set; }
+        internal Bitmap? Cover { get; private set; }
+        private int _generation;
+        internal async Task LoadCoverAsync(string? path)
+        {
+            int gen = ++_generation;
+            Cover?.Dispose();
+            Cover = null;
+            if (string.IsNullOrWhiteSpace(path)) return;
+            try
+            {
+                string? file = await CoverArtService.GetDesktopCoverFileAsync(path);
+                if (file == null || gen != _generation) return;
+                using var src = Image.FromFile(file);
+                Cover = new Bitmap(src);
+                _window.Invalidate();
+            }
+            catch (Exception ex) { StartupLog.WriteException("Tray.Cover", ex); }
+        }
+
+        private RectangleF[] _boxes = Array.Empty<RectangleF>();
+        private float _height;
+        private int Hit(PointF point)
+        {
+            if (!Material) return _layout.Hit(point.X / _fit, point.Y / _fit);
+            return Array.FindIndex(_boxes, b => b.Contains(point.X / _fit, point.Y / _fit));
+        }
         internal bool IsReady => true;
         internal bool IsVisible => _window.Visible;
         internal TrayMenuWindow()
         {
             _window.Paint = Paint;
-            _window.Click = point => Invoke(_layout.Hit(point.X / _fit, point.Y / _fit));
-            _window.Hover = point => { int next = _layout.Hit(point.X / _fit, point.Y / _fit); if (next != _selected) { _selected = next; _window.Invalidate(); } };
+            _window.Click = point => Invoke(Hit(point));
+            _window.Hover = point => { int next = Hit(point); if (next != _selected) { _selected = next; _window.Invalidate(); } };
             _window.Key = HandleKey;
             _window.Failed = ex => StartupLog.WriteException("TrayNative.Window", ex);
             _outside = DispatcherQueue.GetForCurrentThread().CreateTimer(); _outside.Interval = TimeSpan.FromMilliseconds(100);
@@ -69,19 +97,40 @@ namespace CelesteMusicPlayer
             _hover = Read("hover", dark ? Color.FromArgb(56, 51, 44) : Color.FromArgb(240, 233, 223)); _line = Read("line", dark ? Color.FromArgb(59, 55, 50) : Color.FromArgb(235, 229, 219));
             _textScale = vars.TryGetValue("text-scale", out string? scale) && float.TryParse(scale, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed) ? Math.Clamp(parsed, .8f, 1.5f) : 1;
             _layout = new(items.Select(i => i.separator), _textScale);
+            _height = _layout.Height;
+            if (!Material) return;
+            _boxes = new RectangleF[items.Count];
+            float y = 126;
+            for (int i = 0; i < items.Count; ++i)
+            {
+                var item = items[i];
+                switch (item.actionId)
+                {
+                    case "previous": _boxes[i] = new(43, 72, 44, 36); break;
+                    case "togglePlay": _boxes[i] = new(109, 72, 64, 36); break;
+                    case "next": _boxes[i] = new(195, 72, 44, 36); break;
+                    case "favorite": _boxes[i] = new(222, 23, 38, 38); break;
+                    case "" when !item.separator: break;
+                    default:
+                        _boxes[i] = new(9, y, 264, item.separator ? 12 : 36);
+                        y += _boxes[i].Height;
+                        break;
+                }
+            }
+            _height = y + 8;
         }
         internal Task<bool> ShowAsync(IReadOnlyList<TrayMenuModel.Item> items, Dictionary<string, string> vars, string mode)
         {
             UpdateContent(items, vars, mode);
             Point cursor = NativeDesktopPopup.Cursor(); var work = NativeDesktopPopup.WorkArea(cursor); float dpi = NativeDesktopPopup.DpiAt(cursor) / 96f;
-            int width = (int)Math.Ceiling(282 * dpi), height = (int)Math.Ceiling(_layout.Height * dpi);
+            int width = (int)Math.Ceiling(282 * dpi), height = (int)Math.Ceiling(_height * dpi);
             // Fit every row, not a scrolling or clipped viewport, on a short work area.
-            if (height > work.Height - 8) { dpi = (work.Height - 8) / _layout.Height; width = (int)Math.Ceiling(282 * dpi); height = work.Height - 8; }
+            if (height > work.Height - 8) { dpi = (work.Height - 8) / _height; width = (int)Math.Ceiling(282 * dpi); height = work.Height - 8; }
             var anchor = IconRectProvider?.Invoke(); int x = (anchor is { } icon ? icon.Left + icon.Width / 2 : cursor.X) - width / 2;
             int y = (anchor is { } icon2 ? icon2.Top : cursor.Y) - height - 8;
             if (y < work.Top + 4) y = (anchor is { } icon3 ? icon3.Bottom : cursor.Y) + 8;
             x = Math.Clamp(x, work.Left + 4, Math.Max(work.Left + 4, work.Right - width - 4)); y = Math.Clamp(y, work.Top + 4, Math.Max(work.Top + 4, work.Bottom - height - 4));
-            _shownAt = Environment.TickCount64; _window.Show(new Rectangle(x, y, width, height)); _fit = height / _window.Scale / _layout.Height; _outside.Start();
+            _shownAt = Environment.TickCount64; _window.Show(new Rectangle(x, y, width, height)); _fit = height / _window.Scale / _height; _outside.Start();
             StartupLog.Write("[托盘原生菜单] 显示，立即可点击 items=" + items.Count);
             return Task.FromResult(true);
         }
@@ -92,6 +141,7 @@ namespace CelesteMusicPlayer
         }
         private void Paint(Graphics g, float width, float height)
         {
+            if (Material) { PaintMaterial(g, height); return; }
             // Rendering and hit testing use exactly the same logical geometry.
             float fit = height / _layout.Height; var saved = g.Save(); g.ScaleTransform(fit, fit); width /= fit;
             DesktopPopupDrawing.Fill(g, _background, new RectangleF(0, 0, width, _layout.Height));
@@ -122,7 +172,48 @@ namespace CelesteMusicPlayer
             }
             g.Restore(saved);
         }
+        private void PaintMaterial(Graphics g, float height)
+        {
+            var m = DesktopMaterial.Current;
+            var saved = g.Save();
+            g.ScaleTransform(height / _height, height / _height);
+            g.Clear(m.Surface);
+            DesktopMaterial.Pill(g, m.High, new(9, 9, 264, 108), 18);
+            m.Cover(g, Cover, new(20, 19, 46, 46));
+            DesktopPopupDrawing.Text(g, Track?.title ?? "Celeste", 14, m.Ink, new(75, 20, 148, 22), true);
+            DesktopPopupDrawing.Text(g, string.IsNullOrEmpty(Track?.artist) ? "Celeste" : Track.artist, 12, m.Muted, new(75, 42, 148, 20));
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var b = _boxes[i];
+                var item = _items[i];
+                if (b.IsEmpty) continue;
+                if (item.separator)
+                {
+                    DesktopPopupDrawing.Fill(g, Color.FromArgb(52,m.Muted), new(21,b.Y+5,240,1));
+                    continue;
+                }
+                bool hover = i == _selected;
+                if (item.actionId is "previous" or "next" or "togglePlay")
+                {
+                    m.Transport(g,item.actionId,b,Track?.playing == true,hover);
+                    continue;
+                }
+                if (hover) DesktopMaterial.Pill(g, m.Tonal, b);
+                bool on = item.@checked == true;
+                bool heart = item.actionId == "favorite";
+                DesktopPopupDrawing.Icon(g, item.actionId, new(b.X+10,b.Y+8,20,20), on || hover ? m.Primary : m.Muted);
+                if (heart) continue;
+                DesktopPopupDrawing.Text(g,item.label,13,hover ? m.OnTonal : m.Ink,new(b.X+42,b.Y,182,b.Height));
+                if (item.@checked.HasValue)
+                {
+                    DesktopMaterial.Pill(g,on ? m.Primary : m.Muted,new(230,b.Y+9,31,18));
+                    DesktopMaterial.Pill(g,on ? m.OnPrimary : m.Surface,new(on ? 246 : 233,b.Y+12,12,12));
+                }
+            }
+            g.Restore(saved);
+        }
+
         internal void Hide() { if (!IsVisible) return; _outside.Stop(); _window.Hide(); Hidden?.Invoke(); }
-        public void Dispose() { _outside.Stop(); _window.Dispose(); }
+        public void Dispose() { ++_generation; Cover?.Dispose(); _outside.Stop(); _window.Dispose(); }
     }
 }

@@ -22,6 +22,7 @@ namespace CelesteMusicPlayer
         {
             try
             {
+                if (IsPipeBridgeHeadless) { OpenDesktopPlayer(false); return; }
                 if (_miniPlayerWindow != null)
                 {
                     if (_miniPlayerWindow.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter

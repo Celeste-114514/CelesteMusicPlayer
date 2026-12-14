@@ -29,9 +29,15 @@ namespace CelesteMusicPlayer
         internal void StartPipeBridgeSession(string? pipeName, Action? onShutdownRequested = null)
         {
             _pipeBridge?.Dispose();
-            _pipeBridge = new CelestePipeBridgeServer(new LegacyWebPlayerServices(this), pipeName, onShutdownRequested);
+            _pipeBridge = new CelestePipeBridgeServer(new LegacyWebPlayerServices(this), pipeName, onShutdownRequested)
+            {
+                DesktopCommand = HandleDesktopCommand
+            };
             _pipeBridge.Start();
             RunPostLoadStartup(headless: true);
+            try { ApplyTaskbarPlayerPreference(); }
+            catch (Exception ex) { StartupLog.WriteException("Desktop.TaskbarStartup", ex); }
+            OpenMiniPlayerIfStartupEnabled();
         }
 
         internal void RestoreMainWindow()

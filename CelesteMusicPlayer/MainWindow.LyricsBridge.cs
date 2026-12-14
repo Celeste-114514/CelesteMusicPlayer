@@ -59,7 +59,11 @@ namespace CelesteMusicPlayer
             }
 
             _desktopLyricsEnabled = enabled;
-            if (_desktopLyricsEnabled)
+            if (IsPipeBridgeHeadless)
+            {
+                SetMaterialLyrics(enabled);
+            }
+            else if (_desktopLyricsEnabled)
             {
                 EnsureDesktopLyricsWindow();
                 _desktopLyricsWindow!.SetLyrics(_lyricLines);

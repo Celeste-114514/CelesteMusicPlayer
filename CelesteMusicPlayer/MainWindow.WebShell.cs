@@ -40,7 +40,7 @@ namespace CelesteMusicPlayer
                 case "cycleOrder": CyclePlaybackOrderPublic(); break;
                 case "desktopLyrics": SetDesktopLyricsEnabled(!_desktopLyricsEnabled); break;
                 case "toggleTaskbarPlayer": ToggleTaskbarPlayer(); break;
-                case "unlockLyrics": _desktopLyricsWindow?.SetLocked(false); break;
+                case "unlockLyrics": UnlockDesktopLyrics(); break;
                 default: throw new ArgumentException("未知的播放栏操作。");
             }
         }

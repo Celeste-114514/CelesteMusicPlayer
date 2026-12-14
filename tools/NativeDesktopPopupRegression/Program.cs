@@ -32,12 +32,79 @@ internal static class Program
         Check(keys==2&&paints==1&&failure==null,"Native key/close/paint dispatch failed: "+failure);
         TestMenu();
         TestTaskbar();
+        TestMaterial();
         int before=GetGuiResources(Process.GetCurrentProcess().Handle,0);
         for(int i=0;i<40;i++){using var item=new NativeDesktopPopup(false); SendMessageW(item.Handle,0xf,0,0);}
         int after=GetGuiResources(Process.GetCurrentProcess().Handle,0);
         Check(after<=before+3,$"GDI objects leaked: {before} -> {after}");
         Console.WriteLine($"PASS: actual hidden HWND input/paint, menu -> command adapter, DPI/fit geometry, disabled/unknown/separator guards, keyboard and resource release; cold native HWND {coldMs}ms, GDI {before}->{after}");
     }
+    private static void TestMaterial()
+    {
+        var owner = new MainWindow { IsPipeBridgeHeadless=true, LyricsLocked=true };
+        using var menu = new TrayMenuWindow { Material=true, Track=owner.Capture() };
+        using var taskbar=new TaskbarPlayerWindow(owner,true);
+        var nativeBar=(NativeDesktopPopup)typeof(TaskbarPlayerWindow).GetField("_window",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(taskbar)!;
+        typeof(TaskbarPlayerWindow).GetField("_state",BindingFlags.NonPublic|BindingFlags.Instance)!.SetValue(taskbar,owner.Capture());
+        using(var bmp=new Bitmap(360,48))
+        {
+            using(var g=Graphics.FromImage(bmp)) {g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;nativeBar.Paint!(g,360,48);}
+            bmp.Save("outputs/material-taskbar.png");
+        }
+        var items=TrayMenuModel.Build(owner,null);
+        menu.UpdateContent(items,new(),"material");
+        var native=(NativeDesktopPopup)typeof(TrayMenuWindow).GetField("_window",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(menu)!;
+        var boxes=(RectangleF[])typeof(TrayMenuWindow).GetField("_boxes",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(menu)!;
+        var commands=new TrayCommandAdapter(owner);
+        menu.Invoked+=action=>commands.Invoke(action);
+        foreach (string action in new[]{"previous","togglePlay","next","showMini","showScattered","toggleTheme","unlockLyrics","toggleTaskbarPlayer","favorite"})
+        {
+            var r=boxes[items.FindIndex(x=>x.actionId==action)];
+            Click(native,r.X+r.Width/2,r.Y+r.Height/2);
+            Check(owner.LastAction==action, "Material tray dispatch "+action);
+        }
+        int height=(int)boxes.Last().Bottom+8;
+        using(var bmp=new Bitmap(282,height))
+        {
+            using(var g=Graphics.FromImage(bmp)) {g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;native.Paint!(g,282,height);}
+            bmp.Save("outputs/material-tray.png");
+        }
+        foreach(bool quick in new[]{true,false})
+        {
+            using var deck=new MaterialPlayerDeck(owner,quick);
+            using var bitmap=new Bitmap(deck.Width,deck.Height);
+            deck.DrawToBitmap(bitmap,deck.ClientRectangle);
+            bitmap.Save(quick?"outputs/quick.png":"outputs/mini.png");
+            if(quick)
+            {
+                var more=(System.Windows.Forms.ContextMenuStrip)typeof(MaterialPlayerDeck).GetField("_moreMenu",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(deck)!;
+                var properties=typeof(MaterialPlayerDeck).GetNestedType("TrackPropertiesDialog",BindingFlags.NonPublic)!;
+                using var dialog=(System.Windows.Forms.Form)Activator.CreateInstance(properties,new PlaylistItem(),TimeSpan.FromSeconds(247))!;
+                var values=dialog.Controls.OfType<System.Windows.Forms.TableLayoutPanel>().Single()
+                    .Controls.OfType<System.Windows.Forms.TextBox>().Select(c=>c.Text).ToArray();
+                Check(values.Contains("落日航线") && values.Contains("demo.flac") && values.Contains("FLAC"),
+                    "Property dialog missing metadata, path or format");
+                Check(more.Items[0].Text!.Contains("属性") && more.Items[1].Text!.Contains("所在位置"), "Missing file actions");
+            }
+            deck.Close();
+        }
+        var frame=DesktopLyricFrame.Resolve(TestLines.Lines,88,203,"word","translation",true,true,"");
+        Check(DesktopLyricFrame.ToLrc(TestLines.Lines).Contains("[01:26.000]星<00:04.000>光"),"Enhanced LRC serialization");
+        Check(frame.Text=="星光" && frame.Sub=="Starlight" && frame.Third=="Xing guang" && Math.Abs(frame.Fraction-.25)<.001,"Word timing/translation");
+        Check(DesktopLyricFrame.Resolve(TestLines.Lines,94,203,"line","previous",true,false,"").Sub=="星光","Previous original line");
+        Check(DesktopLyricFrame.Resolve(TestLines.Lines,0,203,"word","next",true,false,"前奏").Text=="前奏","Seek back");
+        using var overlay=new MaterialLyricsOverlay(owner,new());
+        overlay.ApplySettings(new());
+        overlay.SetLocked(true);
+        Check(overlay.IsLocked && (GetWindowLongW(overlay.Handle,-20)&32)!=0,"Click-through");
+        overlay.SetLocked(false);
+        Check(!overlay.IsLocked && (GetWindowLongW(overlay.Handle,-20)&32)==0,"Unlock");
+        var tick=typeof(MaterialLyricsOverlay).GetMethod("Tick",BindingFlags.NonPublic|BindingFlags.Instance)!;
+        tick.Invoke(overlay,null);
+        overlay.ApplySettings(new(){DesktopLyricDirection="Vertical"});
+        tick.Invoke(overlay,null);
+    }
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(nint hwnd,int index);
     private static void TestTaskbar()
     {
         var owner=new MainWindow();

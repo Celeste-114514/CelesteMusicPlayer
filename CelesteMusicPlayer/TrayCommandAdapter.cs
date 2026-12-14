@@ -26,10 +26,19 @@ namespace CelesteMusicPlayer
                         _owner.RestoreFromTray();
                         break;
                     case TrayMenuModel.Actions.ShowMini:
-                        _owner.ShowMiniPlayerWindow();
+                        _owner.ToggleTrayMini();
                         break;
                     case TrayMenuModel.Actions.ShowScattered:
                         _owner.ShowScatteredWindow();
+                        break;
+                    case TrayMenuModel.Actions.Theme:
+                        _owner.ToggleDesktopTheme();
+                        break;
+                    case TrayMenuModel.Actions.Taskbar:
+                        _owner.ToggleTaskbarPlayer();
+                        break;
+                    case TrayMenuModel.Actions.UnlockLyrics:
+                        _owner.UnlockDesktopLyrics();
                         break;
                     case TrayMenuModel.Actions.ToggleLyrics:
                         _owner.ToggleDesktopLyricsPublic();
