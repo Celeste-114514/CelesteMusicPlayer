@@ -4,6 +4,7 @@ import 'inline_choice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/ui_profile.dart';
+import '../models/symfonium_template.dart';
 import '../theme/symfonium_theme.dart';
 import '../widgets/artwork_generator.dart';
 
@@ -23,9 +24,12 @@ class _CenterState extends State<InterfaceCustomizerPage> {
   String message = '';
   String? appliedPresetId;
   final input = TextEditingController();
+  final qualityTemplateInput = TextEditingController();
+  String? qualityTemplateSynced;
   @override
   void dispose() {
     input.dispose();
+    qualityTemplateInput.dispose();
     super.dispose();
   }
 
@@ -38,6 +42,28 @@ class _CenterState extends State<InterfaceCustomizerPage> {
     }
   }
 
+  String qualityPreview(UiProfile p) {
+    final rendered = SymfoniumStringFormatter.format(
+        p.qualityBadgeTemplate, const {
+      'title': '示例曲目',
+      'artist': '示例艺术家',
+      'album': '示例专辑',
+      'codec': 'FLAC',
+      'bitdepth': 24,
+      'samplerate': 96000,
+      'bitrate': 4608,
+      'channels': 2,
+      'year': 2026,
+      'position': '01:23',
+      'duration': '04:56',
+      'remaining': '03:33',
+      'bool1': 'true',
+      'bool2': 'true',
+    }).replaceAll(RegExp(r'\s+'), ' ').trim();
+    return rendered.isEmpty ? 'Hi-Res · 24/96kHz（默认智能分级）' : rendered;
+  }
+
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller ?? UiProfileController.instance;
@@ -46,6 +72,15 @@ class _CenterState extends State<InterfaceCustomizerPage> {
         builder: (context, _) {
           final p = c.profile;
           final data = p.toJson();
+          if (qualityTemplateSynced != p.qualityBadgeTemplate) {
+            qualityTemplateSynced = p.qualityBadgeTemplate;
+            final nextTemplate = p.qualityBadgeTemplate;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && qualityTemplateInput.text != nextTemplate) {
+                qualityTemplateInput.text = nextTemplate;
+              }
+            });
+          }
           Widget range(String label, String key, double min, double max) =>
               Row(children: [
                 Text('$label  ${data[key].round()}'),
@@ -331,6 +366,9 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                           'surfaceMaterial',
                           ['solid', 'frosted', 'liquidGlass'],
                           ['纯色 Material 3', '柔和磨砂', '液态玻璃']),
+                      select('全局字体风格', 'fontFamilyChoice',
+                          ['system', 'sans', 'geometric', 'mono'],
+                          ['系统雅黑', '现代无衬线', '几何硬朗', '录音室等宽']),
                       Text('动效速度 ${p.motionSpeed.toStringAsFixed(1)}×'),
                       Slider(
                           value: p.motionSpeed,
@@ -470,8 +508,8 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                           child: const Text('重置主页布局'))
                     ]),
                   ],
-                  if (tab == 2)
-                    card('播放控件', [
+                  if (tab == 2) ...[
+                    card('悬浮底栏骨架', [
                       select('底栏布局模式', 'miniBarLayout', [
                         'pcStandard',
                         'topProgress',
@@ -482,14 +520,141 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                         'Symfonium 极简胶囊'
                       ]),
                       toggle('悬浮胶囊底栏', 'miniBarFloating'),
-                      range('底栏圆角', 'miniBarCornerRadius', 8, 32),
+                      range('底栏圆角', 'miniBarCornerRadius', 4, 64),
+                      range('底栏左右缩进', 'miniBarMarginH', 0, 180),
+                      select('胶囊进度样式', 'miniBarProgressStyle',
+                          ['fill', 'bottomLine', 'topLine', 'none'],
+                          ['动态填充', '底缘细线', '顶缘细线', '纯净隐藏']),
+                    ]),
+                    card('正在播放骨架与背景保护罩', [
+                      select('播放页分舱骨架', 'nowPlayingPaneLayout',
+                          ['twoPaneSwitch', 'threePaneStudio', 'centeredStack'],
+                          ['双舱封面切歌词', 'PC 三舱同屏工作台', '单列竖向居中']),
+                      range('左舱宽度占比 %', 'nowPlayingLeftPanePercent', 35, 58),
+                      select('播放页背景渲染', 'nowPlayingBgStyle',
+                          ['aurora', 'flatAccent', 'coverBlur', 'glow'],
+                          ['弥散光晕', '平面强调色', '真实封面模糊', '中心聚光辉光']),
+                      select('可读性保护遮罩', 'nowPlayingProtection',
+                          ['none', 'solid', 'verticalBottom', 'verticalTop'],
+                          ['无', '全屏压暗', '底部渐变压暗', '顶部渐变压暗']),
+                      range('遮罩浓度 %', 'nowPlayingProtectionOpacity', 0, 90),
                       select('进度条', 'seekBarStyle',
                           ['basic', 'wave', 'waveform'], ['基础', '波浪', '波形']),
                       toggle('封面旋转', 'nowPlayingCoverRotate'),
                       range('封面圆角 %', 'nowPlayingCoverRadius', 0, 50),
                       range('背景模糊', 'nowPlayingBgBlur', 0, 100),
-                      toggle('显示音质徽章', 'showAudioQualityBadge')
                     ]),
+                    card('播放页积木楼层编排', [
+                      ReorderableListView(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          buildDefaultDragHandles: false,
+                          onReorder: (a, b) {
+                            final list = p.nowPlayingBlockOrder.toList();
+                            if (b > a) b--;
+                            list.insert(b, list.removeAt(a));
+                            c.patch({'nowPlayingBlockOrder': list});
+                          },
+                          children: [
+                            for (final (i, id)
+                                in p.nowPlayingBlockOrder.indexed)
+                              ListTile(
+                                  key: ValueKey('block-${id}'),
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: IconButton(
+                                      tooltip:
+                                          '显隐 ${nowPlayingBlockLabels[id]}',
+                                      icon: Icon(p.nowPlayingHiddenBlocks
+                                              .contains(id)
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined),
+                                      onPressed: id == 'titleBlock' ||
+                                              id == 'mainControls'
+                                          ? null
+                                          : () {
+                                              final hidden = p
+                                                  .nowPlayingHiddenBlocks
+                                                  .toList();
+                                              if (hidden.contains(id)) {
+                                                hidden.remove(id);
+                                              } else {
+                                                hidden.add(id);
+                                              }
+                                              c.patch({
+                                                'nowPlayingHiddenBlocks':
+                                                    hidden
+                                              });
+                                            }),
+                                  title:
+                                      Text(nowPlayingBlockLabels[id] ?? id),
+                                  trailing: ReorderableDragStartListener(
+                                      index: i,
+                                      child:
+                                          const Icon(Icons.drag_handle))),
+                          ]),
+                      TextButton(
+                          onPressed: () => c.patch({
+                                'nowPlayingBlockOrder':
+                                    List.of(nowPlayingBlocks),
+                                'nowPlayingHiddenBlocks':
+                                    List.of(defaultNowPlayingHiddenBlocks),
+                              }),
+                          child: const Text('重置播放页积木顺序')),
+                    ]),
+                    card('原子插槽与动态音质公式', [
+                      select('主播放键外壳', 'mainControlButtonStyle',
+                          ['circleAccent', 'roundedOutline', 'minimalFlat'],
+                          ['圆形发光', '圆角描边块', '极简纯图标']),
+                      toggle('音质胶囊底板', 'qualityCapsulePill'),
+                      toggle('显示音质徽章', 'showAudioQualityBadge'),
+                      Wrap(spacing: 8, children: [
+                        for (final (label, template) in [
+                          ('默认智能分级', ''),
+                          (
+                            'Symphi 双胶囊完整规格',
+                            '{%|format.bitdepth>"16"%Hi-Res Lossless · %format.codec% (%format.bitdepth%-bit/%format.samplerate%kHz)}{%|format.bitdepth<="16"%CD Lossless · %format.codec%}'
+                          ),
+                          ('极简编码采样率', '%format.codec% · %format.samplerate%kHz'),
+                        ])
+                          ActionChip(
+                              label: Text(label),
+                              onPressed: () =>
+                                  c.patch({'qualityBadgeTemplate': template})),
+                      ]),
+                      TextFormField(
+                          controller: qualityTemplateInput,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                              labelText: '音质动态公式模板',
+                              hintText:
+                                  '留空使用默认智能分级，如 %format.codec% · %format.samplerate%kHz'),
+                          onChanged: (v) {
+                            qualityTemplateSynced = v;
+                            c.patch({'qualityBadgeTemplate': v});
+                          }),
+                      Text('公式预览：${qualityPreview(p)}'),
+                      Wrap(spacing: 8, children: [
+                        for (final action in nowPlayingActionPool)
+                          FilterChip(
+                              label:
+                                  Text(nowPlayingActionLabels[action] ?? action),
+                              selected:
+                                  p.nowPlayingBottomSlots.contains(action),
+                              onSelected: (on) {
+                                final slots =
+                                    p.nowPlayingBottomSlots.toList();
+                                if (on) {
+                                  if (!slots.contains(action)) {
+                                    slots.add(action);
+                                  }
+                                } else {
+                                  slots.remove(action);
+                                }
+                                c.patch({'nowPlayingBottomSlots': slots});
+                              }),
+                      ]),
+                    ]),
+                  ],
                   if (tab == 4)
                     card('实时预览', [
                       SizedBox(

@@ -776,6 +776,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                               floating: profile.miniBarFloating,
                               cornerRadius: profile.miniBarCornerRadius,
                               layout: profile.miniBarLayout,
+                              marginH: profile.miniBarMarginH,
+                              progressStyle: profile.miniBarProgressStyle,
                               palette: p,
                               client: _client,
                               playback: _playback,

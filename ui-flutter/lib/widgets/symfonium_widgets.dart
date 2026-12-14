@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -603,10 +604,14 @@ class SymfoniumFloatingBar extends StatefulWidget {
   final bool floating;
   final double cornerRadius;
   final String layout;
+  final double marginH;
+  final String progressStyle;
   const SymfoniumFloatingBar({
     this.floating = true,
     this.cornerRadius = 14,
     this.layout = 'pcStandard',
+    this.marginH = 10,
+    this.progressStyle = 'fill',
     super.key,
     required this.palette,
     required this.client,
@@ -662,32 +667,50 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
         },
       );
 
-  Widget _barShell({required double height, required Widget child}) => Padding(
-        padding: widget.floating
-            ? const EdgeInsets.fromLTRB(10, 4, 10, 8)
-            : EdgeInsets.zero,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(
-              widget.floating ? widget.cornerRadius : 0),
-          child: AnimatedContainer(
-            duration: CelesteMotion.standard,
-            curve: CelesteMotion.standardCurve,
-            height: height,
-            decoration: BoxDecoration(
-              color: widget.palette.barBg,
-              boxShadow: _hovered
-                  ? [
-                      BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.28),
-                          blurRadius: 16,
-                          offset: const Offset(0, 4))
-                    ]
-                  : const [],
-            ),
-            child: child,
+  Border? get _materialBorder {
+    final material = UiProfileController.instance.profile.surfaceMaterial;
+    if (material == 'solid') return null;
+    return Border.all(
+        color: Colors.white
+            .withValues(alpha: material == 'liquidGlass' ? 0.28 : 0.12));
+  }
+
+  Widget _barInsets(Widget child) {
+    if (!widget.floating) return child;
+    return LayoutBuilder(builder: (context, constraints) {
+      final available = constraints.maxWidth;
+      final maxMargin = available.isFinite
+          ? math.max(0.0, (available - 320) / 2)
+          : widget.marginH;
+      final margin = math.min(widget.marginH, maxMargin);
+      return Padding(
+          padding: EdgeInsets.fromLTRB(margin, 4, margin, 8), child: child);
+    });
+  }
+
+  Widget _barShell({required double height, required Widget child}) =>
+      _barInsets(ClipRRect(
+        borderRadius: BorderRadius.circular(
+            widget.floating ? widget.cornerRadius : 0),
+        child: AnimatedContainer(
+          duration: CelesteMotion.standard,
+          curve: CelesteMotion.standardCurve,
+          height: height,
+          decoration: BoxDecoration(
+            color: widget.palette.barBg,
+            border: _materialBorder,
+            boxShadow: _hovered
+                ? [
+                    BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4))
+                  ]
+                : const [],
           ),
+          child: child,
         ),
-      );
+      ));
 
   Widget _barTrackInfo(CoverImage cover, {bool showTime = false}) =>
       GestureDetector(
@@ -1023,11 +1046,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
             _seekHovered = false;
             _seekHoverRatio = null;
           }),
-          child: Padding(
-            padding: widget.floating
-                ? const EdgeInsets.fromLTRB(10, 4, 10, 8)
-                : EdgeInsets.zero,
-            child: LayoutBuilder(
+          child: _barInsets(LayoutBuilder(
               builder: (context, constraints) {
                 final totalWidth =
                     constraints.maxWidth.clamp(1.0, double.infinity);
@@ -1074,6 +1093,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                         height: 58,
                         decoration: BoxDecoration(
                           color: p.barBg,
+                          border: _materialBorder,
                           boxShadow: _hovered
                               ? [
                                   BoxShadow(
@@ -1087,25 +1107,40 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                         child: Stack(
                           children: [
                             // 1. 标志性动态取色进度背景填充（纯视觉，不抢点击）
-                            AnimatedFractionallySizedBox(
-                              duration: _dragRatio != null
-                                  ? Duration.zero
-                                  : CelesteMotion.fast,
-                              curve: CelesteMotion.standardCurve,
-                              alignment: Alignment.centerLeft,
-                              widthFactor:
-                                  hasTrack ? progress.clamp(0.02, 1.0) : 0.0,
-                              heightFactor: 1.0,
-                              child: AnimatedContainer(
-                                duration: CelesteMotion.emphasized,
+                            if (widget.progressStyle == 'fill')
+                              AnimatedFractionallySizedBox(
+                                duration: _dragRatio != null
+                                    ? Duration.zero
+                                    : CelesteMotion.fast,
                                 curve: CelesteMotion.standardCurve,
-                                decoration: BoxDecoration(
-                                  color: fillColor,
-                                  borderRadius: const BorderRadius.horizontal(
-                                      right: Radius.circular(10)),
+                                alignment: Alignment.centerLeft,
+                                widthFactor:
+                                    hasTrack ? progress.clamp(0.02, 1.0) : 0.0,
+                                heightFactor: 1.0,
+                                child: AnimatedContainer(
+                                  duration: CelesteMotion.emphasized,
+                                  curve: CelesteMotion.standardCurve,
+                                  decoration: BoxDecoration(
+                                    color: fillColor,
+                                    borderRadius:
+                                        const BorderRadius.horizontal(
+                                            right: Radius.circular(10)),
+                                  ),
                                 ),
                               ),
-                            ),
+                            if (widget.progressStyle == 'bottomLine' &&
+                                hasTrack)
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                height: 3,
+                                child: FractionallySizedBox(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: progress.clamp(0.0, 1.0),
+                                  child: Container(color: accentColor),
+                                ),
+                              ),
                             // 2. 主体内容区：点击任意空白/封面/歌名 → 纯粹打开全屏「正在播放」页
                             Padding(
                               padding: const EdgeInsets.only(top: 5),
@@ -1366,7 +1401,12 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                                           heightFactor: 1.0,
                                           child: Container(
                                             decoration: BoxDecoration(
-                                              color: accentColor,
+                                              color: widget.progressStyle ==
+                                                          'fill' ||
+                                                      widget.progressStyle ==
+                                                          'topLine'
+                                                  ? accentColor
+                                                  : Colors.transparent,
                                               borderRadius:
                                                   const BorderRadius.horizontal(
                                                       right:
@@ -1386,8 +1426,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                   ],
                 );
               },
-            ),
-          ),
+          )),
         ));
   }
 }

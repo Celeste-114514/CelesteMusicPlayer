@@ -20,6 +20,54 @@ const navigationLabels = {
   'settings': '设置'
 };
 const sectionStyles = ['grid', 'bigCard', 'banner', 'strip', 'list'];
+const nowPlayingBlocks = [
+  'topBar',
+  'titleBlock',
+  'qualityCapsule',
+  'seekBar',
+  'mainControls',
+  'volumeBar',
+  'bottomBar'
+];
+const nowPlayingBlockLabels = {
+  'topBar': '顶栏来源信息',
+  'titleBlock': '曲目标题与收藏',
+  'qualityCapsule': '独立音质胶囊行',
+  'seekBar': '进度波形与时间',
+  'mainControls': '五键主播控排',
+  'volumeBar': '常驻音量滑块',
+  'bottomBar': '快捷功能工具栏'
+};
+const nowPlayingActionPool = [
+  'sleep',
+  'output',
+  'quality',
+  'queue',
+  'lyrics',
+  'dsp',
+  'volume',
+  'favorite'
+];
+const nowPlayingActionLabels = {
+  'sleep': '睡眠定时',
+  'output': '音频输出',
+  'quality': '音质详情',
+  'queue': '播放队列',
+  'lyrics': '实时歌词',
+  'dsp': '音效处理',
+  'volume': '音量控制',
+  'favorite': '红心收藏'
+};
+const defaultNowPlayingHiddenBlocks = ['topBar', 'qualityCapsule', 'volumeBar'];
+const defaultNowPlayingBottomSlots = [
+  'sleep',
+  'output',
+  'quality',
+  'queue',
+  'lyrics',
+  'dsp',
+  'volume'
+];
 
 class HomeSection {
   final String id, title, style, density;
@@ -100,9 +148,26 @@ class UiProfile {
       'lyricLineSpacing': 18,
       'seekBarStyle': 'waveform',
       'libraryCardDensity': 'standard',
+      'fontFamilyChoice': 'system',
+      'nowPlayingBgStyle': 'aurora',
+      'nowPlayingProtection': 'none',
+      'nowPlayingProtectionOpacity': 35,
+      'miniBarMarginH': 10,
+      'miniBarProgressStyle': 'fill',
+      'nowPlayingPaneLayout': 'twoPaneSwitch',
+      'nowPlayingLeftPanePercent': 48,
+      'nowPlayingBlockOrder': [...nowPlayingBlocks],
+      'nowPlayingHiddenBlocks': [...defaultNowPlayingHiddenBlocks],
+      'mainControlButtonStyle': 'circleAccent',
+      'qualityCapsulePill': false,
+      'qualityBadgeTemplate': '',
+      'topBarTitleTemplate': '正在播放 · %album%',
+      'nowPlayingBottomSlots': [...defaultNowPlayingBottomSlots],
       if (json['nowPlayingDiscStyle'] == 'square') ...{
-        'nowPlayingCoverRotate': false,
-        'nowPlayingCoverRadius': 5
+        if (!json.containsKey('nowPlayingCoverRotate'))
+          'nowPlayingCoverRotate': false,
+        if (!json.containsKey('nowPlayingCoverRadius'))
+          'nowPlayingCoverRadius': 5
       },
       ...json,
       if (json.containsKey('darkMode')) 'themeMode': json['darkMode'],
@@ -125,7 +190,10 @@ class UiProfile {
     choice('libraryCardDensity', ['compact', 'standard', 'comfortable']);
     for (final e in {
       'cornerRadius': (4, 20),
-      'miniBarCornerRadius': (8, 32),
+      'miniBarCornerRadius': (4, 64),
+      'miniBarMarginH': (0, 180),
+      'nowPlayingProtectionOpacity': (0, 90),
+      'nowPlayingLeftPanePercent': (35, 58),
       'nowPlayingCoverRadius': (0, 50),
       'nowPlayingBgBlur': (0, 100),
       'detailTwoPaneHeaderPercent': (30, 48),
@@ -147,6 +215,18 @@ class UiProfile {
     choice('detailHeaderStyle', ['standard', 'compact', 'immersive']);
     choice('nowPlayingDiscStyle', ['disc', 'square']);
     choice('generatedArtStyle', generatedArtStyles);
+    choice('fontFamilyChoice', ['system', 'sans', 'geometric', 'mono']);
+    choice('nowPlayingBgStyle', ['aurora', 'flatAccent', 'coverBlur', 'glow']);
+    choice('nowPlayingProtection',
+        ['none', 'solid', 'verticalBottom', 'verticalTop']);
+    choice('miniBarProgressStyle', ['fill', 'bottomLine', 'topLine', 'none']);
+    choice('nowPlayingPaneLayout',
+        ['twoPaneSwitch', 'threePaneStudio', 'centeredStack']);
+    choice('mainControlButtonStyle',
+        ['circleAccent', 'roundedOutline', 'minimalFlat']);
+    for (final key in ['qualityBadgeTemplate', 'topBarTitleTemplate']) {
+      if (d[key] is! String) throw FormatException('无效模板：$key');
+    }
     for (final key in [
       'dynamicNowPlayingColor',
       'miniBarFloating',
@@ -164,7 +244,8 @@ class UiProfile {
       'showStats',
       'centerGridText',
       'showItemCounts',
-      'detailDynamicColor'
+      'detailDynamicColor',
+      'qualityCapsulePill'
     ]) {
       if (d[key] is! bool) throw FormatException('无效开关：$key');
     }
@@ -205,6 +286,32 @@ class UiProfile {
       if (seen.add(s.id)) sections.add(s.toJson());
     }
     d['homeSections'] = sections;
+    final blockOrder = <String>[];
+    for (final id in d['nowPlayingBlockOrder'] as List) {
+      if (id is String &&
+          nowPlayingBlocks.contains(id) &&
+          !blockOrder.contains(id)) blockOrder.add(id);
+    }
+    for (final id in nowPlayingBlocks) {
+      if (!blockOrder.contains(id)) blockOrder.add(id);
+    }
+    d['nowPlayingBlockOrder'] = blockOrder;
+    final hiddenBlocks = <String>[];
+    for (final id in d['nowPlayingHiddenBlocks'] as List) {
+      if (id is String &&
+          nowPlayingBlocks.contains(id) &&
+          id != 'mainControls' &&
+          id != 'titleBlock' &&
+          !hiddenBlocks.contains(id)) hiddenBlocks.add(id);
+    }
+    d['nowPlayingHiddenBlocks'] = hiddenBlocks;
+    final bottomSlots = <String>[];
+    for (final id in d['nowPlayingBottomSlots'] as List) {
+      if (id is String &&
+          nowPlayingActionPool.contains(id) &&
+          !bottomSlots.contains(id)) bottomSlots.add(id);
+    }
+    d['nowPlayingBottomSlots'] = bottomSlots;
     final overrides = Map<String, dynamic>.from(d['artworkOverrides'] as Map);
     for (final entry in overrides.values) {
       final a = Map<String, dynamic>.from(entry as Map);
@@ -262,6 +369,35 @@ class UiProfile {
   double get lyricMainSize => _data['lyricMainSize'];
   double get lyricTranslationSize => _data['lyricTranslationSize'];
   double get lyricLineSpacing => _data['lyricLineSpacing'];
+  String get fontFamilyChoice => _data['fontFamilyChoice'];
+  String get nowPlayingBgStyle => _data['nowPlayingBgStyle'];
+  String get nowPlayingProtection => _data['nowPlayingProtection'];
+  double get nowPlayingProtectionOpacity =>
+      (_data['nowPlayingProtectionOpacity'] as num).toDouble();
+  double get miniBarMarginH => (_data['miniBarMarginH'] as num).toDouble();
+  String get miniBarProgressStyle => _data['miniBarProgressStyle'];
+  String get nowPlayingPaneLayout => _data['nowPlayingPaneLayout'];
+  double get nowPlayingLeftPanePercent =>
+      (_data['nowPlayingLeftPanePercent'] as num).toDouble();
+  List<String> get nowPlayingBlockOrder =>
+      List<String>.unmodifiable(_data['nowPlayingBlockOrder']);
+  List<String> get nowPlayingHiddenBlocks =>
+      List<String>.unmodifiable(_data['nowPlayingHiddenBlocks']);
+  List<String> get nowPlayingVisibleBlocks => [
+        for (final id in nowPlayingBlockOrder)
+          if (!nowPlayingHiddenBlocks.contains(id)) id
+      ];
+  String get mainControlButtonStyle => _data['mainControlButtonStyle'];
+  bool get qualityCapsulePill => _data['qualityCapsulePill'];
+  String get qualityBadgeTemplate => _data['qualityBadgeTemplate'];
+  String get topBarTitleTemplate => _data['topBarTitleTemplate'];
+  List<String> get nowPlayingBottomSlots =>
+      List<String>.unmodifiable(_data['nowPlayingBottomSlots']);
+  ThemeLayerView get themeLayer => ThemeLayerView(this);
+  MaterialLayerView get materialLayer => MaterialLayerView(this);
+  ShellLayerView get shellLayer => ShellLayerView(this);
+  LayoutOrderLayerView get layoutLayer => LayoutOrderLayerView(this);
+  SlotLayerView get slotLayer => SlotLayerView(this);
   String get darkMode => themeMode;
   int get accentSeed => seedColorValue;
   bool get highContrast => contrastLevel == 'high';
@@ -326,6 +462,70 @@ class UiProfile {
       };
 }
 
+/// 1F · 全局底盘层只读视图：主题、配色、字体与全局几何。
+class ThemeLayerView {
+  final UiProfile _p;
+  const ThemeLayerView(this._p);
+  String get themeMode => _p.themeMode;
+  String get colorSource => _p.colorSource;
+  int get seedColorValue => _p.seedColorValue;
+  String get paletteStyle => _p.paletteStyle;
+  String get contrastLevel => _p.contrastLevel;
+  String get fontFamilyChoice => _p.fontFamilyChoice;
+  double get cornerRadius => _p.cornerRadius;
+  double get motionSpeed => _p.motionSpeed;
+  bool get reducedMotion => _p.reducedMotion;
+}
+
+/// 2F · 材质与保护罩层只读视图：表面材质、播放页背景与可读性遮罩。
+class MaterialLayerView {
+  final UiProfile _p;
+  const MaterialLayerView(this._p);
+  String get surfaceMaterial => _p.surfaceMaterial;
+  String get nowPlayingBgStyle => _p.nowPlayingBgStyle;
+  String get nowPlayingProtection => _p.nowPlayingProtection;
+  double get nowPlayingProtectionOpacity => _p.nowPlayingProtectionOpacity;
+  double get nowPlayingBgBlur => _p.nowPlayingBgBlur;
+  bool get dynamicNowPlayingColor => _p.dynamicNowPlayingColor;
+}
+
+/// 3F · 窗口与导航骨架层只读视图：迷你底栏几何与播放页分舱。
+class ShellLayerView {
+  final UiProfile _p;
+  const ShellLayerView(this._p);
+  String get miniBarLayout => _p.miniBarLayout;
+  bool get miniBarFloating => _p.miniBarFloating;
+  double get miniBarCornerRadius => _p.miniBarCornerRadius;
+  double get miniBarMarginH => _p.miniBarMarginH;
+  String get miniBarProgressStyle => _p.miniBarProgressStyle;
+  bool get navOnRight => _p.navOnRight;
+  List<String> get navItems => _p.navItems;
+  String get nowPlayingPaneLayout => _p.nowPlayingPaneLayout;
+  double get nowPlayingLeftPanePercent => _p.nowPlayingLeftPanePercent;
+}
+
+/// 4F · 楼层积木排队层只读视图：播放页积木顺序与显隐。
+class LayoutOrderLayerView {
+  final UiProfile _p;
+  const LayoutOrderLayerView(this._p);
+  List<String> get blockOrder => _p.nowPlayingBlockOrder;
+  List<String> get hiddenBlocks => _p.nowPlayingHiddenBlocks;
+  List<String> get visibleBlocks => _p.nowPlayingVisibleBlocks;
+  List<HomeSection> get homeSections => _p.homeSections;
+}
+
+/// 5F · 原子插槽与动态公式层只读视图：主按钮外壳、音质模板与底栏工具槽。
+class SlotLayerView {
+  final UiProfile _p;
+  const SlotLayerView(this._p);
+  String get mainControlButtonStyle => _p.mainControlButtonStyle;
+  bool get qualityCapsulePill => _p.qualityCapsulePill;
+  String get qualityBadgeTemplate => _p.qualityBadgeTemplate;
+  String get topBarTitleTemplate => _p.topBarTitleTemplate;
+  List<String> get bottomSlots => _p.nowPlayingBottomSlots;
+  bool get showAudioQualityBadge => _p.showAudioQualityBadge;
+}
+
 /// 一键应用的内置风格预设：由用户提供的 7 份 Symfonium 设置 JSON 精准转化。
 /// 应用后仍可在自定义中心继续微调，或导出为 Celeste JSON 方案。
 class BuiltInThemePreset {
@@ -359,7 +559,17 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'lyricBold': true,
         'lyricCentered': true,
         'lyricKaraoke': true,
-        'lyricLineSpacing': 30
+        'lyricLineSpacing': 30,
+        'fontFamilyChoice': 'geometric',
+        'nowPlayingBgStyle': 'flatAccent',
+        'nowPlayingProtection': 'solid',
+        'nowPlayingProtectionOpacity': 40,
+        'nowPlayingCoverRadius': 3,
+        'nowPlayingCoverRotate': false,
+        'mainControlButtonStyle': 'roundedOutline',
+        'miniBarCornerRadius': 8,
+        'miniBarProgressStyle': 'bottomLine',
+        'nowPlayingHiddenBlocks': ['qualityCapsule']
       })),
   BuiltInThemePreset(
       id: 'deepSeaCapsule',
@@ -374,7 +584,27 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'miniBarLayout': 'symfoniumCompact',
         'miniBarFloating': true,
         'seekBarStyle': 'wave',
-        'lyricLineSpacing': 27
+        'lyricLineSpacing': 27,
+        'nowPlayingBgStyle': 'coverBlur',
+        'nowPlayingProtection': 'solid',
+        'nowPlayingProtectionOpacity': 47,
+        'nowPlayingCoverRadius': 4,
+        'nowPlayingCoverRotate': false,
+        'miniBarMarginH': 96,
+        'miniBarCornerRadius': 30,
+        'qualityCapsulePill': true,
+        'qualityBadgeTemplate':
+            '{%|format.bitdepth>"16"%Hi-Res Lossless · %format.codec% (%format.bitdepth%-bit/%format.samplerate%kHz)}{%|format.bitdepth<="16"%CD Lossless · %format.codec%}',
+        'nowPlayingBlockOrder': [
+          'qualityCapsule',
+          'titleBlock',
+          'seekBar',
+          'mainControls',
+          'bottomBar',
+          'topBar',
+          'volumeBar'
+        ],
+        'nowPlayingHiddenBlocks': ['topBar', 'volumeBar']
       })),
   BuiltInThemePreset(
       id: 'emeraldContrast',
@@ -390,7 +620,16 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'seekBarStyle': 'basic',
         'lyricCentered': true,
         'lyricKaraoke': true,
-        'lyricLineSpacing': 18
+        'lyricLineSpacing': 18,
+        'fontFamilyChoice': 'sans',
+        'paletteStyle': 'neutral',
+        'nowPlayingBgStyle': 'coverBlur',
+        'nowPlayingProtection': 'verticalBottom',
+        'nowPlayingProtectionOpacity': 55,
+        'nowPlayingCoverRadius': 4,
+        'nowPlayingCoverRotate': false,
+        'miniBarMarginH': 48,
+        'miniBarCornerRadius': 30
       })),
   BuiltInThemePreset(
       id: 'crimsonImmersive',
@@ -407,7 +646,16 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'lyricCentered': false,
         'lyricBold': true,
         'lyricKaraoke': true,
-        'lyricLineSpacing': 25
+        'lyricLineSpacing': 25,
+        'fontFamilyChoice': 'sans',
+        'nowPlayingBgStyle': 'coverBlur',
+        'nowPlayingProtection': 'solid',
+        'nowPlayingProtectionOpacity': 28,
+        'nowPlayingCoverRadius': 4,
+        'nowPlayingCoverRotate': false,
+        'miniBarFloating': false,
+        'mainControlButtonStyle': 'minimalFlat',
+        'nowPlayingHiddenBlocks': ['topBar', 'qualityCapsule']
       })),
   BuiltInThemePreset(
       id: 'stellarWaveform',
@@ -425,7 +673,26 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'miniBarLayout': 'symfoniumCompact',
         'lyricMainSize': 30,
         'lyricCentered': false,
-        'lyricLineSpacing': 25
+        'lyricLineSpacing': 25,
+        'fontFamilyChoice': 'sans',
+        'nowPlayingBgStyle': 'flatAccent',
+        'nowPlayingProtection': 'verticalBottom',
+        'nowPlayingProtectionOpacity': 75,
+        'nowPlayingCoverRadius': 4,
+        'nowPlayingCoverRotate': false,
+        'miniBarMarginH': 100,
+        'miniBarCornerRadius': 56,
+        'miniBarProgressStyle': 'none',
+        'nowPlayingBlockOrder': [
+          'titleBlock',
+          'topBar',
+          'seekBar',
+          'bottomBar',
+          'volumeBar',
+          'mainControls',
+          'qualityCapsule'
+        ],
+        'nowPlayingHiddenBlocks': ['qualityCapsule']
       })),
   BuiltInThemePreset(
       id: 'ultraBlackHalo',
@@ -441,7 +708,25 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'lyricMainSize': 21,
         'lyricCentered': true,
         'lyricKaraoke': true,
-        'lyricLineSpacing': 10
+        'lyricLineSpacing': 10,
+        'nowPlayingBgStyle': 'glow',
+        'nowPlayingProtection': 'verticalTop',
+        'nowPlayingProtectionOpacity': 35,
+        'nowPlayingCoverRadius': 7,
+        'nowPlayingCoverRotate': false,
+        'miniBarMarginH': 0,
+        'miniBarCornerRadius': 64,
+        'miniBarProgressStyle': 'none',
+        'nowPlayingBlockOrder': [
+          'topBar',
+          'titleBlock',
+          'bottomBar',
+          'seekBar',
+          'mainControls',
+          'volumeBar',
+          'qualityCapsule'
+        ],
+        'nowPlayingHiddenBlocks': ['volumeBar', 'qualityCapsule']
       })),
   BuiltInThemePreset(
       id: 'pureBlackHiFi',
@@ -459,7 +744,27 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'lyricBold': true,
         'lyricCentered': false,
         'lyricKaraoke': true,
-        'lyricLineSpacing': 33
+        'lyricLineSpacing': 33,
+        'fontFamilyChoice': 'sans',
+        'nowPlayingBgStyle': 'flatAccent',
+        'nowPlayingProtection': 'none',
+        'nowPlayingCoverRadius': 2,
+        'nowPlayingCoverRotate': false,
+        'mainControlButtonStyle': 'minimalFlat',
+        'miniBarMarginH': 40,
+        'miniBarCornerRadius': 62,
+        'miniBarProgressStyle': 'none',
+        'qualityCapsulePill': true,
+        'nowPlayingBlockOrder': [
+          'titleBlock',
+          'seekBar',
+          'mainControls',
+          'qualityCapsule',
+          'topBar',
+          'bottomBar',
+          'volumeBar'
+        ],
+        'nowPlayingHiddenBlocks': ['volumeBar']
       }))
 ];
 
@@ -548,7 +853,11 @@ class UiProfileController extends ChangeNotifier {
     dynamic unpack(dynamic v) {
       if (v is String &&
           (v.trimLeft().startsWith('{') || v.trimLeft().startsWith('[')))
-        return jsonDecode(v);
+        try {
+          return jsonDecode(v);
+        } catch (_) {
+          return v;
+        }
       return v;
     }
 
@@ -582,12 +891,18 @@ class UiProfileController extends ChangeNotifier {
         d = find(style['d'], 'lyrics.appearance');
     final player = find(i, 'now.playing.page.configuration');
     final mode = find(a, 'dark.mode');
-    if (['black', 'amoled', 'dark', 'light', 'system', 'auto'].contains(mode))
-      changes['themeMode'] = mode == 'black'
-          ? 'amoled'
-          : mode == 'auto'
-              ? 'system'
-              : mode;
+    const modeMap = {
+      'on': 'dark',
+      'dark': 'dark',
+      'off': 'light',
+      'light': 'light',
+      'black': 'amoled',
+      'amoled': 'amoled',
+      'auto_black': 'amoled',
+      'auto': 'system',
+      'system': 'system'
+    };
+    if (modeMap.containsKey(mode)) changes['themeMode'] = modeMap[mode];
     final seed = find(a, 'theme.color.seed');
     final color = int.tryParse('$seed') ??
         int.tryParse('$seed'.replaceFirst('#', ''), radix: 16);
@@ -596,12 +911,38 @@ class UiProfileController extends ChangeNotifier {
     final contrast = find(a, 'theme.color.contrast');
     if (contrast != null)
       changes['contrastLevel'] = contrast == 'high' ||
+              contrast == 'very.high' ||
               contrast == true ||
               (num.tryParse('$contrast') ?? 0) > 0
           ? 'high'
           : contrast == 'low'
               ? 'low'
               : 'normal';
+    final palette = find(a, 'theme.color.palette');
+    const paletteMap = {
+      'monochrome': 'monochrome',
+      'neutral': 'neutral',
+      'vibrant': 'vibrant',
+      'expressive': 'expressive',
+      'tonalspot': 'tonalSpot',
+      'fidelity': 'tonalSpot'
+    };
+    final paletteKey = '$palette'.toLowerCase();
+    if (paletteMap.containsKey(paletteKey))
+      changes['paletteStyle'] = paletteMap[paletteKey];
+    final npColorStyle = find(a, 'theme.color.now.playing.style');
+    if (npColorStyle == 'dominant' || npColorStyle == 'vibrant')
+      changes['dynamicNowPlayingColor'] = true;
+    final typography =
+        '${find(a, 'typography')} ${find(a, 'typography.custom')}';
+    if (typography.contains('Outfit')) {
+      changes['fontFamilyChoice'] = 'geometric';
+    } else if (typography.contains('Inter') ||
+        typography.contains('IBM Plex')) {
+      changes['fontFamilyChoice'] = 'sans';
+    } else if (typography.contains('Mono')) {
+      changes['fontFamilyChoice'] = 'mono';
+    }
     for (final (group, key, target) in [
       (a, 'theme.corner.size.custom', 'cornerRadius'),
       (player, 'cornerRadiusDp', 'miniBarCornerRadius'),
@@ -610,6 +951,12 @@ class UiProfileController extends ChangeNotifier {
     ]) {
       final n = num.tryParse('${find(group, key)}');
       if (n != null) changes[target] = n;
+    }
+    if (!changes.containsKey('cornerRadius')) {
+      const cornerEnum = {1: 6, 2: 12, 3: 16};
+      final legacy = num.tryParse('${find(a, 'theme.corner.size')}');
+      if (legacy != null && cornerEnum.containsKey(legacy.toInt()))
+        changes['cornerRadius'] = cornerEnum[legacy.toInt()];
     }
     for (final (group, key, target) in [
       (player, 'compact.layout.floating', 'miniBarFloating'),
@@ -627,10 +974,197 @@ class UiProfileController extends ChangeNotifier {
     final seek = find(player, 'seek.behavior.style');
     if (['basic', 'wave', 'waveform'].contains(seek))
       changes['seekBarStyle'] = seek;
+    final effect = find(style['d'], 'top.bar.background.effect') ??
+        find(style['d'], 'navigation.background.effect');
+    if (effect is Map) {
+      const materialMap = {
+        'GLASS': 'liquidGlass',
+        'BLUR': 'frosted',
+        'SOLID': 'solid'
+      };
+      if (materialMap.containsKey(effect['kind']))
+        changes['surfaceMaterial'] = materialMap[effect['kind']];
+    }
+    final portrait = player is Map ? unpack(player['portrait']) : null;
+    final legacyPortrait =
+        player is Map ? unpack(player['portraitConfiguration']) : null;
+    final compact = player is Map ? unpack(player['compact']) : null;
+    final legacyCompact =
+        player is Map ? unpack(player['compactConfiguration']) : null;
+    if (portrait is Map) {
+      final bg = unpack(portrait['background']);
+      if (bg is Map) {
+        const bgMap = {'flat': 'flatAccent', 'glow': 'glow'};
+        if (bgMap.containsKey(bg['style']))
+          changes['nowPlayingBgStyle'] = bgMap[bg['style']];
+        const protectionMap = {
+          'solid': 'solid',
+          'vertical-bottom': 'verticalBottom',
+          'vertical-top': 'verticalTop',
+          'none': 'none'
+        };
+        if (protectionMap.containsKey(bg['protection']))
+          changes['nowPlayingProtection'] = protectionMap[bg['protection']];
+        final opacity = num.tryParse('${bg['protectionTransparencyPercent']}');
+        if (opacity != null)
+          changes['nowPlayingProtectionOpacity'] = opacity.clamp(0, 90);
+      }
+    }
+    if (legacyPortrait is Map) {
+      final bgStyle = legacyPortrait['backgroundStyle'];
+      if (bgStyle == 11 || bgStyle == 12)
+        changes['nowPlayingBgStyle'] = 'coverBlur';
+      final protection = legacyPortrait['backgroundProtection'];
+      if (protection is num)
+        changes['nowPlayingProtection'] = protection > 0 ? 'solid' : 'none';
+      final opacity =
+          num.tryParse('${legacyPortrait['backgroundProtectionTransparency']}');
+      if (opacity != null)
+        changes['nowPlayingProtectionOpacity'] = opacity.clamp(0, 90);
+    }
+    final compactLayout = compact is Map ? unpack(compact['layout']) : null;
+    final margins = compactLayout is Map
+        ? unpack(compactLayout['margins'])
+        : legacyCompact is Map
+            ? unpack(legacyCompact['playerMargins'])
+            : null;
+    final horizontal = margins is Map
+        ? num.tryParse('${margins['horizontalDp'] ?? margins['horizontal']}')
+        : null;
+    if (horizontal != null)
+      changes['miniBarMarginH'] = (horizontal * 1.6).clamp(0, 180);
+    final compactCorner = compactLayout is Map
+        ? num.tryParse('${compactLayout['cornerRadiusDp']}')
+        : legacyCompact is Map
+            ? num.tryParse('${legacyCompact['playerCornerRadius']}')
+            : null;
+    if (compactCorner != null)
+      changes['miniBarCornerRadius'] = compactCorner.clamp(4, 64);
+    final floating = compactLayout is Map
+        ? compactLayout['floating']
+        : legacyCompact is Map
+            ? legacyCompact['floating']
+            : null;
+    if (floating is bool) changes['miniBarFloating'] = floating;
+    if (compact is Map) {
+      final progress = unpack(compact['progress']);
+      const progressMap = {
+        'fill': 'fill',
+        'top': 'topLine',
+        'bottom': 'bottomLine',
+        'disabled': 'none'
+      };
+      if (progress is Map && progressMap.containsKey(progress['style']))
+        changes['miniBarProgressStyle'] = progressMap[progress['style']];
+    } else if (legacyCompact is Map && legacyCompact['progressStyle'] == 3) {
+      changes['miniBarProgressStyle'] = 'none';
+    }
+    String? qualitySlotId;
+    var qualityTemplate = '';
+    if (portrait is Map) {
+      final controls = unpack(portrait['controls']);
+      final layout = controls is Map ? unpack(controls['layout']) : null;
+      final blockOrder = layout is Map ? layout['order'] : null;
+      final textSlots = controls is Map && controls['textSlots'] is List
+          ? controls['textSlots'] as List
+          : const [];
+      for (final raw in textSlots) {
+        final encoded = jsonEncode(raw);
+        if (encoded.contains('format.') &&
+            encoded.contains('"treatment":"filled')) {
+          final slot = unpack(raw);
+          final text = slot is Map ? unpack(slot['text']) : null;
+          final content = text is Map ? unpack(text['content']) : null;
+          qualitySlotId = slot is Map ? '${slot['identity']}' : null;
+          qualityTemplate =
+              content is Map ? '${content['customText'] ?? ''}' : '';
+          break;
+        }
+      }
+      if (blockOrder is List) {
+        final mapped = <String>[];
+        var titleSeen = false;
+        for (final entry in blockOrder) {
+          final id = '$entry';
+          String? block;
+          if (id == 'top-bar') {
+            block = 'topBar';
+          } else if (id == 'progress') {
+            block = 'seekBar';
+          } else if (id == 'main') {
+            block = 'mainControls';
+          } else if (id == 'volume') {
+            block = 'volumeBar';
+          } else if (id == 'bottom-bar') {
+            block = 'bottomBar';
+          } else if (id.startsWith('control-text.')) {
+            if (id == qualitySlotId) {
+              block = 'qualityCapsule';
+            } else if (!titleSeen) {
+              block = 'titleBlock';
+              titleSeen = true;
+            }
+          }
+          if (block != null && !mapped.contains(block)) mapped.add(block);
+        }
+        if (mapped.isNotEmpty) changes['nowPlayingBlockOrder'] = mapped;
+      }
+      final main = controls is Map ? controls['main'] : null;
+      if (main != null && jsonEncode(main).contains('filled-outline'))
+        changes['mainControlButtonStyle'] = 'roundedOutline';
+    }
+    num? coverPercent;
+    if (portrait is Map) {
+      final cover = unpack(portrait['cover']);
+      final presentation = cover is Map ? unpack(cover['presentation']) : null;
+      if (presentation is Map) {
+        final shape = unpack(presentation['shape']);
+        final playing = shape is Map ? unpack(shape['playing']) : null;
+        final corners = playing is Map ? unpack(playing['customCorners']) : null;
+        if (corners is Map)
+          coverPercent = num.tryParse('${corners['topStartPercent']}');
+      }
+      final rotation = presentation is Map
+          ? presentation['rotation'] ??
+              (cover is Map ? cover['rotation'] : null)
+          : null;
+      if (rotation == 'disabled') changes['nowPlayingCoverRotate'] = false;
+      if (rotation == 'enabled') changes['nowPlayingCoverRotate'] = true;
+    }
+    if (legacyPortrait is Map) {
+      coverPercent ??=
+          num.tryParse('${legacyPortrait['coverArtRoundedCornerPercent']}');
+      final rotation = legacyPortrait['coverArtRotation'];
+      if (rotation is num) changes['nowPlayingCoverRotate'] = rotation > 0;
+    }
+    if (coverPercent != null) {
+      final radius = coverPercent.clamp(0, 50);
+      changes['nowPlayingCoverRadius'] = radius;
+      changes['nowPlayingDiscStyle'] = radius == 50 ? 'disc' : 'square';
+    }
+    if (legacyPortrait is Map) {
+      final text1 = unpack(legacyPortrait['controlText1']);
+      if (text1 is Map) {
+        final custom = '${text1['customText'] ?? ''}';
+        if (text1['protection'] == 1 || custom.contains('%format.codec%'))
+          qualityTemplate = custom;
+      }
+    }
+    if (qualityTemplate.isNotEmpty) {
+      changes['qualityCapsulePill'] = true;
+      changes['nowPlayingHiddenBlocks'] = [
+        for (final id in profile.nowPlayingHiddenBlocks)
+          if (id != 'qualityCapsule') id
+      ];
+      changes['qualityBadgeTemplate'] = qualityTemplate
+          .replaceAll(RegExp(r'\\[nto]'), ' ')
+          .replaceAll('\n', ' ')
+          .trim();
+    }
     List<String> rows(String key) {
       final raw = find(i, key);
       return [
-        for (final row in raw is List ? raw : '$raw'.split(','))
+        for (final row in raw is List ? raw : '$raw'.split(RegExp('[;,]')))
           if (rowId(row) case final String id) id
       ];
     }

@@ -15,11 +15,13 @@ class SymfoniumPalette {
   final Color barBg;
   final Color defaultBarFill;
   final Color defaultBarAccent;
+  final String fontFamilyChoice;
 
   Color get border => muted.withValues(alpha: 0.22);
 
   const SymfoniumPalette({
     this.scheme,
+    this.fontFamilyChoice = 'system',
     required this.bg,
     required this.rail,
     required this.surfaceHigh,
@@ -96,6 +98,7 @@ class SymfoniumPalette {
       _ => 1.0
     };
     return SymfoniumPalette(
+        fontFamilyChoice: profile.fontFamilyChoice,
         scheme: c.copyWith(
             surface: profile.themeMode == 'amoled' ? Colors.black : c.surface),
         bg: profile.themeMode == 'amoled' ? Colors.black : c.surface,
@@ -110,19 +113,37 @@ class SymfoniumPalette {
         defaultBarFill: c.secondaryContainer,
         defaultBarAccent: c.onSecondaryContainer);
   }
-  ThemeData toTheme(Brightness brightness) => ThemeData(
-      useMaterial3: true,
-      brightness: brightness,
-      scaffoldBackgroundColor: bg,
-      colorScheme: scheme ??
-          ColorScheme.fromSeed(seedColor: accent, brightness: brightness)
-              .copyWith(
-                  primary: accent,
-                  onSurface: onBg,
-                  surface: bg,
-                  primaryContainer: tonal,
-                  onPrimaryContainer: tonalText),
-      fontFamily: 'Microsoft YaHei UI');
+  /// 1F · 字体族群：中文永远回退到雅黑，保证永不缺字。
+  (String, List<String>) get _fontFamily => switch (fontFamilyChoice) {
+        'sans' => (
+            'Segoe UI Variable',
+            ['Segoe UI', 'Inter', 'Microsoft YaHei UI']
+          ),
+        'geometric' => (
+            'Bahnschrift',
+            ['Outfit', 'Segoe UI', 'Microsoft YaHei UI']
+          ),
+        'mono' => ('Consolas', ['Microsoft YaHei UI']),
+        _ => ('Microsoft YaHei UI', ['Microsoft YaHei UI'])
+      };
+
+  ThemeData toTheme(Brightness brightness) {
+    final (family, fallback) = _fontFamily;
+    return ThemeData(
+        useMaterial3: true,
+        brightness: brightness,
+        scaffoldBackgroundColor: bg,
+        colorScheme: scheme ??
+            ColorScheme.fromSeed(seedColor: accent, brightness: brightness)
+                .copyWith(
+                    primary: accent,
+                    onSurface: onBg,
+                    surface: bg,
+                    primaryContainer: tonal,
+                    onPrimaryContainer: tonalText),
+        fontFamily: family,
+        fontFamilyFallback: fallback);
+  }
   static ThemeData buildTheme(Brightness brightness) {
     final p = brightness == Brightness.dark ? dark : light;
     return ThemeData(
