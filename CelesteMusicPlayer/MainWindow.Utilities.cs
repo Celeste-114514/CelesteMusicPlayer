@@ -542,22 +542,38 @@ namespace CelesteMusicPlayer
         }
         // 在资源管理器里定位文件（纯工具，2026-10-31 从 MainWindow.Misc.cs 搬来）
 
-        /// <summary>在资源管理器中选中并显示该文件。</summary>
+        /// <summary>在资源管理器中选中并显示该文件（自动规范化反斜杠；文件不在时打开其父目录，避免 Explorer 退回“文档”）。</summary>
         private static void OpenFileLocationInExplorer(string? filePath)
         {
-            if (string.IsNullOrWhiteSpace(filePath) || !System.IO.File.Exists(filePath))
-            {
-                return;
-            }
+            if (string.IsNullOrWhiteSpace(filePath)) return;
+            string full;
+            try { full = System.IO.Path.GetFullPath(filePath.Trim()); }
+            catch { return; }
 
             try
             {
-                Process.Start(new ProcessStartInfo
+                if (System.IO.File.Exists(full))
                 {
-                    FileName = "explorer.exe",
-                    Arguments = "/select,\"" + filePath + "\"",
-                    UseShellExecute = true
-                });
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = "/select,\"" + full + "\"",
+                        UseShellExecute = true
+                    });
+                }
+                else
+                {
+                    string? dir = System.IO.Path.GetDirectoryName(full);
+                    if (!string.IsNullOrWhiteSpace(dir) && System.IO.Directory.Exists(dir))
+                    {
+                        Process.Start(new ProcessStartInfo
+                        {
+                            FileName = "explorer.exe",
+                            Arguments = "\"" + dir + "\"",
+                            UseShellExecute = true
+                        });
+                    }
+                }
             }
             catch (Exception ex)
             {

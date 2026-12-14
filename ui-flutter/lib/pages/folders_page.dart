@@ -1,3 +1,5 @@
+import '../window/native_file_picker.dart';
+import '../widgets/compact_search_field.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../bridge/pipe_client.dart';
@@ -23,13 +25,15 @@ class FoldersPage extends StatefulWidget {
   final List<TrackItem> tracks;
   final VoidCallback onBack;
   final ValueChanged<int>? onRootCount;
+  final Future<void> Function()? onLibraryChanged;
   const FoldersPage(
       {super.key,
       required this.palette,
       required this.client,
       required this.tracks,
       required this.onBack,
-      this.onRootCount});
+      this.onRootCount,
+      this.onLibraryChanged});
   @override
   State<FoldersPage> createState() => _FoldersPageState();
 }
@@ -52,6 +56,26 @@ class _FoldersPageState extends State<FoldersPage> {
   void dispose() {
     _search.dispose();
     super.dispose();
+  }
+
+  Future<void> _addLocal({required bool folder}) async {
+    try {
+      if (folder) {
+        final path = await NativeFilePicker.folder('添加音乐文件夹');
+        if (path == null || !mounted) return;
+        await _command('add', {'path': path});
+      } else {
+        final paths = await NativeFilePicker.openMultiple(
+            '添加本地音乐文件', NativeFilePicker.audio);
+        if (paths.isEmpty || !mounted) return;
+        await _command('addFiles', {'paths': paths});
+      }
+      if (!mounted) return;
+      await widget.onLibraryChanged?.call();
+      if (mounted) await _load([]);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
   }
 
   Future<Map> _command(String operation,
@@ -169,7 +193,8 @@ class _FoldersPageState extends State<FoldersPage> {
       .toList();
   Future<void> _act(_FolderNode node, String action) => _run(() async {
         if (action == 'reveal') {
-          await Process.start('explorer.exe', [node.path]);
+          final winPath = node.path.replaceAll('/', '\\');
+          await Process.start('explorer.exe', [winPath]);
           return;
         }
         if (!_fallback) {
@@ -263,19 +288,32 @@ class _FoldersPageState extends State<FoldersPage> {
                 onPressed: () => _load(List.of(_trail)),
                 icon: const Icon(Icons.refresh))),
       if (_trail.isEmpty)
-        Align(
-            alignment: Alignment.centerRight,
-            child: IconButton(
-                tooltip: '刷新',
-                onPressed: () => _load([]),
-                icon: const Icon(Icons.refresh))),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 22),
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            children: [
+              OutlinedButton.icon(
+                  onPressed: _loading ? null : () => _addLocal(folder: true),
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                  label: const Text('添加文件夹')),
+              OutlinedButton.icon(
+                  onPressed: _loading ? null : () => _addLocal(folder: false),
+                  icon: const Icon(Icons.audio_file_outlined),
+                  label: const Text('添加音乐文件')),
+              IconButton(
+                  tooltip: '??',
+                  onPressed: () => _load([]),
+                  icon: const Icon(Icons.refresh)),
+            ],
+          ),
+        ),
       Padding(
           padding: const EdgeInsets.symmetric(horizontal: 22),
-          child: TextField(
+          child: CompactSearchField(
               controller: _search,
-              style: TextStyle(color: p.onBg),
-              decoration: const InputDecoration(
-                  hintText: '过滤当前文件夹', prefixIcon: Icon(Icons.search)),
+              hint: '过滤当前文件夹',
               onChanged: (v) => setState(() => _query = v))),
       if (_fallback)
         Padding(
@@ -294,6 +332,8 @@ class _FoldersPageState extends State<FoldersPage> {
                       child: Text('此目录没有可显示的音乐或子文件夹',
                           style: TextStyle(color: p.muted)))
                   : ListView.builder(
+                      padding: EdgeInsets.only(
+                          bottom: MediaQuery.paddingOf(context).bottom),
                       itemCount: nodes.length,
                       itemBuilder: (context, i) {
                         final n = nodes[i];

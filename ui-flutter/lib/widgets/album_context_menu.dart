@@ -171,12 +171,23 @@ Future<void> showAlbumContextMenu(
           'value': !liked
         })) toast(liked ? '已取消喜欢专辑' : '已喜欢专辑');
       case 'reveal':
-        final path = album.tracks.firstOrNull?.filePath ?? '';
-        if (path.isEmpty) {
+        final first = album.tracks.firstOrNull;
+        if (first == null || first.filePath.isEmpty) {
           toast('专辑没有本地文件');
           return;
         }
-        await Process.start('explorer.exe', ['/select,$path']);
+        // 交由 C# 后端用 /select,"<fullPath>" 精确打开资源管理器，避免 Dart 给 /select,path 整体加引号导致 Explorer 退回「文档」
+        if (first.id.isNotEmpty) {
+          await command('trackAction', {
+            'operation': 'reveal',
+            'trackIds': [first.id],
+          });
+        } else {
+          final winPath = first.filePath.replaceAll('/', '\\');
+          final sep = winPath.lastIndexOf('\\');
+          final dir = sep > 0 ? winPath.substring(0, sep) : winPath;
+          await Process.start('explorer.exe', [dir]);
+        }
       case 'tags':
         openTagEditor(context, client, album.tracks);
       case 'copyTitle':

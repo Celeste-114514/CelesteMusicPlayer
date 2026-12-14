@@ -558,11 +558,15 @@ namespace CelesteMusicPlayer
 
             // 直接复用 P2 统一 SQLite 元数据索引（零磁盘重开）
             var metaBatch = UnifiedMetadataCache.GetCachedBatch(paths);
-            // 若有尚未写入统一元数据索引的本地曲目，后台低优先级补齐真实编码（区分 ALAC/AAC）、位深与采样率。
+            // 若有尚未写入统一元数据索引的本地曲目，或 ALAC/M4A 缺少真实位深/采样率（TagLib# 旧缓存），后台秒级补齐。
             var missingSpecPaths = new List<string>();
             foreach (var p in paths)
             {
-                if (!metaBatch.ContainsKey(p)) missingSpecPaths.Add(p);
+                if (!metaBatch.TryGetValue(p, out var snap) ||
+                    (UnifiedMetadataCache.IsM4aOrAlac(p, snap.Codec) && (snap.BitsPerSample <= 0 || snap.SampleRate < 8000)))
+                {
+                    missingSpecPaths.Add(p);
+                }
             }
             if (missingSpecPaths.Count > 0) ScheduleAudioSpecsBackfill(missingSpecPaths);
             // 收藏状态整表只读一次，避免逐首查盘（与 WebHomeService 的 PersistenceKey 口径一致）。
@@ -629,14 +633,22 @@ namespace CelesteMusicPlayer
                         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
                         try
                         {
-                            UnifiedMetadataCache.GetOrRead(path);
+                            if (UnifiedMetadataCache.IsM4aOrAlac(path, null) &&
+                                UnifiedMetadataCache.TryReadAlacSpecificConfig(path, out int ab, out int asr, out int ach, out int akbps))
+                            {
+                                UnifiedMetadataCache.UpdateAudioSpecs(path, asr, ab, akbps, ach, "alac");
+                            }
+                            else
+                            {
+                                UnifiedMetadataCache.GetOrRead(path);
+                            }
                             probed++;
                         }
                         catch { }
-                        if (probed > 0 && probed % 120 == 0)
+                        if (probed > 0 && probed % 400 == 0)
                         {
                             PushEvent("library.updated");
-                            Thread.Sleep(25);
+                            Thread.Sleep(15);
                         }
                     }
                     if (probed > 0 && !_disposed && !_cts.IsCancellationRequested)

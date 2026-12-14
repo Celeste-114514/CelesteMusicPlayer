@@ -385,7 +385,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     final rate = (a['sampleRate'] as num?)?.toInt() ?? 0;
     final kbps = (a['kbps'] as num?)?.toInt() ?? 0;
     if ('$a'.toUpperCase().contains('DSD')) return 'DSD';
-    if (bits >= 24 || rate > 48000) {
+    if (bits >= 24 && rate >= 96000) {
       final khz = rate / 1000.0;
       final khzStr = khz == khz.roundToDouble()
           ? '${khz.toInt()}kHz'
@@ -530,7 +530,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     final rate = (audio['sampleRate'] as num?)?.toInt() ?? 0;
     final kbps = (audio['kbps'] as num?)?.toInt() ?? 0;
     final khz = _khzText(rate);
-    final hiRes = bits >= 24 || rate > 48000;
+    final hiRes = bits >= 24 && rate >= 96000;
     if (codec.isNotEmpty) {
       if (bits > 0 && khz.isNotEmpty) {
         return compact ? '$codec · $khz' : '$codec $bits/$khz';
@@ -554,7 +554,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     final bits = (audio['bitDepth'] as num?)?.toInt() ?? 0;
     final rate = (audio['sampleRate'] as num?)?.toInt() ?? 0;
     final khz = _khzText(rate);
-    final hiRes = bits >= 24 || rate > 48000 || upper.contains('DSD');
+    final hiRes = (bits >= 24 && rate >= 96000) || upper.contains('DSD');
     if (upper.contains('DSD')) return 'DSD ✦ HI-RES';
     final spec = bits > 0 && khz.isNotEmpty
         ? '$bits/$khz'
@@ -4395,8 +4395,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     if (audio != null) {
       if ('$audio'.toUpperCase().contains('DSD')) {
         badgeLabel = 'DSD';
-      } else if (((audio['bitDepth'] as num?) ?? 0) >= 24 ||
-          ((audio['sampleRate'] as num?) ?? 0) > 48000) {
+      } else if (((audio['bitDepth'] as num?) ?? 0) >= 24 &&
+          ((audio['sampleRate'] as num?) ?? 0) >= 96000) {
         badgeLabel = 'HR';
       }
     }

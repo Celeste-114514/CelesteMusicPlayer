@@ -730,13 +730,14 @@ namespace CelesteMusicPlayer
                 if (prop?.GetValue(_output) is NAudio.Wave.WaveFormat wf && wf != null)
                 {
                     int bits = wf.BitsPerSample;
-                    // 24bit 可能实际是 IeeeFloat/32；对 DoP/独占显示核心格式
-                    ActualOutputFormat = wf.SampleRate + "hz / " + bits + "bit / " + wf.Channels + " 声道";
-                    // ASIO 24-in-32 扩容会话：设备端显示的是 32bit 容器，据实标注容器性质
-                    // （规格显示必须真实：源 24bit 左对齐装进 32bit，样本值逐位一致，非原生 32bit 音质）
+                    // ASIO 24-in-32 扩容会话：源 24bit 左对齐装进 32bit 容器，样本值逐位一致，优先展示真实 24bit
                     if (_asioWiden24 && bits == 32)
                     {
-                        ActualOutputFormat += "（24-in-32 容器：源 24bit 左对齐装入，样本值逐位一致）";
+                        ActualOutputFormat = wf.SampleRate + "Hz / 24bit（ASIO 32bit 容器）/ " + wf.Channels + " 声道";
+                    }
+                    else
+                    {
+                        ActualOutputFormat = wf.SampleRate + "Hz / " + bits + "bit / " + wf.Channels + " 声道";
                     }
                     // 结构化：共享/ASIO 路径的设备端格式（NAudio WasapiOut.OutputWaveFormat）。
                     // 徽标对共享模式另有"系统混音器"一等判定；ASIO 取不到该属性时保持 null（待播放确认，不假设直通）。
