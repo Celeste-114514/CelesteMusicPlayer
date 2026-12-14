@@ -580,7 +580,9 @@ namespace CelesteMusicPlayer
                     year = t.Year,
                     genre = t.Genre ?? string.Empty,
                     filePath = t.FilePath ?? string.Empty,
-                    codec = meta?.Codec ?? string.Empty,
+                    codec = !string.IsNullOrWhiteSpace(meta?.Codec)
+                        ? meta!.Codec
+                        : InferCodecFromPath(t.FilePath),
                     bits = meta?.BitsPerSample ?? 0,
                     sampleRate = meta?.SampleRate ?? 0,
                     bitrate = meta?.BitrateKbps ?? 0,
@@ -603,6 +605,34 @@ namespace CelesteMusicPlayer
 
         private static bool IsTrackFavorite(Dictionary<string, TrackStatsEntry> stats, PlaylistItem track)
             => TryGetTrackStats(stats, track)?.IsFavorite ?? false;
+
+        private static string InferCodecFromPath(string? filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return string.Empty;
+            string ext = Path.GetExtension(filePath).TrimStart('.').ToUpperInvariant();
+            return ext switch
+            {
+                "FLAC" => "FLAC",
+                "WAV" => "WAV",
+                "DSF" => "DSF",
+                "DFF" => "DFF",
+                "MP3" => "MP3",
+                "M4A" => "M4A",
+                "MP4" => "MP4",
+                "AAC" => "AAC",
+                "OGG" => "OGG",
+                "OPUS" => "OPUS",
+                "APE" => "APE",
+                "WV" => "WV",
+                "TTA" => "TTA",
+                "AIFF" or "AIF" => "AIFF",
+                "WMA" => "WMA",
+                "MPC" => "MPC",
+                "TAK" => "TAK",
+                "ALAC" => "ALAC",
+                _ => ext
+            };
+        }
 
         private static TrackStatsEntry? TryGetTrackStats(Dictionary<string, TrackStatsEntry> stats, PlaylistItem track)
         {

@@ -2045,6 +2045,7 @@ class TracksListPage extends StatefulWidget {
   final String title;
   final IconData icon;
   final bool preserveOrder;
+  final bool showPlayCount;
   final String currentTrackId;
   final VoidCallback onBack;
   final ValueChanged<TrackItem> onPlayTrack;
@@ -2059,6 +2060,7 @@ class TracksListPage extends StatefulWidget {
     this.icon = Icons.music_note_rounded,
     required this.currentTrackId,
     this.preserveOrder = false,
+    this.showPlayCount = false,
     required this.onBack,
     required this.onPlayTrack,
     required this.onPlayTracks,
@@ -2208,8 +2210,33 @@ class _TracksListPageState extends State<TracksListPage> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: p.muted, fontSize: 12),
                     ),
-                    trailing: Text(fmtDuration(t.duration),
-                        style: TextStyle(color: p.muted, fontSize: 12)),
+                    trailing: widget.showPlayCount
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: p.accent.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '${t.playCount} 次播放',
+                                  style: TextStyle(
+                                    color: p.accent,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(fmtDuration(t.duration),
+                                  style: TextStyle(color: p.muted, fontSize: 12)),
+                            ],
+                          )
+                        : Text(fmtDuration(t.duration),
+                            style: TextStyle(color: p.muted, fontSize: 12)),
                     onTap: () => widget.onPlayTrack(t),
                   ));
             },

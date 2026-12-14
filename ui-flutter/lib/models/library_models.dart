@@ -96,15 +96,27 @@ class TrackItem {
     'MP4'
   };
 
+  String get effectiveCodec {
+    final trimmed = codec.trim().toUpperCase();
+    if (trimmed.isNotEmpty) return trimmed;
+    final path = filePath.trim();
+    if (path.isEmpty) return '';
+    final dot = path.lastIndexOf('.');
+    if (dot < 0 || dot + 1 >= path.length) return '';
+    final ext = path.substring(dot + 1).trim().toUpperCase();
+    if (ext.contains('\\') || ext.contains('/') || ext.length > 8) return '';
+    return ext;
+  }
+
   bool get isDsd {
-    final upper = codec.toUpperCase();
+    final upper = effectiveCodec;
     return upper.contains('DSD') ||
         upper.contains('DSF') ||
         upper.contains('DFF') ||
         sampleRate >= 2822400;
   }
 
-  bool get isLossless => isDsd || _losslessCodecs.contains(codec.toUpperCase());
+  bool get isLossless => isDsd || _losslessCodecs.contains(effectiveCodec);
 
   bool get isHiRes =>
       isDsd || (isLossless && (bits >= 24 || sampleRate > 48000));
@@ -113,7 +125,7 @@ class TrackItem {
     if (isDsd) return 'DSD 母带';
     if (isHiRes) return 'Hi-Res 无损';
     if (isLossless) return 'CD 无损';
-    if (_lossyCodecs.contains(codec.toUpperCase())) return '有损音频';
+    if (_lossyCodecs.contains(effectiveCodec)) return '有损音频';
     return '其他规格';
   }
 

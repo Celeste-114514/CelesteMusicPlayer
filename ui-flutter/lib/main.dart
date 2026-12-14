@@ -677,40 +677,78 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     );
 
     // 2. 聚合专辑艺术家 & 所有艺术家
-    // 专辑艺术家直接按专辑归组，确保每位专辑艺术家都有真实专辑且不会泄漏单曲合作歌手。
-    final albumArtistMap = <String, List<AlbumGroup>>{};
-    for (final album in albums) {
-      final name = album.artist.trim().isEmpty ? '未知艺术家' : album.artist.trim();
-      albumArtistMap.putIfAbsent(name, () => []).add(album);
+    // 专辑艺术家严格读取音频自身的 albumArtist 标签（不把仅出现在单曲 artist 里的合作歌手混进来）；
+    // 仅当整个曲库没有任何曲目填写 albumArtist 标签时（如旧单测数据）才回退到专辑归组。
+    final taggedAlbumArtistTracks = <String, List<TrackItem>>{};
+    final canonicalDisplayName = <String, String>{};
+    for (final t in tracks) {
+      final raw = t.albumArtist.trim();
+      if (raw.isEmpty || raw == '未知艺术家') continue;
+      final key = raw.toLowerCase();
+      canonicalDisplayName.putIfAbsent(key, () => raw);
+      taggedAlbumArtistTracks.putIfAbsent(key, () => []).add(t);
     }
-    final albumArtists = albumArtistMap.entries.map((e) {
-      final artistAlbums = e.value;
-      final mergedTracks = <TrackItem>[];
-      final seenTrackIds = <String>{};
-      for (final album in artistAlbums) {
-        for (final track in album.tracks) {
-          if (track.id.isEmpty || seenTrackIds.add(track.id)) {
-            mergedTracks.add(track);
+
+    final List<ArtistGroup> albumArtists;
+    if (taggedAlbumArtistTracks.isNotEmpty) {
+      albumArtists = taggedAlbumArtistTracks.entries.map((e) {
+        final key = e.key;
+        final name = canonicalDisplayName[key]!;
+        final ts = e.value;
+        final artistAlbums = albums.where((album) {
+          return album.tracks
+              .any((t) => t.albumArtist.trim().toLowerCase() == key);
+        }).toList();
+        final coverTrackId = artistAlbums
+            .map((a) => a.coverTrackId)
+            .firstWhere((id) => id.trim().isNotEmpty,
+                orElse: () => ts
+                    .map((t) => t.id)
+                    .firstWhere((id) => id.trim().isNotEmpty,
+                        orElse: () => ''));
+        return ArtistGroup(
+          name: name,
+          coverTrackId: coverTrackId,
+          albums: artistAlbums,
+          tracks: ts,
+        );
+      }).toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    } else {
+      final albumArtistMap = <String, List<AlbumGroup>>{};
+      for (final album in albums) {
+        final name = album.artist.trim().isEmpty ? '未知艺术家' : album.artist.trim();
+        albumArtistMap.putIfAbsent(name, () => []).add(album);
+      }
+      albumArtists = albumArtistMap.entries.map((e) {
+        final artistAlbums = e.value;
+        final mergedTracks = <TrackItem>[];
+        final seenTrackIds = <String>{};
+        for (final album in artistAlbums) {
+          for (final track in album.tracks) {
+            if (track.id.isEmpty || seenTrackIds.add(track.id)) {
+              mergedTracks.add(track);
+            }
           }
         }
-      }
-      final coverAlbum = artistAlbums.firstWhere(
-        (a) => a.coverTrackId.trim().isNotEmpty,
-        orElse: () => artistAlbums.first,
-      );
-      final coverTrackId = coverAlbum.coverTrackId.trim().isNotEmpty
-          ? coverAlbum.coverTrackId
-          : mergedTracks
-              .map((t) => t.id)
-              .firstWhere((id) => id.trim().isNotEmpty, orElse: () => '');
-      return ArtistGroup(
-        name: e.key,
-        coverTrackId: coverTrackId,
-        albums: artistAlbums,
-        tracks: mergedTracks,
-      );
-    }).toList()
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        final coverAlbum = artistAlbums.firstWhere(
+          (a) => a.coverTrackId.trim().isNotEmpty,
+          orElse: () => artistAlbums.first,
+        );
+        final coverTrackId = coverAlbum.coverTrackId.trim().isNotEmpty
+            ? coverAlbum.coverTrackId
+            : mergedTracks
+                .map((t) => t.id)
+                .firstWhere((id) => id.trim().isNotEmpty, orElse: () => '');
+        return ArtistGroup(
+          name: e.key,
+          coverTrackId: coverTrackId,
+          albums: artistAlbums,
+          tracks: mergedTracks,
+        );
+      }).toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    }
 
     // 所有艺术家仍按逐曲 artist 聚合，但补齐其参与过的专辑与有效封面曲目。
     final allArtistTrackMap = <String, List<TrackItem>>{};
@@ -1716,7 +1754,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       LibraryCategory.unplayed: _tracks.where((t) => t.playCount == 0).length,
       LibraryCategory.hiRes: _tracks.where((t) => t.isLossless).length,
       LibraryCategory.formats: _tracks
-          .map((t) => t.codec.toUpperCase())
+          .map((t) => t.effectiveCodec)
           .where((c) => c.isNotEmpty)
           .toSet()
           .length,
@@ -1735,7 +1773,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   Widget _trackSubsetPage(
           SymfoniumPalette p, String title, List<TrackItem> tracks,
           {IconData icon = Icons.music_note_rounded,
-          bool preserveOrder = false}) =>
+          bool preserveOrder = false,
+          bool showPlayCount = false}) =>
       TracksListPage(
         palette: p,
         client: _client,
@@ -1743,6 +1782,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         title: title,
         icon: icon,
         preserveOrder: preserveOrder,
+        showPlayCount: showPlayCount,
         currentTrackId: _playback.trackId,
         onBack: _popPage,
         onPlayTrack: _playTrack,
@@ -1885,7 +1925,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         final most = _tracks.where((t) => t.playCount > 0).toList()
           ..sort((a, b) => b.playCount.compareTo(a.playCount));
         return _trackSubsetPage(p, '最多播放', most,
-            icon: Icons.trending_up_rounded, preserveOrder: true);
+            icon: Icons.trending_up_rounded,
+            preserveOrder: true,
+            showPlayCount: true);
       case LibraryCategory.unplayed:
         return _trackSubsetPage(
             p, '从未播放', _tracks.where((t) => t.playCount == 0).toList(),
@@ -1917,7 +1959,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       case LibraryCategory.formats:
         final buckets = <String, List<TrackItem>>{};
         for (final t in _tracks) {
-          final codec = t.codec.toUpperCase();
+          final codec = t.effectiveCodec;
           buckets.putIfAbsent(codec.isEmpty ? '未知格式' : codec, () => []).add(t);
         }
         return _trackBucketPage(
