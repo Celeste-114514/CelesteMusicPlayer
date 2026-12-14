@@ -238,6 +238,31 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       _connecting = false;
       _statusText = '已连接 · ${_tracks.length} 首曲目 · ${_albums.length} 张专辑';
     });
+    if (_tracks.isEmpty) {
+      Future.delayed(const Duration(milliseconds: 1200), () {
+        if (mounted && _tracks.isEmpty) {
+          _reloadLibraryFromBridge();
+        }
+      });
+    }
+  }
+
+  Future<void> _reloadLibraryFromBridge() async {
+    final res = await _client.sendCommand('library');
+    if (!mounted) return;
+    if (res['ok'] == true && res['data'] is Map) {
+      _applyLibraryData(Map<String, dynamic>.from(res['data'] as Map));
+      await Future.wait([
+        _refreshHomeStats(),
+        _refreshBrowseStats(),
+        _refreshMediaSources(),
+      ]);
+      if (mounted) {
+        setState(() {
+          _statusText = '已连接 · ${_tracks.length} 首曲目 · ${_albums.length} 张专辑';
+        });
+      }
+    }
   }
 
   Future<void> _refreshMediaSources() async {
@@ -370,6 +395,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         CelesteWindowControls.show();
       case 'ui.navigate':
         _navigateToBridgeTarget(event['target']?.toString() ?? '');
+      case 'library.updated':
+        _reloadLibraryFromBridge();
       case 'app.exit':
         CelesteWindowControls.close();
     }
@@ -1017,12 +1044,6 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
               p, _navIndex == 4 && _pageStack.isEmpty, () => _switchTab(4)),
           railIcon('tags'),
           railIcon('settings'),
-          Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: IconButton(
-                  tooltip: '快捷键速查 (F1)',
-                  onPressed: _showShortcutsGuide,
-                  icon: Icon(Icons.keyboard_outlined, color: p.accent))),
         ]));
   }
 

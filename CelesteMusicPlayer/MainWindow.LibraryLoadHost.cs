@@ -213,6 +213,7 @@ public sealed partial class MainWindow
                     || _currentCategory == "Artists" || _currentCategory == "AlbumArtists")
                 {
                     ApplyCategoryView();
+            _pipeBridge?.PushEvent("library.updated");
                 }
                 else if (string.Equals(_currentCategory, "UserPlaylist", StringComparison.Ordinal))
                 {
@@ -422,6 +423,7 @@ public sealed partial class MainWindow
             }
 
             ApplyCategoryView();
+            _pipeBridge?.PushEvent("library.updated");
 
             if (persist)
             {
@@ -618,6 +620,7 @@ public sealed partial class MainWindow
             }
 
             ApplyCategoryView();
+            _pipeBridge?.PushEvent("library.updated");
 
             // 索引写回放到后台：不拖慢启动，失败也不影响播放
             if (built.Fresh.Count > 0 || built.Missing.Count > 0)
@@ -821,6 +824,7 @@ public sealed partial class MainWindow
             if (string.Equals(_currentCategory, "Favorites", StringComparison.Ordinal))
             {
                 ApplyCategoryView();
+            _pipeBridge?.PushEvent("library.updated");
             }
 
             // 任务栏缩略图按钮：fav=true 实心红心 / fav=false 空心轮廓心
@@ -939,6 +943,7 @@ public sealed partial class MainWindow
                     || string.Equals(_currentCategory, "Recent", StringComparison.Ordinal))
                 {
                     ApplyCategoryView();
+            _pipeBridge?.PushEvent("library.updated");
                 }
 
                 NotifyCurrentPlaylistWindow();
