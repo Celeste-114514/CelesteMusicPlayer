@@ -542,6 +542,25 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                     ]),
                   ],
                   if (tab == 2) ...[
+                    card('正在播放页面风格', [
+                      select(
+                          '正在播放页面风格',
+                          'nowPlayingStyle',
+                          nowPlayingStyles,
+                          [
+                            'Apple Music 风格',
+                            'TIDAL 风格',
+                            'Samsung Music 风格',
+                            'Stellar Material 风格',
+                            'Spotie 风格',
+                            '自由积木'
+                          ]),
+                      select(
+                          '歌词显示位置（TIDAL / Samsung 等双栏风格）',
+                          'nowPlayingLyricsSide',
+                          nowPlayingLyricsSides,
+                          ['右侧', '左侧', '隐藏（大封面）']),
+                    ]),
                     card('悬浮底栏骨架', [
                       select('底栏布局模式', 'miniBarLayout', [
                         'pcStandard',
@@ -818,6 +837,11 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                   if (tab == 3)
                     card('媒体库与详情页', [
                       select(
+                          '艺术家头像形状',
+                          'artistAvatarShape',
+                          artistAvatarShapes,
+                          ['圆形', '圆角方形', '超椭圆', '方形']),
+                      select(
                           '卡片密度',
                           'libraryCardDensity',
                           ['compact', 'standard', 'comfortable'],
@@ -881,7 +905,7 @@ class _PresetCard extends StatelessWidget {
     final radius = BorderRadius.circular(
         UiProfileController.instance.profile.cornerRadius);
     return SizedBox(
-        width: 216,
+        width: 280,
         child: Material(
             color: selected
                 ? theme.colorScheme.secondaryContainer

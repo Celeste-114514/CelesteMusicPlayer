@@ -1,6 +1,7 @@
 import '../widgets/celeste_dialog.dart';
 import '../window/native_file_picker.dart';
 import 'dart:io';
+import 'dart:math' as math;
 export 'profile_material.dart';
 import 'package:flutter/material.dart';
 import '../models/ui_profile.dart';
@@ -14,6 +15,27 @@ const artworkStyleLabels = {
   'vinylFan': '唱片叠层',
   'minimalMono': '极简单封聚焦'
 };
+
+/// Clips artist avatars using the profile-selected geometric shape.
+Widget clipArtistAvatar({required Widget child, required String shape}) {
+  return LayoutBuilder(
+      builder: (context, constraints) {
+        final shortest = math.min(constraints.maxWidth, constraints.maxHeight);
+        final side = shortest.isFinite ? math.max(0.0, shortest) : 0.0;
+        return switch (shape) {
+          'roundedSquare' => ClipRRect(
+              borderRadius: BorderRadius.circular(side * 0.18), child: child),
+          'squircle' => ClipPath(
+              clipper: ShapeBorderClipper(
+                  shape: ContinuousRectangleBorder(
+                      borderRadius: BorderRadius.circular(side * 0.44))),
+              child: child),
+          'square' => ClipRRect(
+              borderRadius: BorderRadius.circular(4), child: child),
+          _ => ClipOval(child: child),
+        };
+      });
+}
 
 class GeneratedArtwork extends StatelessWidget {
   final String style, title;
@@ -203,22 +225,72 @@ class ProfileArtwork extends StatelessWidget {
       builder: (context, _) {
         final p = UiProfileController.instance.profile;
         final data = p.artworkOverrides[artworkId] as Map?;
-        final artwork = data != null && data['source'] != 'generated'
-            ? CustomArtworkImage(data: data)
-            : GeneratedArtwork(
-            style: data?['style'] ?? p.generatedArtStyle,
-            title: title,
-            seed: palette.accent,
-            images: trackIds
-                .toSet()
-                .take(4)
-                .map((id) => CoverImage(
-                    client: client, trackId: id, palette: palette, radius: 0))
-                .toList());
-        if (!circle) return artwork;
+        List<Widget> coverImages(Iterable<String> ids) => ids
+            .toSet()
+            .take(4)
+            .map((id) => CoverImage(
+                client: client, trackId: id, palette: palette, radius: 0))
+            .toList();
+        final isAvatar = circle || artworkId.startsWith('artist:');
+        if (!isAvatar) {
+          return data != null && data['source'] != 'generated'
+              ? CustomArtworkImage(data: data)
+              : GeneratedArtwork(
+                  style: data?['style'] ?? p.generatedArtStyle,
+                  title: title,
+                  seed: palette.accent,
+                  images: coverImages(trackIds));
+        }
+
+        final validIds =
+            trackIds.where((id) => id.trim().isNotEmpty).toSet().toList();
+        final firstId = validIds.isEmpty ? '' : validIds.first;
+        final forcedGenerated = data?['source'] == 'generated';
+        Widget avatar;
+        if (data != null && data['source'] != 'generated') {
+          avatar = CustomArtworkImage(data: data);
+        } else if (forcedGenerated && firstId.isNotEmpty) {
+          avatar = GeneratedArtwork(
+              style: data?['style'] ?? p.generatedArtStyle,
+              title: title,
+              seed: palette.accent,
+              images: coverImages(validIds));
+        } else if (firstId.isNotEmpty) {
+          avatar = CoverImage(
+              client: client,
+              trackId: firstId,
+              palette: palette,
+              radius: 0);
+        } else {
+          final seed = palette.accent;
+          final initial = title.trim().isEmpty
+              ? null
+              : title.trim().characters.first;
+          avatar = DecoratedBox(
+              decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                    seed,
+                    Color.lerp(seed, Colors.black, 0.58)!
+                  ])),
+              child: Center(
+                  child: initial == null
+                      ? Icon(Icons.person_rounded,
+                          color: Colors.white.withValues(alpha: 0.88), size: 44)
+                      : Text(initial,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 44,
+                              fontWeight: FontWeight.w700))));
+        }
         return Center(
             child: AspectRatio(
-                aspectRatio: 1, child: ClipOval(child: artwork)));
+                aspectRatio: 1,
+                child: clipArtistAvatar(
+                    shape: p.artistAvatarShape,
+                    child: SizedBox.expand(child: avatar))));
       });
 }
 
@@ -344,7 +416,9 @@ class _ArtworkEditorState extends State<_ArtworkEditor> {
         icon: Icons.image_outlined,
         content: Column(children: [
           avatar
-              ? ClipOval(child: preview)
+              ? clipArtistAvatar(
+                  shape: widget.controller.profile.artistAvatarShape,
+                  child: preview)
               : ClipRRect(
                   borderRadius: BorderRadius.circular(12), child: preview),
           const SizedBox(height: 16),

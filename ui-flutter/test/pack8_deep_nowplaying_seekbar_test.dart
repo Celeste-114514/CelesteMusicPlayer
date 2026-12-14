@@ -178,8 +178,8 @@ void main() {
             byId['ultraBlackHalo']!.nowPlayingBlockOrder.indexOf('seekBar')),
       );
 
-      // TIDAL：纯黑 OLED + 1% 刀锋直角封面 + 10px 协调顶进度底栏圆角
-      expect(byId['pureBlackHiFi']!.nowPlayingBgStyle, 'pureBlack');
+      // TIDAL：深邃封面取色纯底 + 1% 刀锋直角封面 + 10px 协调顶进度底栏圆角
+      expect(byId['pureBlackHiFi']!.nowPlayingBgStyle, 'flatAccent');
       expect(byId['pureBlackHiFi']!.nowPlayingCoverRadius, 1);
       expect(byId['pureBlackHiFi']!.miniBarCornerRadius, 10);
     });

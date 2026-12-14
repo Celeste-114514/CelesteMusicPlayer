@@ -113,6 +113,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   bool _qualityExpanded = false;
   bool _shuffleActive = false;
   bool _repeatActive = false;
+  bool _showAuxLyrics = false;
 
   @override
   void initState() {
@@ -124,6 +125,11 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     _fetchNowPlaying(force: true);
     _fetchWaveform(widget.playback.trackId);
     _checkBgCover(widget.playback.trackId);
+    UiProfileController.instance.addListener(_onProfileChanged);
+  }
+
+  void _onProfileChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -149,6 +155,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     _toastTimer?.cancel();
     _discCtrl.dispose();
     _lyricScroll.dispose();
+    UiProfileController.instance.removeListener(_onProfileChanged);
     super.dispose();
   }
 
@@ -367,6 +374,2300 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   }
 
 
+  void _cycleLyricsSide() {
+    final current = prefs.nowPlayingLyricsSide;
+    final next = current == 'right'
+        ? 'left'
+        : current == 'left'
+            ? 'hidden'
+            : 'right';
+    UiProfileController.instance.patch({'nowPlayingLyricsSide': next});
+    if (mounted) setState(() {});
+  }
+
+  void _toggleSamsungLyricsSide() {
+    final next = prefs.nowPlayingLyricsSide == 'right' ? 'left' : 'right';
+    UiProfileController.instance.patch({'nowPlayingLyricsSide': next});
+    if (mounted) setState(() {});
+  }
+
+  void _toggleShufflePlayback() {
+    setState(() => _shuffleActive = !_shuffleActive);
+    widget.onCycleOrder('Shuffle');
+    _showToast('已切换为随机播放');
+  }
+
+  void _toggleRepeatPlayback() {
+    setState(() => _repeatActive = !_repeatActive);
+    widget.onCycleOrder('RepeatAll');
+    _showToast('已切换为列表循环');
+  }
+
+  void _openDspSettings() {
+    widget.onClose();
+    (widget.onOpenDsp ?? widget.onOpenAudioSettings)();
+  }
+
+  void _openAudioDeviceSettings() {
+    widget.onClose();
+    widget.onOpenAudioSettings();
+  }
+
+  void _toggleStyledVolume() {
+    setState(() {
+      _showVolumePopup = !_showVolumePopup;
+      if (_showVolumePopup) _qualityExpanded = false;
+    });
+  }
+
+  void _toggleStyledQuality() {
+    setState(() {
+      _qualityExpanded = !_qualityExpanded;
+      if (_qualityExpanded) _showVolumePopup = false;
+    });
+  }
+
+  String _khzText(int rate) {
+    if (rate <= 0) return '';
+    final value = rate / 1000.0;
+    return value == value.roundToDouble()
+        ? '${value.toInt()}kHz'
+        : '${value.toStringAsFixed(1)}kHz';
+  }
+
+  String _styledQualityLabel({bool compact = false}) {
+    final audio = _audioInfo;
+    if (audio == null) return 'Hi-Res';
+    if ('$audio'.toUpperCase().contains('DSD')) {
+      return compact ? 'DSD' : 'DSD · Hi-Res';
+    }
+    final codec = (audio['codec'] ?? '').toString().trim().toUpperCase();
+    final bits = (audio['bitDepth'] as num?)?.toInt() ?? 0;
+    final rate = (audio['sampleRate'] as num?)?.toInt() ?? 0;
+    final kbps = (audio['kbps'] as num?)?.toInt() ?? 0;
+    final khz = _khzText(rate);
+    final hiRes = bits >= 24 || rate > 48000;
+    if (codec.isNotEmpty) {
+      if (bits > 0 && khz.isNotEmpty) {
+        return compact ? '$codec · $khz' : '$codec $bits/$khz';
+      }
+      if (khz.isNotEmpty) return '$codec · $khz';
+      return codec;
+    }
+    if (hiRes) {
+      return bits > 0 && khz.isNotEmpty ? 'Hi-Res $bits/$khz' : 'Hi-Res';
+    }
+    if (bits >= 16 && kbps >= 500) return '无损';
+    if (kbps > 0) return '$kbps kbps';
+    return '无损';
+  }
+
+  String _stellarQualityBadge() {
+    final audio = _audioInfo;
+    if (audio == null) return '✦ LOSSLESS ✦';
+    final upper = '$audio'.toUpperCase();
+    final codec = (audio['codec'] ?? '').toString().trim().toUpperCase();
+    final bits = (audio['bitDepth'] as num?)?.toInt() ?? 0;
+    final rate = (audio['sampleRate'] as num?)?.toInt() ?? 0;
+    final khz = _khzText(rate);
+    final hiRes = bits >= 24 || rate > 48000 || upper.contains('DSD');
+    if (upper.contains('DSD')) return 'DSD ✦ HI-RES';
+    final spec = bits > 0 && khz.isNotEmpty
+        ? '$bits/$khz'
+        : khz.isNotEmpty
+            ? khz
+            : bits > 0
+                ? '$bits-bit'
+                : '';
+    if (codec.isNotEmpty) {
+      final tag = hiRes ? 'HI-RES' : 'LOSSLESS';
+      return spec.isEmpty ? '$codec ✦ $tag' : '$codec ✦ $spec';
+    }
+    if (hiRes) {
+      return spec.isEmpty ? '✦ HI-RES ✦' : '✦ HI-RES ✦ $spec';
+    }
+    return '✦ LOSSLESS ✦';
+  }
+
+  String _styledAudioSpecs() {
+    final audio = _audioInfo;
+    if (audio == null) return '暂无实时音频信息';
+    final parts = <String>[];
+    final codec = (audio['codec'] ?? '').toString().trim();
+    if (codec.isNotEmpty) parts.add(codec.toUpperCase());
+    final bits = (audio['bitDepth'] as num?)?.toInt() ?? 0;
+    if (bits > 0) parts.add('$bits-bit');
+    final rate = (audio['sampleRate'] as num?)?.toInt() ?? 0;
+    if (rate > 0) {
+      final value = rate / 1000.0;
+      parts.add(value == value.roundToDouble()
+          ? '${value.toInt()}kHz'
+          : '${value.toStringAsFixed(1)}kHz');
+    }
+    final kbps = (audio['kbps'] as num?)?.toInt() ?? 0;
+    if (kbps > 0) parts.add('$kbps kbps');
+    final channels = (audio['channels'] as num?)?.toInt() ?? 0;
+    if (channels > 0) parts.add(channels == 2 ? '立体声' : '$channels 声道');
+    return parts.isEmpty ? '无损音频' : parts.join(' · ');
+  }
+
+  Widget _styledIconButton(
+    IconData icon,
+    String tooltip,
+    VoidCallback? onTap, {
+    Color? color,
+    double iconSize = 21,
+    double tapSize = 40,
+    bool active = false,
+    Color? activeColor,
+    Color? background,
+    Color? borderColor,
+  }) {
+    final effective = active
+        ? (activeColor ?? Colors.white)
+        : (color ?? Colors.white.withValues(alpha: 0.86));
+    final bg = background ??
+        (active
+            ? (activeColor ?? Colors.white).withValues(alpha: 0.16)
+            : Colors.transparent);
+    return TactilePress(
+      onTap: onTap,
+      pressedScale: 0.88,
+      child: Tooltip(
+        message: tooltip,
+        child: Container(
+          width: tapSize,
+          height: tapSize,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: bg,
+            shape: BoxShape.circle,
+            border: borderColor == null ? null : Border.all(color: borderColor),
+          ),
+          child: Icon(icon, color: effective, size: iconSize),
+        ),
+      ),
+    );
+  }
+
+  Widget _styledTextButton(
+    String label,
+    String tooltip,
+    VoidCallback onTap, {
+    Color? color,
+    Color? background,
+    double fontSize = 12,
+    EdgeInsets padding = const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+  }) {
+    return TactilePress(
+      onTap: onTap,
+      pressedScale: 0.95,
+      child: Tooltip(
+        message: tooltip,
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            color: background ?? Colors.white.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.11)),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: color ?? Colors.white.withValues(alpha: 0.88),
+              fontSize: fontSize,
+              fontWeight: FontWeight.w600,
+              height: 1.1,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _styledPill(
+    String label, {
+    Color? background,
+    Color? borderColor,
+    Color? textColor,
+    double fontSize = 11.5,
+    EdgeInsets padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+  }) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: background ?? Colors.black.withValues(alpha: 0.30),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+            color: borderColor ?? Colors.white.withValues(alpha: 0.14)),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: textColor ?? Colors.white.withValues(alpha: 0.88),
+          fontSize: fontSize,
+          fontWeight: FontWeight.w600,
+          height: 1.15,
+          letterSpacing: 0.2,
+        ),
+      ),
+    );
+  }
+
+  Widget _styledCover(
+    SymfoniumPalette p,
+    LivePlaybackState pb, {
+    required double side,
+    required double radius,
+    List<BoxShadow>? shadows,
+    int decodeSize = 720,
+  }) {
+    if (!side.isFinite || side <= 0) return const SizedBox.shrink();
+    final borderRadius = BorderRadius.circular(radius);
+    return SizedBox(
+      width: side,
+      height: side,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          boxShadow: shadows ??
+              [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.42),
+                  blurRadius: 28,
+                  offset: const Offset(0, 12),
+                )
+              ],
+        ),
+        child: ClipRRect(
+          borderRadius: borderRadius,
+          child: CoverImage(
+            client: widget.client,
+            trackId: pb.trackId,
+            palette: p,
+            radius: 0,
+            decodeSize: decodeSize,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _styledPlayButton({
+    required LivePlaybackState pb,
+    required Color background,
+    required Color iconColor,
+    required double width,
+    required double height,
+    required BorderRadius borderRadius,
+    double iconSize = 30,
+    List<BoxShadow>? shadows,
+  }) {
+    return TactilePress(
+      onTap: widget.onTogglePlay,
+      pressedScale: 0.9,
+      child: Tooltip(
+        message: pb.isPlaying ? '暂停' : '播放',
+        child: Container(
+          width: width,
+          height: height,
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: borderRadius,
+            boxShadow: shadows,
+          ),
+          alignment: Alignment.center,
+          child: AnimatedPlayPauseIcon(
+            isPlaying: pb.isPlaying,
+            color: iconColor,
+            size: iconSize,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _styledMoreButton({
+    Color iconColor = const Color(0xD9FFFFFF),
+    double iconSize = 20,
+  }) {
+    return PopupMenuButton<String>(
+      tooltip: '更多操作',
+      padding: EdgeInsets.zero,
+      color: const Color(0xFF1F2733),
+      onSelected: _runMoreAction,
+      itemBuilder: (context) => const [
+        PopupMenuItem(
+            value: 'copy',
+            child: Text('复制歌名与艺术家', style: TextStyle(color: Colors.white))),
+        PopupMenuItem(
+            value: 'reveal',
+            child: Text('在文件夹中显示', style: TextStyle(color: Colors.white))),
+      ],
+      child: SizedBox(
+        width: 38,
+        height: 38,
+        child: Icon(Icons.more_horiz_rounded, color: iconColor, size: iconSize),
+      ),
+    );
+  }
+
+  Widget _styledVolumePopup(Color accent) {
+    return Container(
+      width: 230,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xF0131B22),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.36),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          )
+        ],
+      ),
+      child: _volumeSliderRow(accent, widget.playback),
+    );
+  }
+
+  Widget _styledAudioInfoPanel(Color accent) {
+    return Container(
+      width: 252,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xF2131B22),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.38),
+            blurRadius: 26,
+            offset: const Offset(0, 12),
+          )
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Icon(Icons.high_quality_rounded,
+                size: 18, color: Color.lerp(accent, Colors.white, 0.32)),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text('音频信息',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700)),
+            ),
+            GestureDetector(
+              onTap: _toggleStyledQuality,
+              child: Icon(Icons.close_rounded,
+                  size: 17, color: Colors.white.withValues(alpha: 0.6)),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Text(_styledAudioSpecs(),
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.74),
+                  fontSize: 12.5,
+                  height: 1.4)),
+        ],
+      ),
+    );
+  }
+
+  Widget _styledToastLayer(double bottom) {
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: bottom,
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(_toastMessage!,
+              style: const TextStyle(color: Colors.white, fontSize: 12.5)),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStyledOverlay({
+    required String style,
+    required SymfoniumPalette p,
+    required Color fill,
+    required Color accent,
+    required LivePlaybackState pb,
+    required double position,
+    required double duration,
+    required double remaining,
+  }) {
+    switch (style) {
+      case 'tidal':
+        return _buildTidalOverlay(
+            p, fill, accent, pb, position, duration, remaining);
+      case 'samsungMusic':
+        return _buildSamsungOverlay(
+            p, fill, accent, pb, position, duration, remaining);
+      case 'stellarMaterial':
+        return _buildStellarOverlay(
+            p, fill, accent, pb, position, duration, remaining);
+      case 'spotie':
+        return _buildSpotieOverlay(
+            p, fill, accent, pb, position, duration, remaining);
+    }
+    return _buildTidalOverlay(
+        p, fill, accent, pb, position, duration, remaining);
+  }
+
+  Widget _buildTidalOverlay(
+    SymfoniumPalette p,
+    Color fill,
+    Color accent,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+    double remaining,
+  ) {
+    final side = prefs.nowPlayingLyricsSide;
+    final activeIdx = _computeActiveLyricIndex();
+    final base = Color.lerp(fill, const Color(0xFF0A1418), 0.35)!;
+    final deep = Color.lerp(base, Colors.black, 0.42)!;
+    final lyricAccent = Color.lerp(accent, Colors.white, 0.18)!;
+    final coverShadow = [
+      BoxShadow(
+        color: Colors.black.withValues(alpha: 0.55),
+        blurRadius: 36,
+        offset: const Offset(0, 14),
+      )
+    ];
+    final background = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color.lerp(base, Colors.white, 0.04)!, base, deep],
+        ),
+      ),
+      child: Stack(children: [
+        Positioned(
+          top: -150,
+          right: -100,
+          child: Container(
+            width: 470,
+            height: 470,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(colors: [
+                accent.withValues(alpha: 0.22),
+                Colors.transparent,
+              ]),
+            ),
+          ),
+        ),
+      ]),
+    );
+
+    return Material(
+      color: Colors.transparent,
+      child: Stack(children: [
+        Positioned.fill(child: background),
+        Positioned.fill(
+          child: SafeArea(
+            child: LayoutBuilder(builder: (context, root) {
+              final narrow = root.maxWidth < 680;
+              if (narrow) {
+                final coverSide =
+                    math.max(0.0, math.min(root.maxWidth - 48, 260.0));
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _tidalTopBar(side),
+                      const SizedBox(height: 12),
+                      if (side == 'hidden')
+                        Center(
+                          child: _styledCover(p, pb,
+                              side: coverSide,
+                              radius: 4,
+                              shadows: coverShadow),
+                        )
+                      else ...[
+                        Center(
+                          child: _styledCover(p, pb,
+                              side: coverSide,
+                              radius: 4,
+                              shadows: coverShadow),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          height: 240,
+                          child: _buildLyricsView(lyricAccent, activeIdx),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      _tidalCompactDock(accent, pb, position, duration),
+                    ],
+                  ),
+                );
+              }
+
+              Widget coverPane() => LayoutBuilder(builder: (context, c) {
+                    final sideLen = math.max(
+                        0.0, math.min(c.maxWidth * 0.94, c.maxHeight * 0.90));
+                    return Center(
+                      child: _styledCover(p, pb,
+                          side: sideLen, radius: 4, shadows: coverShadow),
+                    );
+                  });
+              Widget lyricsPane() => _buildLyricsView(lyricAccent, activeIdx);
+              Widget hiddenCover() => LayoutBuilder(builder: (context, c) {
+                    final sideLen = math.max(
+                        0.0, math.min(c.maxWidth * 0.58, c.maxHeight * 0.94));
+                    return Center(
+                      child: _styledCover(p, pb,
+                          side: sideLen, radius: 4, shadows: coverShadow),
+                    );
+                  });
+
+              return Column(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 10, 22, 6),
+                  child: _tidalTopBar(side),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 4, 24, 10),
+                    child: side == 'hidden'
+                        ? hiddenCover()
+                        : Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: side == 'left'
+                                ? [
+                                    Expanded(flex: 48, child: lyricsPane()),
+                                    const SizedBox(width: 26),
+                                    Expanded(flex: 52, child: coverPane()),
+                                  ]
+                                : [
+                                    Expanded(flex: 52, child: coverPane()),
+                                    const SizedBox(width: 26),
+                                    Expanded(flex: 48, child: lyricsPane()),
+                                  ],
+                          ),
+                  ),
+                ),
+                _tidalDock(accent, pb, position, duration),
+              ]);
+            }),
+          ),
+        ),
+        if (_qualityExpanded)
+          Positioned(
+              right: 24, bottom: 108, child: _styledAudioInfoPanel(accent)),
+        if (_showVolumePopup)
+          Positioned(right: 24, bottom: 108, child: _styledVolumePopup(accent)),
+        if (_toastMessage != null) _styledToastLayer(112),
+      ]),
+    );
+  }
+
+  Widget _tidalTopBar(String side) {
+    final sideLabel = side == 'left'
+        ? '左侧'
+        : side == 'hidden'
+            ? '隐藏'
+            : '右侧';
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          _styledTextButton(
+            '歌词（左 / 右 / 关）',
+            '当前歌词：$sideLabel，点击切换',
+            _cycleLyricsSide,
+            background: Colors.white.withValues(alpha: 0.10),
+          ),
+          _styledTextButton('播放队列', '播放队列', widget.onOpenQueue),
+          _styledTextButton('收起 ▼', '收起播放页', widget.onClose),
+        ],
+      ),
+    );
+  }
+
+  Widget _tidalDock(
+    Color accent,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+  ) {
+    return Container(
+      height: 84,
+      margin: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: 0.06),
+            Colors.black.withValues(alpha: 0.36),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Row(children: [
+        Expanded(flex: 3, child: _tidalInfoSection(pb)),
+        const SizedBox(width: 14),
+        Expanded(
+            flex: 5,
+            child: _tidalTransportSection(accent, pb, position, duration)),
+        const SizedBox(width: 14),
+        Expanded(flex: 3, child: _tidalRightSection(accent)),
+      ]),
+    );
+  }
+
+  Widget _tidalInfoSection(LivePlaybackState pb) {
+    return Row(children: [
+      Expanded(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              pb.title.isEmpty ? '未在播放' : pb.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              pb.artist.isEmpty ? '未知艺术家' : pb.artist,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.62),
+                fontSize: 12,
+                height: 1.2,
+              ),
+            ),
+          ],
+        ),
+      ),
+      _styledIconButton(
+        pb.isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        '收藏 / 取消收藏',
+        widget.onToggleFavorite,
+        tapSize: 32,
+        iconSize: 19,
+        color: pb.isFavorite
+            ? const Color(0xFFFF5A7A)
+            : Colors.white.withValues(alpha: 0.82),
+      ),
+      _styledMoreButton(
+          iconColor: Colors.white.withValues(alpha: 0.82), iconSize: 19),
+    ]);
+  }
+
+  Widget _tidalTransportSection(
+    Color accent,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+  ) {
+    final progress = (position / duration).clamp(0.0, 1.0);
+    final timeStyle = TextStyle(
+        color: Colors.white.withValues(alpha: 0.68), fontSize: 11);
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            _styledIconButton(
+              Icons.shuffle_rounded,
+              '随机播放',
+              _toggleShufflePlayback,
+              tapSize: 30,
+              iconSize: 18,
+              active: _shuffleActive,
+              activeColor: accent,
+            ),
+            _styledIconButton(
+              Icons.skip_previous_rounded,
+              '上一曲',
+              widget.onPrevious,
+              tapSize: 30,
+              iconSize: 22,
+            ),
+            const SizedBox(width: 4),
+            _styledPlayButton(
+              pb: pb,
+              background: Colors.white,
+              iconColor: const Color(0xFF0A1418),
+              width: 36,
+              height: 36,
+              borderRadius: BorderRadius.circular(18),
+              iconSize: 24,
+              shadows: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.30),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                )
+              ],
+            ),
+            const SizedBox(width: 4),
+            _styledIconButton(
+              Icons.skip_next_rounded,
+              '下一曲',
+              widget.onNext,
+              tapSize: 30,
+              iconSize: 22,
+            ),
+            _styledIconButton(
+              Icons.repeat_rounded,
+              '列表循环',
+              _toggleRepeatPlayback,
+              tapSize: 30,
+              iconSize: 18,
+              active: _repeatActive,
+              activeColor: accent,
+            ),
+          ]),
+        ),
+        const SizedBox(height: 3),
+        Row(children: [
+          Text(fmtDuration(position), style: timeStyle),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _StyledSeekBar(
+              progress: progress,
+              height: 18,
+              trackHeight: 2,
+              activeColor: Colors.white,
+              inactiveColor: Colors.white.withValues(alpha: 0.26),
+              thumbColor: Colors.white,
+              thumbRadius: 0,
+              onPreview: (ratio) =>
+                  setState(() => _draggingSeconds = ratio * duration),
+              onCommit: (ratio) {
+                setState(() => _draggingSeconds = null);
+                widget.onSeekSeconds(ratio * duration);
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(fmtDuration(duration), style: timeStyle),
+        ]),
+      ],
+    );
+  }
+
+  Widget _tidalRightSection(Color accent) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        _styledIconButton(
+          Icons.queue_music_rounded,
+          '播放队列',
+          widget.onOpenQueue,
+          tapSize: 32,
+          iconSize: 20,
+        ),
+        _styledIconButton(
+          Icons.volume_up_outlined,
+          '音量',
+          _toggleStyledVolume,
+          tapSize: 32,
+          iconSize: 20,
+          active: _showVolumePopup,
+          activeColor: accent,
+        ),
+        const SizedBox(width: 4),
+        Flexible(
+          child: TactilePress(
+            onTap: _toggleStyledQuality,
+            pressedScale: 0.96,
+            child: Tooltip(
+              message: '音频信息',
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: _styledPill(
+                  _styledQualityLabel(),
+                  background: Colors.black.withValues(alpha: 0.42),
+                  borderColor: Colors.white.withValues(alpha: 0.18),
+                  textColor: Colors.white.withValues(alpha: 0.92),
+                  fontSize: 11,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _tidalCompactDock(
+    Color accent,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.28),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _tidalInfoSection(pb),
+          const SizedBox(height: 8),
+          _tidalTransportSection(accent, pb, position, duration),
+          const SizedBox(height: 8),
+          Row(children: [
+            _styledIconButton(
+              Icons.queue_music_rounded,
+              '播放队列',
+              widget.onOpenQueue,
+              tapSize: 32,
+              iconSize: 19,
+            ),
+            _styledIconButton(
+              Icons.volume_up_outlined,
+              '音量',
+              _toggleStyledVolume,
+              tapSize: 32,
+              iconSize: 19,
+              active: _showVolumePopup,
+              activeColor: accent,
+            ),
+            const Spacer(),
+            Flexible(
+              child: TactilePress(
+                onTap: _toggleStyledQuality,
+                pressedScale: 0.96,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: _styledPill(
+                    _styledQualityLabel(),
+                    background: Colors.black.withValues(alpha: 0.42),
+                    borderColor: Colors.white.withValues(alpha: 0.18),
+                    textColor: Colors.white.withValues(alpha: 0.92),
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSamsungOverlay(
+    SymfoniumPalette p,
+    Color fill,
+    Color accent,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+    double remaining,
+  ) {
+    final activeIdx = _computeActiveLyricIndex();
+    final side = prefs.nowPlayingLyricsSide;
+    final glow = Color.lerp(fill, const Color(0xFF1B7882), 0.52)!;
+    final coverShadow = [
+      BoxShadow(
+        color: Colors.black.withValues(alpha: 0.52),
+        blurRadius: 34,
+        spreadRadius: 1,
+        offset: const Offset(0, 14),
+      )
+    ];
+    final background = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: const Alignment(0.12, -0.28),
+          radius: 1.12,
+          colors: [
+            glow.withValues(alpha: 0.66),
+            const Color(0xFA062026),
+            const Color(0xFF02090C),
+          ],
+          stops: const [0.0, 0.62, 1.0],
+        ),
+      ),
+      child: Stack(children: [
+        Positioned(
+          left: -110,
+          bottom: -150,
+          child: Container(
+            width: 440,
+            height: 440,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(colors: [
+                accent.withValues(alpha: 0.16),
+                Colors.transparent,
+              ]),
+            ),
+          ),
+        ),
+      ]),
+    );
+
+    return Material(
+      color: Colors.transparent,
+      child: Stack(children: [
+        Positioned.fill(child: background),
+        Positioned.fill(
+          child: SafeArea(
+            child: LayoutBuilder(builder: (context, root) {
+              if (root.maxWidth < 680) {
+                final coverSide =
+                    math.max(0.0, math.min(root.maxWidth - 44, 230.0));
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _samsungTopBar(accent),
+                      const SizedBox(height: 12),
+                      Center(
+                        child: _styledCover(p, pb,
+                            side: coverSide,
+                            radius: 20,
+                            shadows: coverShadow),
+                      ),
+                      const SizedBox(height: 12),
+                      _samsungTrackText(pb, dense: true),
+                      const SizedBox(height: 8),
+                      _samsungActionRow(pb),
+                      const SizedBox(height: 8),
+                      _samsungSeekBlock(pb, position, duration),
+                      const SizedBox(height: 8),
+                      _samsungTransportRow(accent, pb),
+                      if (side != 'hidden') ...[
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          height: 300,
+                          child: _samsungLyricsPane(accent, activeIdx),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              }
+
+              final lyrics = _samsungLyricsPane(accent, activeIdx);
+              final controls = _samsungCoverControls(
+                  p, accent, pb, position, duration);
+              return Column(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: _samsungTopBar(accent),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 4, 24, 14),
+                    child: side == 'hidden'
+                        ? controls
+                        : Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: side == 'right'
+                                ? [
+                                    Expanded(flex: 54, child: controls),
+                                    const SizedBox(width: 24),
+                                    Expanded(flex: 46, child: lyrics),
+                                  ]
+                                : [
+                                    Expanded(flex: 46, child: lyrics),
+                                    const SizedBox(width: 24),
+                                    Expanded(flex: 54, child: controls),
+                                  ],
+                          ),
+                  ),
+                ),
+              ]);
+            }),
+          ),
+        ),
+        if (_showVolumePopup)
+          Positioned(right: 22, top: 52, child: _styledVolumePopup(accent)),
+        if (_toastMessage != null) _styledToastLayer(96),
+      ]),
+    );
+  }
+
+  Widget _samsungTopBar(Color accent) {
+    final toLeft = prefs.nowPlayingLyricsSide == 'right';
+    return Row(children: [
+      _styledIconButton(
+        Icons.keyboard_arrow_down_rounded,
+        '收起播放页',
+        widget.onClose,
+        tapSize: 36,
+        iconSize: 25,
+      ),
+      const Spacer(),
+      _styledIconButton(
+        Icons.swap_horiz_rounded,
+        toLeft ? '歌词切到左侧' : '歌词切到右侧',
+        _toggleSamsungLyricsSide,
+        tapSize: 36,
+        iconSize: 20,
+      ),
+      _styledIconButton(
+        Icons.volume_up_outlined,
+        '音量',
+        _toggleStyledVolume,
+        tapSize: 36,
+        iconSize: 20,
+        active: _showVolumePopup,
+        activeColor: accent,
+      ),
+      _styledIconButton(
+        Icons.graphic_eq_rounded,
+        '音效均衡器 DSP',
+        _openDspSettings,
+        tapSize: 36,
+        iconSize: 20,
+      ),
+      _styledMoreButton(
+          iconColor: Colors.white.withValues(alpha: 0.84), iconSize: 20),
+    ]);
+  }
+
+  Widget _samsungTrackText(LivePlaybackState pb, {bool dense = false}) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          pb.title.isEmpty ? '未在播放' : pb.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: dense ? 22 : 25,
+            fontWeight: FontWeight.w700,
+            height: 1.2,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          pb.artist.isEmpty ? '未知艺术家' : pb.artist,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.62),
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            height: 1.2,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _samsungActionRow(LivePlaybackState pb) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        _styledIconButton(
+          Icons.queue_music_rounded,
+          '播放队列',
+          widget.onOpenQueue,
+          tapSize: 38,
+          iconSize: 22,
+        ),
+        _styledIconButton(
+          pb.isFavorite
+              ? Icons.favorite_rounded
+              : Icons.favorite_border_rounded,
+          '收藏 / 取消收藏',
+          widget.onToggleFavorite,
+          tapSize: 38,
+          iconSize: 22,
+          color: pb.isFavorite
+              ? const Color(0xFFFF6B81)
+              : Colors.white.withValues(alpha: 0.86),
+        ),
+        _styledIconButton(
+          Icons.add_rounded,
+          'DSP / 音效',
+          _openDspSettings,
+          tapSize: 38,
+          iconSize: 24,
+        ),
+      ],
+    );
+  }
+
+  Widget _samsungSeekBlock(
+      LivePlaybackState pb, double position, double duration) {
+    final progress = (position / duration).clamp(0.0, 1.0);
+    final timeStyle = TextStyle(
+        color: Colors.white.withValues(alpha: 0.58), fontSize: 11.5);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _StyledSeekBar(
+          progress: progress,
+          height: 24,
+          trackHeight: 2.5,
+          activeColor: Colors.white,
+          inactiveColor: Colors.white.withValues(alpha: 0.26),
+          thumbColor: Colors.white,
+          thumbRadius: 5,
+          onPreview: (ratio) =>
+              setState(() => _draggingSeconds = ratio * duration),
+          onCommit: (ratio) {
+            setState(() => _draggingSeconds = null);
+            widget.onSeekSeconds(ratio * duration);
+          },
+        ),
+        const SizedBox(height: 2),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(fmtDuration(position), style: timeStyle),
+            Text(fmtDuration(duration), style: timeStyle),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _samsungTransportRow(Color accent, LivePlaybackState pb) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        _styledIconButton(
+          Icons.shuffle_rounded,
+          '随机播放',
+          _toggleShufflePlayback,
+          tapSize: 40,
+          iconSize: 22,
+          active: _shuffleActive,
+          activeColor: accent,
+        ),
+        _styledIconButton(
+          Icons.skip_previous_rounded,
+          '上一曲',
+          widget.onPrevious,
+          tapSize: 44,
+          iconSize: 29,
+        ),
+        _styledIconButton(
+          pb.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          pb.isPlaying ? '暂停' : '播放',
+          widget.onTogglePlay,
+          tapSize: 52,
+          iconSize: 36,
+          color: Colors.white,
+        ),
+        _styledIconButton(
+          Icons.skip_next_rounded,
+          '下一曲',
+          widget.onNext,
+          tapSize: 44,
+          iconSize: 29,
+        ),
+        _styledIconButton(
+          Icons.repeat_rounded,
+          '列表循环',
+          _toggleRepeatPlayback,
+          tapSize: 40,
+          iconSize: 22,
+          active: _repeatActive,
+          activeColor: accent,
+        ),
+      ],
+    );
+  }
+
+  Widget _samsungCoverControls(
+    SymfoniumPalette p,
+    Color accent,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+  ) {
+    return LayoutBuilder(builder: (context, c) {
+      final dense = c.maxHeight < 560;
+      final coverSide =
+          math.max(0.0, math.min(c.maxWidth * 0.78, c.maxHeight * 0.46));
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _styledCover(
+              p,
+              pb,
+              side: coverSide,
+              radius: 20,
+              shadows: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.52),
+                  blurRadius: 34,
+                  spreadRadius: 1,
+                  offset: const Offset(0, 14),
+                )
+              ],
+            ),
+            SizedBox(height: dense ? 10 : 14),
+            _samsungTrackText(pb, dense: dense),
+            SizedBox(height: dense ? 8 : 11),
+            _samsungActionRow(pb),
+            SizedBox(height: dense ? 8 : 11),
+            _samsungSeekBlock(pb, position, duration),
+            SizedBox(height: dense ? 8 : 12),
+            _samsungTransportRow(accent, pb),
+          ],
+        ),
+      );
+    });
+  }
+
+  Widget _samsungLyricsPane(Color accent, int activeIdx) {
+    final titleColor = Color.lerp(accent, const Color(0xFF8BE4EE), 0.6)!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(children: [
+          Container(
+            width: 3,
+            height: 14,
+            decoration: BoxDecoration(
+              color: titleColor,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              '歌词 · 实时同步',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.3,
+              ),
+            ),
+          ),
+          _styledTextButton(
+            prefs.nowPlayingLyricsSide == 'left' ? '切到右侧' : '切到左侧',
+            '左右互换歌词与封面',
+            _toggleSamsungLyricsSide,
+            fontSize: 11,
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        Expanded(child: _buildLyricsView(titleColor, activeIdx)),
+      ],
+    );
+  }
+
+  Widget _buildStellarOverlay(
+    SymfoniumPalette p,
+    Color fill,
+    Color accent,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+    double remaining,
+  ) {
+    final activeIdx = _computeActiveLyricIndex();
+    final base = Color.lerp(fill, const Color(0xFF1A0D12), 0.22)!;
+    final background = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.lerp(base, Colors.white, 0.04)!,
+            base,
+            Color.lerp(base, Colors.black, 0.22)!,
+          ],
+        ),
+      ),
+      child: Stack(children: [
+        Positioned(
+          top: -150,
+          left: -100,
+          child: Container(
+            width: 520,
+            height: 520,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(colors: [
+                Color.lerp(accent, Colors.white, 0.25)!
+                    .withValues(alpha: 0.22),
+                Colors.transparent,
+              ]),
+            ),
+          ),
+        ),
+      ]),
+    );
+
+    return Material(
+      color: Colors.transparent,
+      child: Stack(children: [
+        Positioned.fill(child: background),
+        Positioned.fill(
+          child: SafeArea(
+            child: LayoutBuilder(builder: (context, root) {
+              if (root.maxWidth < 720) {
+                final coverSide =
+                    math.max(0.0, math.min(root.maxWidth - 32, 230.0));
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: _stellarLeftCover(p, accent, pb,
+                            fixedSide: coverSide),
+                      ),
+                      const SizedBox(height: 16),
+                      if (_showAuxLyrics)
+                        SizedBox(
+                          height: 320,
+                          child: _stellarLyricsPane(accent, activeIdx),
+                        )
+                      else
+                        _stellarControlRows(accent, pb, position, duration),
+                    ],
+                  ),
+                );
+              }
+
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(28, 20, 28, 20),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 45,
+                      child: _stellarLeftCover(p, accent, pb),
+                    ),
+                    const SizedBox(width: 28),
+                    Expanded(
+                      flex: 55,
+                      child: _showAuxLyrics
+                          ? _stellarLyricsPane(accent, activeIdx)
+                          : LayoutBuilder(builder: (context, c) {
+                              return SingleChildScrollView(
+                                padding: const EdgeInsets.symmetric(vertical: 6),
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                      minHeight:
+                                          math.max(0.0, c.maxHeight - 12)),
+                                  child: Center(
+                                    child: _stellarControlRows(
+                                        accent, pb, position, duration),
+                                  ),
+                                ),
+                              );
+                            }),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ),
+        ),
+        if (_toastMessage != null) _styledToastLayer(96),
+      ]),
+    );
+  }
+
+  Widget _stellarLeftCover(
+    SymfoniumPalette p,
+    Color accent,
+    LivePlaybackState pb, {
+    double? fixedSide,
+  }) {
+    final selectedColor = Color.lerp(accent, Colors.white, 0.18)!;
+    Widget buildCover(double side) {
+      if (!side.isFinite || side <= 0) return const SizedBox.shrink();
+      return SizedBox(
+        width: side,
+        height: side,
+        child: Stack(children: [
+          Positioned.fill(
+            child: _styledCover(
+              p,
+              pb,
+              side: side,
+              radius: 22,
+              shadows: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.44),
+                  blurRadius: 38,
+                  offset: const Offset(0, 16),
+                )
+              ],
+            ),
+          ),
+          Positioned(
+            left: 11,
+            top: 11,
+            child: _styledIconButton(
+              Icons.keyboard_arrow_down_rounded,
+              '收起播放页',
+              widget.onClose,
+              tapSize: 34,
+              iconSize: 19,
+              background: Colors.black.withValues(alpha: 0.40),
+              borderColor: Colors.white.withValues(alpha: 0.18),
+            ),
+          ),
+          Positioned(
+            right: 11,
+            top: 11,
+            child: _styledIconButton(
+              Icons.cast_rounded,
+              '投屏 / 音质详情',
+              () => _showToast(_styledAudioSpecs()),
+              tapSize: 34,
+              iconSize: 18,
+              background: Colors.black.withValues(alpha: 0.40),
+              borderColor: Colors.white.withValues(alpha: 0.18),
+            ),
+          ),
+          Positioned(
+            left: 11,
+            bottom: 11,
+            child: _styledIconButton(
+              Icons.lyrics_outlined,
+              _showAuxLyrics ? '显示封面与播控' : '显示实时歌词',
+              () => setState(() => _showAuxLyrics = !_showAuxLyrics),
+              tapSize: 34,
+              iconSize: 18,
+              color: _showAuxLyrics
+                  ? const Color(0xFF241014)
+                  : Colors.white.withValues(alpha: 0.90),
+              background: _showAuxLyrics
+                  ? selectedColor.withValues(alpha: 0.92)
+                  : Colors.black.withValues(alpha: 0.40),
+              borderColor: Colors.white.withValues(alpha: 0.18),
+            ),
+          ),
+        ]),
+      );
+    }
+
+    if (fixedSide != null) return Center(child: buildCover(fixedSide));
+    return LayoutBuilder(builder: (context, c) {
+      final side = math.max(
+        0.0,
+        math.min(math.min(c.maxWidth * 0.88, c.maxHeight * 0.82), 440.0),
+      );
+      return Center(child: buildCover(side));
+    });
+  }
+
+  Widget _stellarSpectrum(Color color) {
+    const heights = [7.0, 13.0, 19.0, 10.0];
+    return SizedBox(
+      width: 24,
+      height: 22,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final h in heights)
+            Padding(
+              padding: const EdgeInsets.only(left: 2.5),
+              child: Container(
+                width: 2.5,
+                height: h,
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(1.5),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stellarCircleButton(
+    IconData icon,
+    String tooltip,
+    VoidCallback onTap,
+    double size,
+    Color lightSeed,
+  ) {
+    return TactilePress(
+      onTap: onTap,
+      pressedScale: 0.9,
+      child: Tooltip(
+        message: tooltip,
+        child: Container(
+          width: size,
+          height: size,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: lightSeed.withValues(alpha: 0.24),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+          ),
+          child: Icon(icon, color: Colors.white, size: size * 0.46),
+        ),
+      ),
+    );
+  }
+
+  Widget _stellarControlRows(
+    Color accent,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+  ) {
+    final lightSeed = Color.lerp(accent, Colors.white, 0.28)!;
+    final progress = (position / duration).clamp(0.0, 1.0);
+    final artist = pb.artist.isEmpty ? '未知艺术家' : pb.artist;
+    final album = pb.album.isEmpty ? '未知专辑' : pb.album;
+    final timeStyle = TextStyle(
+        color: Colors.white.withValues(alpha: 0.72), fontSize: 11.5);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.28),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+            ),
+            child: Text(
+              _stellarQualityBadge(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.92),
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.1,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Color.lerp(accent, Colors.white, 0.32)!
+                        .withValues(alpha: 0.20),
+                    borderRadius: BorderRadius.circular(14),
+                    border:
+                        Border.all(color: Colors.white.withValues(alpha: 0.10)),
+                  ),
+                  child: Text(
+                    pb.title.isEmpty ? '未在播放' : pb.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 21,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 9),
+              _stellarSpectrum(Color.lerp(accent, Colors.white, 0.55)!),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          '$artist · $album',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.68),
+            fontSize: 13.5,
+            height: 1.2,
+          ),
+        ),
+        const SizedBox(height: 16),
+        SizedBox(
+          height: 56,
+          child: CelesteSeekBar(
+            style: 'waveform',
+            peaks: _waveformPeaks,
+            progress: progress,
+            height: 56,
+            showReflection: false,
+            activeColor: Colors.white,
+            inactiveColor: Colors.white.withValues(alpha: 0.28),
+            onSeekRatioPreview: (ratio) =>
+                setState(() => _draggingSeconds = ratio * duration),
+            onSeekRatioCommit: (ratio) {
+              setState(() => _draggingSeconds = null);
+              widget.onSeekSeconds(ratio * duration);
+            },
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(fmtDuration(position), style: timeStyle),
+            Text(fmtDuration(duration), style: timeStyle),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            _styledIconButton(
+              Icons.queue_music_rounded,
+              '播放队列',
+              widget.onOpenQueue,
+              tapSize: 38,
+              iconSize: 21,
+            ),
+            _styledIconButton(
+              Icons.lyrics_outlined,
+              _showAuxLyrics ? '返回封面与播控' : '查看实时歌词',
+              () => setState(() => _showAuxLyrics = !_showAuxLyrics),
+              tapSize: 38,
+              iconSize: 21,
+              active: _showAuxLyrics,
+              activeColor: lightSeed,
+            ),
+            _styledIconButton(
+              Icons.auto_awesome_rounded,
+              '即兴混播 / 星光',
+              () => _showToast('已开启星光即兴混播'),
+              tapSize: 38,
+              iconSize: 21,
+            ),
+            _styledIconButton(
+              pb.isFavorite
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
+              '收藏 / 取消收藏',
+              widget.onToggleFavorite,
+              tapSize: 38,
+              iconSize: 21,
+              color: pb.isFavorite
+                  ? const Color(0xFFFF6B81)
+                  : Colors.white.withValues(alpha: 0.86),
+            ),
+            _styledIconButton(
+              Icons.graphic_eq_rounded,
+              '音效 DSP',
+              _openDspSettings,
+              tapSize: 38,
+              iconSize: 21,
+            ),
+            _styledMoreButton(
+                iconColor: Colors.white.withValues(alpha: 0.85),
+                iconSize: 21),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Row(children: [
+          _styledIconButton(
+            Icons.repeat_rounded,
+            '列表循环',
+            _toggleRepeatPlayback,
+            tapSize: 36,
+            iconSize: 20,
+            active: _repeatActive,
+            activeColor: lightSeed,
+          ),
+          const Spacer(),
+          _stellarCircleButton(
+            Icons.skip_previous_rounded,
+            '上一曲',
+            widget.onPrevious,
+            52,
+            lightSeed,
+          ),
+          const SizedBox(width: 12),
+          _stellarCircleButton(
+            Icons.skip_next_rounded,
+            '下一曲',
+            widget.onNext,
+            56,
+            lightSeed,
+          ),
+          const Spacer(),
+          _styledPlayButton(
+            pb: pb,
+            background: Color.lerp(lightSeed, Colors.white, 0.32)!,
+            iconColor: const Color(0xFF1A0D12),
+            width: 78,
+            height: 68,
+            borderRadius: BorderRadius.circular(20),
+            iconSize: 34,
+            shadows: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.30),
+                blurRadius: 20,
+                offset: const Offset(0, 9),
+              )
+            ],
+          ),
+        ]),
+      ],
+    );
+  }
+
+  Widget _stellarLyricsPane(Color accent, int activeIdx) {
+    final light = Color.lerp(accent, Colors.white, 0.28)!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(children: [
+          const Expanded(
+            child: Text(
+              '歌词 · 实时同步',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.3,
+              ),
+            ),
+          ),
+          _styledTextButton(
+            '返回播控',
+            '返回封面与播放控制',
+            () => setState(() => _showAuxLyrics = false),
+            fontSize: 11,
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        Expanded(child: _buildLyricsView(light, activeIdx)),
+      ],
+    );
+  }
+
+  Widget _buildSpotieOverlay(
+    SymfoniumPalette p,
+    Color fill,
+    Color accent,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+    double remaining,
+  ) {
+    final activeIdx = _computeActiveLyricIndex();
+    final top = Color.lerp(fill, const Color(0xFF1B5F78), 0.28)!;
+    final deep = Color.lerp(fill, const Color(0xFF040B16), 0.78)!;
+    final green = Color.lerp(accent, const Color(0xFF1ED760), 0.72)!;
+    final lyricsEnabled = prefs.nowPlayingLyricsSide != 'hidden';
+    final showLyrics = lyricsEnabled && _showAuxLyrics;
+    final background = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            top,
+            Color.lerp(top, deep, 0.58)!,
+            deep,
+            const Color(0xFF02060D),
+          ],
+          stops: const [0.0, 0.36, 0.82, 1.0],
+        ),
+      ),
+      child: Stack(children: [
+        Positioned(
+          top: -170,
+          right: -100,
+          child: Container(
+            width: 500,
+            height: 500,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(colors: [
+                top.withValues(alpha: 0.42),
+                Colors.transparent,
+              ]),
+            ),
+          ),
+        ),
+      ]),
+    );
+
+    return Material(
+      color: Colors.transparent,
+      child: Stack(children: [
+        Positioned.fill(child: background),
+        Positioned.fill(
+          child: SafeArea(
+            child: LayoutBuilder(builder: (context, root) {
+              if (root.maxWidth < 680) {
+                final coverSide =
+                    math.max(0.0, math.min(root.maxWidth - 32, 220.0));
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(children: [
+                        _styledIconButton(
+                          Icons.keyboard_arrow_down_rounded,
+                          '收起播放页',
+                          widget.onClose,
+                          tapSize: 36,
+                          iconSize: 24,
+                        ),
+                        const Spacer(),
+                        _styledTextButton(
+                          _styledQualityLabel(compact: true),
+                          '音频信息提示',
+                          () => _showToast(_styledAudioSpecs()),
+                          fontSize: 11,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                        ),
+                      ]),
+                      const SizedBox(height: 12),
+                      Center(
+                        child: _styledCover(
+                          p,
+                          pb,
+                          side: coverSide,
+                          radius: 14,
+                          shadows: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.48),
+                              blurRadius: 34,
+                              spreadRadius: 1,
+                              offset: const Offset(0, 16),
+                            )
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      if (showLyrics) ...[
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: _spotieViewToggle(green),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 300,
+                          child: _buildLyricsView(green, activeIdx),
+                        ),
+                      ] else
+                        ..._spotieControlItems(green, pb, position, duration,
+                            lyricsEnabled),
+                    ],
+                  ),
+                );
+              }
+
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 44,
+                      child: _spotieLeftPane(p, pb, green),
+                    ),
+                    const SizedBox(width: 28),
+                    Expanded(
+                      flex: 56,
+                      child: _spotieRightPane(
+                        green,
+                        pb,
+                        position,
+                        duration,
+                        lyricsEnabled,
+                        showLyrics,
+                        activeIdx,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ),
+        ),
+        if (_toastMessage != null) _styledToastLayer(96),
+      ]),
+    );
+  }
+
+  Widget _spotieLeftPane(
+    SymfoniumPalette p,
+    LivePlaybackState pb,
+    Color green,
+  ) {
+    return LayoutBuilder(builder: (context, c) {
+      final available = math.max(0.0, c.maxHeight - 50.0);
+      final side = math.max(
+          0.0, math.min(math.min(c.maxWidth * 0.88, available), 440.0));
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 36,
+              child: Row(children: [
+                _styledIconButton(
+                  Icons.keyboard_arrow_down_rounded,
+                  '收起播放页',
+                  widget.onClose,
+                  tapSize: 36,
+                  iconSize: 24,
+                ),
+                const Spacer(),
+                _styledTextButton(
+                  _styledQualityLabel(compact: true),
+                  '音频信息提示',
+                  () => _showToast(_styledAudioSpecs()),
+                  color: green,
+                  fontSize: 11,
+                  background: Colors.black.withValues(alpha: 0.24),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 14),
+            _styledCover(
+              p,
+              pb,
+              side: side,
+              radius: 14,
+              shadows: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.48),
+                  blurRadius: 34,
+                  spreadRadius: 1,
+                  offset: const Offset(0, 16),
+                )
+              ],
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
+  Widget _spotieRightPane(
+    Color green,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+    bool lyricsEnabled,
+    bool showLyrics,
+    int activeIdx,
+  ) {
+    if (showLyrics) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: _spotieViewToggle(green),
+          ),
+          const SizedBox(height: 10),
+          Expanded(child: _buildLyricsView(green, activeIdx)),
+        ],
+      );
+    }
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: _spotieControlItems(
+          green, pb, position, duration, lyricsEnabled),
+    );
+  }
+
+  List<Widget> _spotieControlItems(
+    Color green,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+    bool lyricsEnabled,
+  ) {
+    final progress = (position / duration).clamp(0.0, 1.0);
+    final title = pb.title.isEmpty ? '未在播放' : pb.title;
+    final artist = pb.artist.isEmpty ? '未知艺术家' : pb.artist;
+    final timeStyle = TextStyle(
+        color: Colors.white.withValues(alpha: 0.72), fontSize: 11.5);
+    return [
+      if (lyricsEnabled) ...[
+        Align(
+          alignment: Alignment.centerRight,
+          child: _spotieViewToggle(green),
+        ),
+        const SizedBox(height: 16),
+      ],
+      _StyledSeekBar(
+        progress: progress,
+        height: 24,
+        trackHeight: 2.5,
+        activeColor: Colors.white,
+        inactiveColor: Colors.white.withValues(alpha: 0.22),
+        thumbColor: Colors.white,
+        thumbRadius: 4,
+        onPreview: (ratio) =>
+            setState(() => _draggingSeconds = ratio * duration),
+        onCommit: (ratio) {
+          setState(() => _draggingSeconds = null);
+          widget.onSeekSeconds(ratio * duration);
+        },
+      ),
+      const SizedBox(height: 6),
+      Row(children: [
+        Text(fmtDuration(position), style: timeStyle),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: _styledPill(
+                _styledQualityLabel(compact: true),
+                background: Colors.black.withValues(alpha: 0.26),
+                borderColor: Colors.white.withValues(alpha: 0.10),
+                textColor: Colors.white.withValues(alpha: 0.74),
+                fontSize: 11,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(fmtDuration(duration), style: timeStyle),
+      ]),
+      const SizedBox(height: 20),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          _styledIconButton(
+            Icons.shuffle_rounded,
+            '随机播放',
+            _toggleShufflePlayback,
+            tapSize: 40,
+            iconSize: 22,
+            active: _shuffleActive,
+            activeColor: green,
+          ),
+          _styledIconButton(
+            Icons.skip_previous_rounded,
+            '上一曲',
+            widget.onPrevious,
+            tapSize: 44,
+            iconSize: 28,
+          ),
+          _styledPlayButton(
+            pb: pb,
+            background: green,
+            iconColor: const Color(0xFF06150D),
+            width: 56,
+            height: 56,
+            borderRadius: BorderRadius.circular(14),
+            iconSize: 28,
+            shadows: [
+              BoxShadow(
+                color: green.withValues(alpha: 0.30),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              )
+            ],
+          ),
+          _styledIconButton(
+            Icons.skip_next_rounded,
+            '下一曲',
+            widget.onNext,
+            tapSize: 44,
+            iconSize: 28,
+          ),
+          _styledIconButton(
+            Icons.repeat_rounded,
+            '列表循环',
+            _toggleRepeatPlayback,
+            tapSize: 40,
+            iconSize: 22,
+            active: _repeatActive,
+            activeColor: green,
+          ),
+        ],
+      ),
+      const SizedBox(height: 22),
+      Row(children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: green,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  height: 1.2,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                artist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.86),
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w500,
+                  height: 1.2,
+                ),
+              ),
+            ],
+          ),
+        ),
+        _styledIconButton(
+          pb.isFavorite
+              ? Icons.favorite_rounded
+              : Icons.favorite_border_rounded,
+          '收藏 / 取消收藏',
+          widget.onToggleFavorite,
+          tapSize: 38,
+          iconSize: 23,
+          color: pb.isFavorite
+              ? const Color(0xFFFF5A7A)
+              : Colors.white.withValues(alpha: 0.85),
+        ),
+        _styledMoreButton(
+            iconColor: Colors.white.withValues(alpha: 0.82), iconSize: 21),
+      ]),
+      const SizedBox(height: 18),
+      Center(
+        child: _styledTextButton(
+          '本地设备 · Spotie',
+          '打开音频链路 / 设备设置',
+          _openAudioDeviceSettings,
+          fontSize: 12,
+          background: Colors.white.withValues(alpha: 0.08),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        ),
+      ),
+    ];
+  }
+
+  Widget _spotieViewToggle(Color green) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _spotieTabChip(
+          '控制视图',
+          !_showAuxLyrics,
+          green,
+          () => setState(() => _showAuxLyrics = false),
+        ),
+        const SizedBox(width: 6),
+        _spotieTabChip(
+          '歌词视图',
+          _showAuxLyrics,
+          green,
+          () => setState(() => _showAuxLyrics = true),
+        ),
+      ],
+    );
+  }
+
+  Widget _spotieTabChip(
+    String label,
+    bool selected,
+    Color green,
+    VoidCallback onTap,
+  ) {
+    return TactilePress(
+      onTap: onTap,
+      pressedScale: 0.95,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected
+              ? green.withValues(alpha: 0.20)
+              : Colors.white.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+              color: selected
+                  ? green.withValues(alpha: 0.58)
+                  : Colors.white.withValues(alpha: 0.09)),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color:
+                selected ? green : Colors.white.withValues(alpha: 0.72),
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            height: 1.15,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
@@ -381,6 +2682,19 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     final position =
         (_draggingSeconds ?? pb.positionSeconds).clamp(0.0, duration);
     final remaining = (duration - position).clamp(0.0, duration);
+    if (prefs.nowPlayingStyle != 'appleMusic' &&
+        prefs.nowPlayingStyle != 'custom') {
+      return _buildStyledOverlay(
+        style: prefs.nowPlayingStyle,
+        p: p,
+        fill: fill,
+        accent: accent,
+        pb: pb,
+        position: position,
+        duration: duration,
+        remaining: remaining,
+      );
+    }
 
     return Material(
       color: Colors.transparent,
@@ -2039,6 +4353,141 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
       ),
     );
   }
+}
+
+class _StyledSeekBar extends StatefulWidget {
+  final double progress;
+  final double height;
+  final double trackHeight;
+  final double thumbRadius;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color thumbColor;
+  final ValueChanged<double> onPreview;
+  final ValueChanged<double> onCommit;
+
+  const _StyledSeekBar({
+    required this.progress,
+    required this.height,
+    required this.trackHeight,
+    required this.thumbRadius,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.thumbColor,
+    required this.onPreview,
+    required this.onCommit,
+  });
+
+  @override
+  State<_StyledSeekBar> createState() => _StyledSeekBarState();
+}
+
+class _StyledSeekBarState extends State<_StyledSeekBar> {
+  bool _dragging = false;
+  double _lastRatio = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      if (!width.isFinite || width <= 0) {
+        return SizedBox(height: widget.height);
+      }
+      double ratioFor(Offset local) => (local.dx / width).clamp(0.0, 1.0);
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (details) => widget.onCommit(ratioFor(details.localPosition)),
+        onHorizontalDragStart: (details) {
+          _dragging = true;
+          _lastRatio = ratioFor(details.localPosition);
+          widget.onPreview(_lastRatio);
+        },
+        onHorizontalDragUpdate: (details) {
+          if (!_dragging) return;
+          _lastRatio = ratioFor(details.localPosition);
+          widget.onPreview(_lastRatio);
+        },
+        onHorizontalDragEnd: (_) {
+          if (!_dragging) return;
+          _dragging = false;
+          widget.onCommit(_lastRatio);
+        },
+        onHorizontalDragCancel: () => _dragging = false,
+        child: SizedBox(
+          height: widget.height,
+          width: double.infinity,
+          child: CustomPaint(
+            painter: _StyledSeekPainter(
+              progress: widget.progress.clamp(0.0, 1.0),
+              trackHeight: widget.trackHeight,
+              thumbRadius: widget.thumbRadius,
+              activeColor: widget.activeColor,
+              inactiveColor: widget.inactiveColor,
+              thumbColor: widget.thumbColor,
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+class _StyledSeekPainter extends CustomPainter {
+  final double progress;
+  final double trackHeight;
+  final double thumbRadius;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color thumbColor;
+
+  const _StyledSeekPainter({
+    required this.progress,
+    required this.trackHeight,
+    required this.thumbRadius,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.thumbColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final midY = size.height / 2;
+    final thickness = math.min(trackHeight, size.height);
+    final radius = Radius.circular(thickness / 2);
+    final track = Rect.fromLTWH(0, midY - thickness / 2, size.width, thickness);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(track, radius),
+      Paint()..color = inactiveColor,
+    );
+    final progressX = size.width * progress.clamp(0.0, 1.0);
+    if (progressX > 0) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(0, midY - thickness / 2, progressX, thickness),
+          radius,
+        ),
+        Paint()..color = activeColor,
+      );
+    }
+    if (thumbRadius > 0) {
+      final centerX = progressX.clamp(0.0, size.width);
+      canvas.drawCircle(
+        Offset(centerX, midY),
+        thumbRadius,
+        Paint()..color = thumbColor,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _StyledSeekPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.trackHeight != trackHeight ||
+      oldDelegate.thumbRadius != thumbRadius ||
+      oldDelegate.activeColor != activeColor ||
+      oldDelegate.inactiveColor != inactiveColor ||
+      oldDelegate.thumbColor != thumbColor;
 }
 
 class _VinylGroovesPainter extends CustomPainter {

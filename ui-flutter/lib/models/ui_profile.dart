@@ -8,6 +8,16 @@ const generatedArtStyles = [
   'vinylFan',
   'minimalMono'
 ];
+const nowPlayingStyles = [
+  'appleMusic',
+  'tidal',
+  'samsungMusic',
+  'stellarMaterial',
+  'spotie',
+  'custom'
+];
+const nowPlayingLyricsSides = ['right', 'left', 'hidden'];
+const artistAvatarShapes = ['circle', 'roundedSquare', 'squircle', 'square'];
 const navigationLabels = {
   'home': '主页',
   'library': '媒体库',
@@ -149,6 +159,9 @@ class UiProfile {
       'detailHeaderStyle': 'standard',
       'detailDynamicColor': true,
       'nowPlayingDiscStyle': 'disc',
+      'nowPlayingStyle': 'appleMusic',
+      'nowPlayingLyricsSide': 'right',
+      'artistAvatarShape': 'circle',
       'generatedArtStyle': 'uappElevated',
       'artworkOverrides': <String, dynamic>{},
       'dynamicNowPlayingColor': true,
@@ -267,6 +280,9 @@ class UiProfile {
     choice('librarySpacing', ['compact', 'normal', 'loose']);
     choice('detailHeaderStyle', ['standard', 'compact', 'immersive']);
     choice('nowPlayingDiscStyle', ['disc', 'square']);
+    choice('nowPlayingStyle', nowPlayingStyles);
+    choice('nowPlayingLyricsSide', nowPlayingLyricsSides);
+    choice('artistAvatarShape', artistAvatarShapes);
     choice('generatedArtStyle', generatedArtStyles);
     choice('fontFamilyChoice', ['system', 'sans', 'geometric', 'mono']);
     choice('nowPlayingBgStyle',
@@ -472,6 +488,9 @@ class UiProfile {
       List<String>.unmodifiable(_data['nowPlayingBottomSlots']);
   String get nowPlayingDeckStyle => _data['nowPlayingDeckStyle'];
   String get nowPlayingCoverStyle => _data['nowPlayingCoverStyle'];
+  String get nowPlayingStyle => _data['nowPlayingStyle'];
+  String get nowPlayingLyricsSide => _data['nowPlayingLyricsSide'];
+  String get artistAvatarShape => _data['artistAvatarShape'];
   List<String> get nowPlayingCoverOverlays =>
       List<String>.unmodifiable(_data['nowPlayingCoverOverlays']);
   String get nowPlayingTextAlign => _data['nowPlayingTextAlign'];
@@ -605,6 +624,7 @@ class ShellLayerView {
   List<String> get navItems => _p.navItems;
   String get nowPlayingPaneLayout => _p.nowPlayingPaneLayout;
   double get nowPlayingLeftPanePercent => _p.nowPlayingLeftPanePercent;
+  String get artistAvatarShape => _p.artistAvatarShape;
 }
 
 /// 4F · 楼层积木排队层只读视图：播放页积木顺序与显隐。
@@ -617,6 +637,8 @@ class LayoutOrderLayerView {
   List<HomeSection> get homeSections => _p.homeSections;
   String get nowPlayingTextAlign => _p.nowPlayingTextAlign;
   double get nowPlayingTitleScale => _p.nowPlayingTitleScale;
+  String get nowPlayingStyle => _p.nowPlayingStyle;
+  String get nowPlayingLyricsSide => _p.nowPlayingLyricsSide;
 }
 
 /// 5F · 原子插槽与动态公式层只读视图：主按钮外壳、音质模板与底栏工具槽。
@@ -657,10 +679,11 @@ class BuiltInThemePreset {
 final List<BuiltInThemePreset> builtInThemePresets = [
   BuiltInThemePreset(
       id: 'studioFrosted',
-      name: '录音室磨砂',
-      subtitle: '深灰磨砂 · 居中大号逐字歌词',
+      name: 'Qobuz 风格 · 录音室磨砂',
+      subtitle: 'Qobuz 风格 · 深灰磨砂与居中大号歌词',
       previewColor: const Color(0xffe2e8f0),
       profile: UiProfile().copyWith({
+        'nowPlayingStyle': 'custom',
         'themeMode': 'dark',
         'surfaceMaterial': 'frosted',
         'colorSource': 'customSeed',
@@ -702,10 +725,11 @@ final List<BuiltInThemePreset> builtInThemePresets = [
       })),
   BuiltInThemePreset(
       id: 'deepSeaCapsule',
-      name: '深海双胶囊',
-      subtitle: 'AMOLED 纯黑 · 橙色悬浮胶囊与波浪进度',
+      name: 'Symphi 风格 · 深海双胶囊',
+      subtitle: 'Symphi 风格 · AMOLED 纯黑与双胶囊波浪进度',
       previewColor: const Color(0xffff6600),
       profile: UiProfile().copyWith({
+        'nowPlayingStyle': 'custom',
         'themeMode': 'amoled',
         'colorSource': 'customSeed',
         'seedColorValue': 0xffff6600,
@@ -742,10 +766,12 @@ final List<BuiltInThemePreset> builtInThemePresets = [
       })),
   BuiltInThemePreset(
       id: 'emeraldContrast',
-      name: '翡翠高对比',
-      subtitle: '荧光绿高对比 · 居中逐字歌词',
+      name: 'Spotie 风格 · 翡翠高对比',
+      subtitle: 'Spotie / Spotify 风格 · 亮绿歌名与方圆播放键',
       previewColor: const Color(0xff00ff99),
       profile: UiProfile().copyWith({
+        'nowPlayingStyle': 'spotie',
+        'nowPlayingLyricsSide': 'right',
         'themeMode': 'dark',
         'colorSource': 'customSeed',
         'seedColorValue': 0xff00ff99,
@@ -772,10 +798,11 @@ final List<BuiltInThemePreset> builtInThemePresets = [
       })),
   BuiltInThemePreset(
       id: 'crimsonImmersive',
-      name: '绯红沉浸',
-      subtitle: '绯红磨砂 · 顶部通栏进度条',
+      name: 'Apple Music 风格 · 绯红沉浸',
+      subtitle: 'Apple Music 风格 · 绯红磨砂与浮动封面',
       previewColor: const Color(0xffe22728),
       profile: UiProfile().copyWith({
+        'nowPlayingStyle': 'appleMusic',
         'themeMode': 'dark',
         'colorSource': 'customSeed',
         'seedColorValue': 0xffe22728,
@@ -802,10 +829,12 @@ final List<BuiltInThemePreset> builtInThemePresets = [
       })),
   BuiltInThemePreset(
       id: 'stellarWaveform',
-      name: '星曜波形',
-      subtitle: '音频波形进度 · 高对比封面取色',
+      name: 'Stellar Material 风格 · 星曜波形',
+      subtitle: 'Stellar Material 风格 · 横屏波形与 M3 非对称大播控',
       previewColor: const Color(0xffff3300),
       profile: UiProfile().copyWith({
+        'nowPlayingStyle': 'stellarMaterial',
+        'nowPlayingLyricsSide': 'right',
         'themeMode': 'dark',
         'colorSource': 'customSeed',
         'seedColorValue': 0xffff3300,
@@ -845,10 +874,12 @@ final List<BuiltInThemePreset> builtInThemePresets = [
       })),
   BuiltInThemePreset(
       id: 'ultraBlackHalo',
-      name: '极黑光晕',
-      subtitle: '极黑高对比 · 满幅光晕与紧凑歌词',
+      name: 'Samsung Music 风格 · 极黑光晕',
+      subtitle: 'Samsung Music 风格 · 左侧歌词与右侧圆角封面',
       previewColor: const Color(0xff8ab4f8),
       profile: UiProfile().copyWith({
+        'nowPlayingStyle': 'samsungMusic',
+        'nowPlayingLyricsSide': 'left',
         'themeMode': 'amoled',
         'contrastLevel': 'high',
         'cornerRadius': 14,
@@ -889,10 +920,12 @@ final List<BuiltInThemePreset> builtInThemePresets = [
       })),
   BuiltInThemePreset(
       id: 'pureBlackHiFi',
-      name: '纯黑 HiFi',
-      subtitle: '纯黑白高对比 · 大行距粗体歌词',
+      name: 'TIDAL 风格 · 纯黑 HiFi',
+      subtitle: 'TIDAL 风格 · 大方封面底栏播控与左右歌词',
       previewColor: const Color(0xffffffff),
       profile: UiProfile().copyWith({
+        'nowPlayingStyle': 'tidal',
+        'nowPlayingLyricsSide': 'right',
         'themeMode': 'amoled',
         'colorSource': 'customSeed',
         'seedColorValue': 0xffffffff,
@@ -905,7 +938,7 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'lyricKaraoke': true,
         'lyricLineSpacing': 33,
         'fontFamilyChoice': 'sans',
-        'nowPlayingBgStyle': 'pureBlack',
+        'nowPlayingBgStyle': 'flatAccent',
         'nowPlayingProtection': 'none',
         'nowPlayingCoverRadius': 1,
         'nowPlayingCoverRotate': false,
@@ -935,8 +968,8 @@ final List<BuiltInThemePreset> builtInThemePresets = [
 /// 「Celeste 默认」还原项：一键回到出厂深蓝 Material 3 外观。
 final BuiltInThemePreset celesteDefaultPreset = BuiltInThemePreset(
     id: 'celesteDefault',
-    name: 'Celeste 默认',
-    subtitle: '还原出厂深蓝 Material 3 外观',
+    name: 'Celeste 默认 · Apple Music 风格',
+    subtitle: 'Apple Music 风格 · 经典沉浸双栏',
     previewColor: const Color(0xff5b8cff),
     profile: UiProfile());
 
