@@ -398,7 +398,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         CelesteWindowControls.show();
       case 'ui.toggleTheme':
         final dark = Theme.of(context).brightness == Brightness.dark;
-        UiProfileController.instance.patch({'themeMode': dark ? 'light' : 'dark'});
+        UiProfileController.instance
+            .patch({'themeMode': dark ? 'light' : 'dark'});
       case 'ui.navigate':
         _navigateToBridgeTarget(event['target']?.toString() ?? '');
       case 'library.updated':
@@ -451,8 +452,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     final readout = dataOf(results[0]);
     final chain = dataOf(results[1]);
     if (readout != null) setState(() => _audioReadout = readout);
-    final track =
-        _tracks.where((t) => t.id == _playback.trackId).firstOrNull;
+    final track = _tracks.where((t) => t.id == _playback.trackId).firstOrNull;
     showDialog<void>(
         context: context,
         builder: (dialogContext) => AudioStatusDialog(
@@ -513,8 +513,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       final list = e.value
         ..sort((a, b) => a.trackNumber.compareTo(b.trackNumber));
       final first = list.first;
-      final canonicalAlbumArtist =
-          dominantName(list.map((t) => t.albumArtist));
+      final canonicalAlbumArtist = dominantName(list.map((t) => t.albumArtist));
       final canonicalTrackArtist = canonicalAlbumArtist.isEmpty
           ? dominantName(list.map((t) => t.artist))
           : '';
@@ -540,8 +539,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     // 专辑艺术家直接按专辑归组，确保每位专辑艺术家都有真实专辑且不会泄漏单曲合作歌手。
     final albumArtistMap = <String, List<AlbumGroup>>{};
     for (final album in albums) {
-      final name =
-          album.artist.trim().isEmpty ? '未知艺术家' : album.artist.trim();
+      final name = album.artist.trim().isEmpty ? '未知艺术家' : album.artist.trim();
       albumArtistMap.putIfAbsent(name, () => []).add(album);
     }
     final albumArtists = albumArtistMap.entries.map((e) {
@@ -587,10 +585,12 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         if (album.artist.trim().toLowerCase() == lower) return true;
         return album.tracks.any((t) => t.artist.trim().toLowerCase() == lower);
       }).toList();
-      final coverTrackId = ts.firstWhere(
-        (t) => t.id.trim().isNotEmpty,
-        orElse: () => ts.first,
-      ).id;
+      final coverTrackId = ts
+          .firstWhere(
+            (t) => t.id.trim().isNotEmpty,
+            orElse: () => ts.first,
+          )
+          .id;
       return ArtistGroup(
         name: name,
         coverTrackId: coverTrackId.trim().isNotEmpty
@@ -801,7 +801,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   String? _sentDesktopThemeKey;
 
   Future<void> _toggleDesktopLyrics() async {
-    final reply = await _client.sendCommand('desktop', {'action': 'toggleLyrics'});
+    final reply =
+        await _client.sendCommand('desktop', {'action': 'toggleLyrics'});
     if (!mounted) return;
     final data = reply['data'];
     if (data is Map && data['desktopLyrics'] is bool) {
@@ -815,8 +816,15 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   void _syncDesktopTheme(SymfoniumPalette p, UiProfile profile) {
     if (!_client.isConnected) return;
     final colors = [
-      p.bg, p.rail, p.surfaceHigh, p.onBg, p.muted, p.accent,
-      p.scheme!.onPrimary, p.tonal, p.tonalText
+      p.bg,
+      p.rail,
+      p.surfaceHigh,
+      p.onBg,
+      p.muted,
+      p.accent,
+      p.scheme!.onPrimary,
+      p.tonal,
+      p.tonalText
     ].map((c) => c.toARGB32() & 0xffffff).toList();
     final fontName = switch (profile.fontFamilyChoice) {
       'sans' => 'Segoe UI',
@@ -826,7 +834,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     };
     final auxMat = profile.resolvedAuxSurfaceMaterial;
     final key =
-        '${colors.join(",")}|${profile.cornerRadius}|$auxMat|${profile.seekBarStyle}|${profile.nowPlayingCoverRadius}|$fontName|${profile.auxOpacity}|${profile.auxFontScale}|${profile.auxAmbientCoverTint}|${profile.glassHighlight}';
+        '${colors.join(",")}|${profile.auxCornerRadius}|$auxMat|${profile.resolvedAuxSeekBarStyle}|${profile.auxCoverRadiusPercent}|$fontName|${profile.auxOpacity}|${profile.auxFontScale}|${profile.auxAmbientCoverTint}|${profile.auxGlassHighlight}|${profile.auxTrayShowCover}|${profile.auxTaskbarStyle}|${profile.auxAccentFollowCover}';
     if (key == _sentDesktopThemeKey) return;
     _sentDesktopThemeKey = key;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -834,15 +842,18 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         unawaited(_client.sendCommand('desktop', {
           'action': 'theme',
           'colors': colors,
-          'cornerRadius': profile.cornerRadius,
+          'cornerRadius': profile.auxCornerRadius,
           'surfaceMaterial': auxMat,
-          'seekBarStyle': profile.seekBarStyle,
-          'coverRadiusPercent': profile.nowPlayingCoverRadius,
+          'seekBarStyle': profile.resolvedAuxSeekBarStyle,
+          'coverRadiusPercent': profile.auxCoverRadiusPercent,
           'fontFamily': fontName,
           'auxOpacity': profile.auxOpacity,
           'auxFontScale': profile.auxFontScale,
           'auxAmbientCoverTint': profile.auxAmbientCoverTint,
-          'glassHighlight': profile.glassHighlight,
+          'glassHighlight': profile.auxGlassHighlight,
+          'auxTrayShowCover': profile.auxTrayShowCover,
+          'auxTaskbarStyle': profile.auxTaskbarStyle,
+          'auxAccentFollowCover': profile.auxAccentFollowCover,
         }));
       }
     });
@@ -979,8 +990,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                       onToggleFavorite: () =>
                                           _client.sendCommand('favorite'),
                                       onOpenQueue: () => setState(() =>
-                                          _showQueueDrawer =
-                                              !_showQueueDrawer),
+                                          _showQueueDrawer = !_showQueueDrawer),
                                       onOpenNowPlaying: () => setState(
                                           () => _showNowPlaying = true),
                                       onCycleOrder: (order) => _client
@@ -991,8 +1001,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                           profile.showAudioQualityBadge
                                               ? _tracks
                                                   .where((t) =>
-                                                      t.id ==
-                                                      _playback.trackId)
+                                                      t.id == _playback.trackId)
                                                   .firstOrNull
                                                   ?.qualityBadge
                                               : null,
@@ -1016,8 +1025,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                             isFavorite: _playback.isFavorite,
                                           );
                                         });
-                                        _client.sendCommand('setVolume',
-                                            {'volume': v.round()});
+                                        _client.sendCommand(
+                                            'setVolume', {'volume': v.round()});
                                       },
                                     ),
                                   ),
@@ -1075,8 +1084,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                         _client.sendCommand('favorite'),
                                     onOpenQueue: () =>
                                         setState(() => _showQueueDrawer = true),
-                                    onOpenDsp: () =>
-                                        _switchTab(4),
+                                    onOpenDsp: () => _switchTab(4),
                                     onOpenAudioSettings: () =>
                                         _switchTab(3, settingsSub: 'playback'),
                                     onSeekSeconds: (sec) => _client
@@ -1208,8 +1216,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       final isTabSelected = _pageStack.isEmpty &&
           {'home': 0, 'library': 1, 'search': 2, 'settings': 3}[id] ==
               _navIndex;
-      final isTagsSelected =
-          id == 'tags' && _pageStack.isNotEmpty && _pageStack.last is _TagEditorRoute;
+      final isTagsSelected = id == 'tags' &&
+          _pageStack.isNotEmpty &&
+          _pageStack.last is _TagEditorRoute;
       final selected = isTabSelected || isTagsSelected;
       final button = IconButton(
           tooltip: navigationLabels[id],
@@ -1218,8 +1227,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                   ? p.tonal
                   : Colors.transparent),
           onPressed: () => open(id),
-          icon: Icon(icons[id],
-              color: selected ? p.onBg : p.accent));
+          icon: Icon(icons[id], color: selected ? p.onBg : p.accent));
       return Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: selected && material != 'solid'
@@ -1236,23 +1244,23 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         .toList();
 
     final rail = Column(children: [
-          GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onPanStart: (_) => CelesteWindowControls.startDrag(),
-            onDoubleTap: () => CelesteWindowControls.toggleMaximize(),
-            child: const SizedBox(width: 64, height: 34),
-          ),
-          Expanded(
-              child: SingleChildScrollView(
-                  child: Column(children: [
-            const SizedBox(height: 8),
-            for (final id in topItems) railIcon(id),
-          ]))),
-          SoundRailButton(
-              p, _navIndex == 4 && _pageStack.isEmpty, () => _switchTab(4)),
-          railIcon('tags'),
-          railIcon('settings'),
-        ]);
+      GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onPanStart: (_) => CelesteWindowControls.startDrag(),
+        onDoubleTap: () => CelesteWindowControls.toggleMaximize(),
+        child: const SizedBox(width: 64, height: 34),
+      ),
+      Expanded(
+          child: SingleChildScrollView(
+              child: Column(children: [
+        const SizedBox(height: 8),
+        for (final id in topItems) railIcon(id),
+      ]))),
+      SoundRailButton(
+          p, _navIndex == 4 && _pageStack.isEmpty, () => _switchTab(4)),
+      railIcon('tags'),
+      railIcon('settings'),
+    ]);
     if (material != 'solid') {
       return SizedBox(
           width: 64,
@@ -1384,7 +1392,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           onPlayTrack: _playTrack,
         );
       case 4:
-        return DspPage(client: _client, palette: p, onBack: () => _switchTab(0));
+        return DspPage(
+            client: _client, palette: p, onBack: () => _switchTab(0));
       default:
         return SymfoniumSettingsPage(
           client: _client,
@@ -1551,7 +1560,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           onLibraryChanged: () async {
             final reply = await _client.sendCommand('library');
             if (reply['ok'] != true) throw StateError('${reply['error']}');
-            if (mounted) _applyLibraryData(Map<String, dynamic>.from(reply['data'] as Map));
+            if (mounted)
+              _applyLibraryData(
+                  Map<String, dynamic>.from(reply['data'] as Map));
           },
           onRootCount: (count) {
             if (mounted) setState(() => _mediaSourceCount = count);

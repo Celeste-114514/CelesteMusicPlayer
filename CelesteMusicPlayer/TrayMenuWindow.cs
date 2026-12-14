@@ -100,10 +100,18 @@ namespace CelesteMusicPlayer
             _height = _layout.Height;
             if (!Material) return;
             _boxes = new RectangleF[items.Count];
-            float y = 126;
+            bool showCover = DesktopMaterial.Current.AuxTrayShowCover;
+            float y = showCover ? 126 : 10;
             for (int i = 0; i < items.Count; ++i)
             {
                 var item = items[i];
+                if (!showCover)
+                {
+                    if (string.IsNullOrEmpty(item.actionId) && !item.separator) continue;
+                    _boxes[i] = new(9, y, 264, item.separator ? 12 : 36);
+                    y += _boxes[i].Height;
+                    continue;
+                }
                 switch (item.actionId)
                 {
                     case "previous": _boxes[i] = new(43, 72, 44, 36); break;
@@ -117,7 +125,7 @@ namespace CelesteMusicPlayer
                         break;
                 }
             }
-            _height = y + 8;
+            _height = y + (showCover ? 8 : 10);
         }
         internal Task<bool> ShowAsync(IReadOnlyList<TrayMenuModel.Item> items, Dictionary<string, string> vars, string mode)
         {
@@ -178,10 +186,14 @@ namespace CelesteMusicPlayer
             var saved = g.Save();
             g.ScaleTransform(height / _height, height / _height);
             m.PaintLayeredBackground(g, new RectangleF(0, 0, 282, _height));
-            DesktopMaterial.Pill(g, m.High, new(9, 9, 264, 108), 18);
-            m.Cover(g, Cover, new(20, 19, 46, 46));
-            DesktopPopupDrawing.Text(g, Track?.title ?? "Celeste", 14, m.Ink, new(75, 20, 148, 22), true);
-            DesktopPopupDrawing.Text(g, string.IsNullOrEmpty(Track?.artist) ? "Celeste" : Track.artist, 12, m.Muted, new(75, 42, 148, 20));
+            bool showCover = m.AuxTrayShowCover;
+            if (showCover)
+            {
+                DesktopMaterial.Pill(g, m.High, new(9, 9, 264, 108), 18);
+                m.Cover(g, Cover, new(20, 19, 46, 46));
+                DesktopPopupDrawing.Text(g, Track?.title ?? "Celeste", 14, m.Ink, new(75, 20, 148, 22), true);
+                DesktopPopupDrawing.Text(g, string.IsNullOrEmpty(Track?.artist) ? "Celeste" : Track.artist, 12, m.Muted, new(75, 42, 148, 20));
+            }
             for (int i = 0; i < _items.Count; i++)
             {
                 var b = _boxes[i];
@@ -193,14 +205,14 @@ namespace CelesteMusicPlayer
                     continue;
                 }
                 bool hover = i == _selected;
-                if (item.actionId is "previous" or "next" or "togglePlay")
+                if (showCover && item.actionId is "previous" or "next" or "togglePlay")
                 {
                     m.Transport(g,item.actionId,b,Track?.playing == true,hover);
                     continue;
                 }
                 if (hover) DesktopMaterial.Pill(g, m.Tonal, b);
                 bool on = item.@checked == true;
-                bool heart = item.actionId == "favorite";
+                bool heart = showCover && item.actionId == "favorite";
                 DesktopPopupDrawing.Icon(g, item.actionId, new(b.X+10,b.Y+8,20,20), on || hover ? m.Primary : m.Muted);
                 if (heart) continue;
                 DesktopPopupDrawing.Text(g,item.label,13,hover ? m.OnTonal : m.Ink,new(b.X+42,b.Y,182,b.Height));

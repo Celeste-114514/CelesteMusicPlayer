@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import '../bridge/pipe_client.dart';
 import '../models/library_models.dart';
+import '../theme/motion_system.dart';
 import '../theme/symfonium_theme.dart';
 import '../widgets/symfonium_widgets.dart';
 import '../widgets/album_context_menu.dart';
@@ -26,6 +27,326 @@ enum LibraryCategory {
   compilations,
   years,
   labels,
+}
+
+const List<SortOption> _albumSortOptions = [
+  SortOption('name', '专辑名称', icon: Icons.album_outlined),
+  SortOption('artist', '专辑艺术家', icon: Icons.person_outline_rounded),
+  SortOption('year', '发行年份', icon: Icons.calendar_today_outlined),
+  SortOption('trackCount', '曲目数量', icon: Icons.format_list_numbered_rounded),
+  SortOption('duration', '总时长', icon: Icons.timer_outlined),
+  SortOption('quality', '音质规格', icon: Icons.graphic_eq_rounded),
+  SortOption('random', '随机排序', icon: Icons.shuffle_rounded),
+];
+
+const List<SortOption> _artistSortOptions = [
+  SortOption('name', '艺术家名称', icon: Icons.person_outline_rounded),
+  SortOption('albumCount', '专辑数量', icon: Icons.album_outlined),
+  SortOption('trackCount', '曲目数量', icon: Icons.format_list_numbered_rounded),
+  SortOption('duration', '总时长', icon: Icons.timer_outlined),
+  SortOption('random', '随机排序', icon: Icons.shuffle_rounded),
+];
+
+const List<SortOption> _trackSortOptions = [
+  SortOption('title', '曲目标题', icon: Icons.music_note_rounded),
+  SortOption('artist', '艺术家', icon: Icons.person_outline_rounded),
+  SortOption('album', '专辑', icon: Icons.album_outlined),
+  SortOption('trackNumber', '曲目号', icon: Icons.format_list_numbered_rounded),
+  SortOption('year', '发行年份', icon: Icons.calendar_today_outlined),
+  SortOption('duration', '时长', icon: Icons.timer_outlined),
+  SortOption('quality', '音质规格', icon: Icons.graphic_eq_rounded),
+  SortOption('codec', '音频格式', icon: Icons.audiotrack_rounded),
+  SortOption('favorite', '喜欢优先', icon: Icons.favorite_rounded),
+];
+
+const List<SortOption> _albumDetailSortOptions = [
+  SortOption('trackNumber', '曲目号', icon: Icons.format_list_numbered_rounded),
+  SortOption('title', '曲目标题', icon: Icons.music_note_rounded),
+  SortOption('artist', '艺术家', icon: Icons.person_outline_rounded),
+  SortOption('duration', '时长', icon: Icons.timer_outlined),
+  SortOption('favorite', '喜欢优先', icon: Icons.favorite_rounded),
+];
+
+const List<SortOption> _artistAlbumSortOptions = [
+  SortOption('year', '发行年份', icon: Icons.calendar_today_outlined),
+  SortOption('name', '专辑名称', icon: Icons.album_outlined),
+  SortOption('trackCount', '曲目数量', icon: Icons.format_list_numbered_rounded),
+  SortOption('duration', '总时长', icon: Icons.timer_outlined),
+];
+
+const List<SortOption> _artistTrackSortOptions = [
+  SortOption('default', '专辑 + 曲目号', icon: Icons.album_outlined),
+  SortOption('title', '曲目标题', icon: Icons.music_note_rounded),
+  SortOption('year', '发行年份', icon: Icons.calendar_today_outlined),
+  SortOption('duration', '时长', icon: Icons.timer_outlined),
+  SortOption('quality', '音质规格', icon: Icons.graphic_eq_rounded),
+  SortOption('favorite', '喜欢优先', icon: Icons.favorite_rounded),
+];
+
+const List<SortOption> _genreSortOptions = [
+  SortOption('name', '流派名称', icon: Icons.category_outlined),
+  SortOption('trackCount', '曲目数量', icon: Icons.music_note_rounded),
+  SortOption('albumCount', '专辑数量', icon: Icons.album_outlined),
+  SortOption('duration', '总时长', icon: Icons.timer_outlined),
+];
+
+int naturalCompare(String left, String right) {
+  final a = left.trim().toLowerCase();
+  final b = right.trim().toLowerCase();
+  var ai = 0;
+  var bi = 0;
+  while (ai < a.length && bi < b.length) {
+    final ac = a.codeUnitAt(ai);
+    final bc = b.codeUnitAt(bi);
+    final aDigit = ac >= 48 && ac <= 57;
+    final bDigit = bc >= 48 && bc <= 57;
+    if (aDigit && bDigit) {
+      var aZero = ai;
+      while (aZero < a.length && a.codeUnitAt(aZero) == 48) aZero++;
+      var bZero = bi;
+      while (bZero < b.length && b.codeUnitAt(bZero) == 48) bZero++;
+      var aEnd = aZero;
+      while (aEnd < a.length) {
+        final c = a.codeUnitAt(aEnd);
+        if (c < 48 || c > 57) break;
+        aEnd++;
+      }
+      var bEnd = bZero;
+      while (bEnd < b.length) {
+        final c = b.codeUnitAt(bEnd);
+        if (c < 48 || c > 57) break;
+        bEnd++;
+      }
+      final aLength = aEnd - aZero;
+      final bLength = bEnd - bZero;
+      if (aLength != bLength) return aLength.compareTo(bLength);
+      for (var i = 0; i < aLength; i++) {
+        final cmp = a.codeUnitAt(aZero + i).compareTo(b.codeUnitAt(bZero + i));
+        if (cmp != 0) return cmp;
+      }
+      ai = aEnd;
+      bi = bEnd;
+    } else {
+      if (ac != bc) return ac.compareTo(bc);
+      ai++;
+      bi++;
+    }
+  }
+  final aRest = a.length - ai;
+  final bRest = b.length - bi;
+  return aRest.compareTo(bRest);
+}
+
+int stableTextHash(String text) {
+  var hash = 0x811c9dc5 & 0x7fffffff;
+  for (final code in text.codeUnits) {
+    hash ^= code & 0x7fffffff;
+    hash = (hash * 16777619) & 0x7fffffff;
+  }
+  hash ^= hash >> 13;
+  hash = (hash * 1274126177) & 0x7fffffff;
+  hash ^= hash >> 16;
+  return hash & 0x7fffffff;
+}
+
+int trackQualityScore(TrackItem track) {
+  if (track.bits > 0 && track.sampleRate > 0)
+    return track.bits * track.sampleRate;
+  if (track.bitrate > 0) return track.bitrate * 1000;
+  return 0;
+}
+
+int _compareText(String a, String b, bool asc, {bool missingLast = false}) {
+  final aMissing = a.trim().isEmpty;
+  final bMissing = b.trim().isEmpty;
+  if (aMissing != bMissing) {
+    if (missingLast) return aMissing ? 1 : -1;
+    return aMissing ? -1 : 1;
+  }
+  final cmp = naturalCompare(a, b);
+  return asc ? cmp : -cmp;
+}
+
+int _compareNumber(num a, num b, bool asc) {
+  final aMissing = !a.isFinite || a <= 0;
+  final bMissing = !b.isFinite || b <= 0;
+  if (aMissing != bMissing) return aMissing ? 1 : -1;
+  if (aMissing) return 0;
+  final cmp = a.compareTo(b);
+  return asc ? cmp : -cmp;
+}
+
+int _compareFavorite(bool a, bool b, bool asc) {
+  if (a == b) return 0;
+  final cmp = a ? -1 : 1;
+  return asc ? cmp : -cmp;
+}
+
+int _albumTieBreak(AlbumGroup a, AlbumGroup b) {
+  var cmp = naturalCompare(a.name, b.name);
+  if (cmp != 0) return cmp;
+  cmp = naturalCompare(a.artist, b.artist);
+  if (cmp != 0) return cmp;
+  return a.year.compareTo(b.year);
+}
+
+int _artistTieBreak(ArtistGroup a, ArtistGroup b) =>
+    naturalCompare(a.name, b.name);
+
+int _trackTieBreak(TrackItem a, TrackItem b) {
+  var cmp = naturalCompare(a.album, b.album);
+  if (cmp != 0) return cmp;
+  cmp = a.trackNumber.compareTo(b.trackNumber);
+  if (cmp != 0) return cmp;
+  cmp = naturalCompare(a.title, b.title);
+  if (cmp != 0) return cmp;
+  return naturalCompare(a.id, b.id);
+}
+
+int _genreTieBreak(GenreGroup a, GenreGroup b) =>
+    naturalCompare(a.name, b.name);
+
+List<AlbumGroup> sortAlbumsByField(
+    Iterable<AlbumGroup> source, String field, bool asc) {
+  final list = List<AlbumGroup>.from(source);
+  int primary(AlbumGroup a, AlbumGroup b) {
+    switch (field) {
+      case 'artist':
+        return _compareText(a.artist, b.artist, asc, missingLast: true);
+      case 'year':
+        return _compareNumber(a.year, b.year, asc);
+      case 'trackCount':
+        return _compareNumber(a.tracks.length, b.tracks.length, asc);
+      case 'duration':
+        return _compareNumber(a.totalDuration, b.totalDuration, asc);
+      case 'quality':
+        return _compareNumber(
+            a.tracks.isEmpty ? 0 : trackQualityScore(a.tracks.first),
+            b.tracks.isEmpty ? 0 : trackQualityScore(b.tracks.first),
+            asc);
+      case 'random':
+        final cmp = stableTextHash('album:${a.artist}|${a.name}|${a.year}')
+            .compareTo(stableTextHash('album:${b.artist}|${b.name}|${b.year}'));
+        return asc ? cmp : -cmp;
+      case 'name':
+      default:
+        return _compareText(a.name, b.name, asc, missingLast: true);
+    }
+  }
+
+  list.sort((a, b) {
+    final cmp = primary(a, b);
+    return cmp != 0 ? cmp : _albumTieBreak(a, b);
+  });
+  return list;
+}
+
+List<ArtistGroup> sortArtistsByField(
+    Iterable<ArtistGroup> source, String field, bool asc) {
+  final list = List<ArtistGroup>.from(source);
+  int primary(ArtistGroup a, ArtistGroup b) {
+    switch (field) {
+      case 'albumCount':
+        return _compareNumber(a.albums.length, b.albums.length, asc);
+      case 'trackCount':
+        return _compareNumber(a.tracks.length, b.tracks.length, asc);
+      case 'duration':
+        return _compareNumber(a.totalDuration, b.totalDuration, asc);
+      case 'random':
+        final cmp = stableTextHash('artist:${a.name}')
+            .compareTo(stableTextHash('artist:${b.name}'));
+        return asc ? cmp : -cmp;
+      case 'name':
+      default:
+        return _compareText(a.name, b.name, asc, missingLast: true);
+    }
+  }
+
+  list.sort((a, b) {
+    final cmp = primary(a, b);
+    return cmp != 0 ? cmp : _artistTieBreak(a, b);
+  });
+  return list;
+}
+
+List<GenreGroup> sortGenresByField(
+    Iterable<GenreGroup> source, String field, bool asc) {
+  final list = List<GenreGroup>.from(source);
+  double duration(GenreGroup group) =>
+      group.tracks.fold(0.0, (sum, track) => sum + track.duration);
+  int primary(GenreGroup a, GenreGroup b) {
+    switch (field) {
+      case 'trackCount':
+        return _compareNumber(a.tracks.length, b.tracks.length, asc);
+      case 'albumCount':
+        return _compareNumber(a.albums.length, b.albums.length, asc);
+      case 'duration':
+        return _compareNumber(duration(a), duration(b), asc);
+      case 'name':
+      default:
+        return _compareText(a.name, b.name, asc, missingLast: true);
+    }
+  }
+
+  list.sort((a, b) {
+    final cmp = primary(a, b);
+    return cmp != 0 ? cmp : _genreTieBreak(a, b);
+  });
+  return list;
+}
+
+List<TrackItem> sortTracksByField(
+    Iterable<TrackItem> source, String field, bool asc) {
+  final list = List<TrackItem>.from(source);
+  if (field == 'relevance') return list;
+  int primary(TrackItem a, TrackItem b) {
+    switch (field) {
+      case 'title':
+        return _compareText(a.title, b.title, asc, missingLast: true);
+      case 'artist':
+        return _compareText(a.artist, b.artist, asc, missingLast: true);
+      case 'album':
+        return _compareText(a.album, b.album, asc, missingLast: true);
+      case 'trackNumber':
+        return _compareNumber(a.trackNumber, b.trackNumber, asc);
+      case 'year':
+        return _compareNumber(a.year, b.year, asc);
+      case 'duration':
+        return _compareNumber(a.duration, b.duration, asc);
+      case 'quality':
+        return _compareNumber(trackQualityScore(a), trackQualityScore(b), asc);
+      case 'codec':
+        return _compareText(a.codec, b.codec, asc, missingLast: true);
+      case 'favorite':
+        return _compareFavorite(a.isFavorite, b.isFavorite, asc);
+      case 'default':
+      default:
+        final albumCmp = _compareText(a.album, b.album, asc, missingLast: true);
+        if (albumCmp != 0) return albumCmp;
+        return _compareNumber(a.trackNumber, b.trackNumber, asc);
+    }
+  }
+
+  list.sort((a, b) {
+    final cmp = primary(a, b);
+    return cmp != 0 ? cmp : _trackTieBreak(a, b);
+  });
+  return list;
+}
+
+String sortLabelFor(
+    List<SortOption> options, String? activeId, String fallback) {
+  for (final option in options) {
+    if (option.id == activeId) return option.label;
+  }
+  return fallback;
+}
+
+String validSortField(List<SortOption> options, String field, String fallback) {
+  for (final option in options) {
+    if (option.id == field) return field;
+  }
+  return fallback;
 }
 
 List<String> artistArtworkTrackIds(ArtistGroup artist) {
@@ -161,9 +482,24 @@ class AlbumsGridPage extends StatefulWidget {
 }
 
 class _AlbumsGridPageState extends State<AlbumsGridPage> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  bool _showSearch = false;
+  String _filter = '';
+  String? _sortField;
+  bool _asc = true;
+
   @override
   void initState() {
     super.initState();
+    final controller = UiProfileController.instance;
+    final preference = controller.getSort('albums', 'name');
+    if (widget.preserveOrder) {
+      _sortField = null;
+      _asc = true;
+    } else {
+      _sortField = validSortField(_albumSortOptions, preference.field, 'name');
+      _asc = preference.asc;
+    }
     AlbumViewState.instance.addListener(_changed);
   }
 
@@ -171,11 +507,21 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
     if (mounted) setState(() {});
   }
 
-  final TextEditingController _searchCtrl = TextEditingController();
-  bool _showSearch = false;
-  String _filter = '';
-  int _sortMode = -1; // 0=短标题, 1=艺术家, 2=年份
-  bool _asc = true;
+  void _applySort(String field, bool asc) {
+    setState(() {
+      _sortField = field;
+      _asc = asc;
+    });
+    UiProfileController.instance.setSort('albums', field, asc);
+  }
+
+  void _toggleSort() {
+    if (_sortField == null) {
+      setState(() => _asc = !_asc);
+    } else {
+      _applySort(_sortField!, !_asc);
+    }
+  }
 
   @override
   void dispose() {
@@ -193,20 +539,8 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
                 a.name.toLowerCase().contains(q) ||
                 a.artist.toLowerCase().contains(q))
             .toList();
-    if (widget.preserveOrder && _sortMode == -1)
-      return _asc ? list : list.reversed.toList();
-    list.sort((a, b) {
-      int cmp;
-      if (_sortMode == 1) {
-        cmp = a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
-      } else if (_sortMode == 2) {
-        cmp = a.year.compareTo(b.year);
-      } else {
-        cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      }
-      return _asc ? cmp : -cmp;
-    });
-    return list;
+    if (_sortField == null) return _asc ? list : list.reversed.toList();
+    return sortAlbumsByField(list, _sortField!, _asc);
   }
 
   @override
@@ -214,7 +548,6 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
     final p = widget.palette;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final list = AlbumViewState.instance.visible(_sorted);
-    const labels = ['短标题', '艺术家', '年份'];
 
     return Column(
       children: [
@@ -237,13 +570,12 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
         ),
         SymfoniumSortBar(
           palette: p,
-          sortLabel: _sortMode == -1
-              ? (widget.preserveOrder ? widget.title : labels[0])
-              : labels[_sortMode],
+          sortLabel: sortLabelFor(_albumSortOptions, _sortField, widget.title),
           ascending: _asc,
-          onToggleSort: () => setState(() => _asc = !_asc),
-          onSwitchSortField: () =>
-              setState(() => _sortMode = (_sortMode + 1) % labels.length),
+          onToggleSort: _toggleSort,
+          sortOptions: _albumSortOptions,
+          activeSortId: _sortField,
+          onSelectSort: (field) => _applySort(field, _asc),
           rightCountText: UiProfileController.instance.profile.showItemCounts
               ? '${list.length} 张专辑'
               : '',
@@ -294,7 +626,7 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
 }
 
 /// 严格还原 Symfonium 专辑详情 Hero 页（图 3）。
-class AlbumDetailPage extends StatelessWidget {
+class AlbumDetailPage extends StatefulWidget {
   final SymfoniumPalette palette;
   final CelestePipeClient client;
   final AlbumGroup album;
@@ -321,10 +653,50 @@ class AlbumDetailPage extends StatelessWidget {
   });
 
   @override
+  State<AlbumDetailPage> createState() => _AlbumDetailPageState();
+}
+
+class _AlbumDetailPageState extends State<AlbumDetailPage> {
+  String _sortField = 'trackNumber';
+  bool _asc = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final preference =
+        UiProfileController.instance.getSort('albumDetail', 'trackNumber');
+    _sortField = validSortField(
+        _albumDetailSortOptions, preference.field, 'trackNumber');
+    _asc = preference.asc;
+  }
+
+  void _applySort(String field, bool asc) {
+    setState(() {
+      _sortField = field;
+      _asc = asc;
+    });
+    UiProfileController.instance.setSort('albumDetail', field, asc);
+  }
+
+  void _toggleSort() => _applySort(_sortField, !_asc);
+
+  @override
   Widget build(BuildContext context) {
+    final palette = widget.palette;
+    final client = widget.client;
+    final album = widget.album;
+    final moreByArtist = widget.moreByArtist;
+    final currentTrackId = widget.currentTrackId;
+    final onBack = widget.onBack;
+    final onOpenAlbum = widget.onOpenAlbum;
+    final onOpenArtistName = widget.onOpenArtistName;
+    final onPlayTrack = widget.onPlayTrack;
+    final onPlayTracks = widget.onPlayTracks;
     final p = palette;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final genre = album.primaryGenre;
+    final tracks = sortTracksByField(album.tracks, _sortField, _asc);
+    final sortLabel = sortLabelFor(_albumDetailSortOptions, _sortField, '曲目号');
 
     final profile = UiProfileController.instance.profile;
     final slivers = <Widget>[
@@ -444,17 +816,16 @@ class AlbumDetailPage extends StatelessWidget {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(22, 6, 22, 6),
-              child: Row(
-                children: [
-                  Text('曲目号 ↑', style: TextStyle(color: p.muted, fontSize: 12)),
-                  const Spacer(),
-                  if (UiProfileController.instance.profile.showItemCounts)
-                    Text('${album.tracks.length} 首曲目',
-                        style: TextStyle(color: p.muted, fontSize: 12)),
-                ],
-              ),
+            SymfoniumSortBar(
+              palette: p,
+              sortLabel: sortLabel,
+              ascending: _asc,
+              onToggleSort: _toggleSort,
+              sortOptions: _albumDetailSortOptions,
+              activeSortId: _sortField,
+              onSelectSort: (field) => _applySort(field, _asc),
+              rightCountText:
+                  profile.showItemCounts ? '${tracks.length} 首曲目' : '',
             ),
           ],
         ),
@@ -464,7 +835,7 @@ class AlbumDetailPage extends StatelessWidget {
       SliverList(
         delegate: SliverChildBuilderDelegate(
           (context, i) {
-            final t = album.tracks[i];
+            final t = tracks[i];
             final active = t.id == currentTrackId;
             return TrackMenuRegion(
                 track: t,
@@ -512,7 +883,7 @@ class AlbumDetailPage extends StatelessWidget {
                   onTap: () => onPlayTrack(t),
                 ));
           },
-          childCount: album.tracks.length,
+          childCount: tracks.length,
         ),
       ),
 
@@ -642,12 +1013,43 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
   final TextEditingController _searchCtrl = TextEditingController();
   bool _showSearch = false;
   String _filter = '';
+  String? _sortField;
   bool _asc = true;
   bool _selecting = false;
   final Set<String> _selected = {};
   void _toggle(ArtistGroup a) => setState(() {
         if (!_selected.remove(a.name)) _selected.add(a.name);
       });
+
+  @override
+  void initState() {
+    super.initState();
+    final controller = UiProfileController.instance;
+    final preference = controller.getSort('artists', 'name');
+    if (widget.preserveOrder) {
+      _sortField = null;
+      _asc = true;
+    } else {
+      _sortField = validSortField(_artistSortOptions, preference.field, 'name');
+      _asc = preference.asc;
+    }
+  }
+
+  void _applySort(String field, bool asc) {
+    setState(() {
+      _sortField = field;
+      _asc = asc;
+    });
+    UiProfileController.instance.setSort('artists', field, asc);
+  }
+
+  void _toggleSort() {
+    if (_sortField == null) {
+      setState(() => _asc = !_asc);
+    } else {
+      _applySort(_sortField!, !_asc);
+    }
+  }
 
   @override
   void dispose() {
@@ -660,18 +1062,16 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
     final p = widget.palette;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final q = _filter.trim().toLowerCase();
-    final list = q.isEmpty
+    var list = q.isEmpty
         ? List<ArtistGroup>.from(widget.artists)
         : widget.artists
             .where((a) => a.name.toLowerCase().contains(q))
             .toList();
-    if (!widget.preserveOrder)
-      list.sort((a, b) {
-        final cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-        return _asc ? cmp : -cmp;
-      });
-
-    if (widget.preserveOrder && !_asc) list.setAll(0, list.reversed.toList());
+    if (_sortField == null) {
+      if (!_asc) list = list.reversed.toList();
+    } else {
+      list = sortArtistsByField(list, _sortField!, _asc);
+    }
     return Column(
       children: [
         SymfoniumSubHeader(
@@ -702,9 +1102,12 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
         ),
         SymfoniumSortBar(
           palette: p,
-          sortLabel: '排序名',
+          sortLabel: sortLabelFor(_artistSortOptions, _sortField, widget.title),
           ascending: _asc,
-          onToggleSort: () => setState(() => _asc = !_asc),
+          onToggleSort: _toggleSort,
+          sortOptions: _artistSortOptions,
+          activeSortId: _sortField,
+          onSelectSort: (field) => _applySort(field, _asc),
           rightCountText: UiProfileController.instance.profile.showItemCounts
               ? '${list.length} 位艺术家'
               : '',
@@ -881,8 +1284,108 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
   }
 }
 
+class _CompactSortSelector extends StatelessWidget {
+  final SymfoniumPalette palette;
+  final List<SortOption> options;
+  final String activeId;
+  final bool ascending;
+  final ValueChanged<String> onSelected;
+  final VoidCallback onToggle;
+
+  const _CompactSortSelector({
+    required this.palette,
+    required this.options,
+    required this.activeId,
+    required this.ascending,
+    required this.onSelected,
+    required this.onToggle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PopupMenuButton<String>(
+          tooltip: '选择排序字段',
+          padding: EdgeInsets.zero,
+          color: palette.surfaceHigh,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(color: palette.border),
+          ),
+          onSelected: onSelected,
+          itemBuilder: (context) => [
+            for (final option in options)
+              PopupMenuItem<String>(
+                value: option.id,
+                height: 36,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      child: option.id == activeId
+                          ? Icon(Icons.check_rounded,
+                              size: 17, color: palette.accent)
+                          : option.icon == null
+                              ? null
+                              : Icon(option.icon!,
+                                  size: 17, color: palette.muted),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      option.label,
+                      style: TextStyle(
+                        color: option.id == activeId
+                            ? palette.accent
+                            : palette.onBg,
+                        fontSize: 13,
+                        fontWeight: option.id == activeId
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  sortLabelFor(options, activeId, ''),
+                  style: TextStyle(color: palette.muted, fontSize: 12.5),
+                ),
+                const SizedBox(width: 3),
+                Icon(Icons.expand_more_rounded, size: 16, color: palette.muted),
+              ],
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: '切换升序/降序',
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          padding: EdgeInsets.zero,
+          onPressed: onToggle,
+          icon: AnimatedRotation(
+            turns: ascending ? 0.0 : 0.5,
+            duration: CelesteMotion.fast,
+            curve: CelesteMotion.standardCurve,
+            child: Icon(Icons.arrow_upward_rounded,
+                size: 16, color: palette.muted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// 严格还原 Symfonium 艺术家详情 Hero 页（图 9）。
-class ArtistDetailPage extends StatelessWidget {
+class ArtistDetailPage extends StatefulWidget {
   final SymfoniumPalette palette;
   final CelestePipeClient client;
   final ArtistGroup artist;
@@ -905,11 +1408,68 @@ class ArtistDetailPage extends StatelessWidget {
   });
 
   @override
+  State<ArtistDetailPage> createState() => _ArtistDetailPageState();
+}
+
+class _ArtistDetailPageState extends State<ArtistDetailPage> {
+  String _albumSort = 'year';
+  bool _albumAsc = true;
+  String _trackSort = 'default';
+  bool _trackAsc = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final controller = UiProfileController.instance;
+    final albumPreference = controller.getSort('artistDetailAlbums', 'year');
+    _albumSort =
+        validSortField(_artistAlbumSortOptions, albumPreference.field, 'year');
+    _albumAsc = albumPreference.asc;
+    final trackPreference = controller.getSort('artistDetailTracks', 'default');
+    _trackSort = validSortField(
+        _artistTrackSortOptions, trackPreference.field, 'default');
+    _trackAsc = trackPreference.asc;
+  }
+
+  void _applyAlbumSort(String field, bool asc) {
+    setState(() {
+      _albumSort = field;
+      _albumAsc = asc;
+    });
+    UiProfileController.instance.setSort('artistDetailAlbums', field, asc);
+  }
+
+  void _toggleAlbumSort() => _applyAlbumSort(_albumSort, !_albumAsc);
+
+  void _applyTrackSort(String field, bool asc) {
+    setState(() {
+      _trackSort = field;
+      _trackAsc = asc;
+    });
+    UiProfileController.instance.setSort('artistDetailTracks', field, asc);
+  }
+
+  void _toggleTrackSort() => _applyTrackSort(_trackSort, !_trackAsc);
+
+  @override
   Widget build(BuildContext context) {
+    final palette = widget.palette;
+    final client = widget.client;
+    final artist = widget.artist;
+    final currentTrackId = widget.currentTrackId;
+    final onBack = widget.onBack;
+    final onOpenAlbum = widget.onOpenAlbum;
+    final onPlayTrack = widget.onPlayTrack;
+    final onPlayTracks = widget.onPlayTracks;
     final p = palette;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    final topTracks = artist.tracks.take(15).toList();
+    final albums = sortAlbumsByField(artist.albums, _albumSort, _albumAsc);
+    final topTracks = sortTracksByField(artist.tracks, _trackSort, _trackAsc)
+        .take(15)
+        .toList();
     final genres = artist.genres;
+    final trackSortLabel =
+        sortLabelFor(_artistTrackSortOptions, _trackSort, '专辑 + 曲目号');
 
     return CustomScrollView(
       slivers: [
@@ -1019,10 +1579,25 @@ class ArtistDetailPage extends StatelessWidget {
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 14, 22, 10),
-            child: Text('专辑',
-                style: TextStyle(
-                    color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
+            padding: const EdgeInsets.fromLTRB(22, 12, 16, 4),
+            child: Row(
+              children: [
+                Text('专辑',
+                    style: TextStyle(
+                        color: p.onBg,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600)),
+                const Spacer(),
+                _CompactSortSelector(
+                  palette: p,
+                  options: _artistAlbumSortOptions,
+                  activeId: _albumSort,
+                  ascending: _albumAsc,
+                  onSelected: (field) => _applyAlbumSort(field, _albumAsc),
+                  onToggle: _toggleAlbumSort,
+                ),
+              ],
+            ),
           ),
         ),
         SliverPadding(
@@ -1037,7 +1612,7 @@ class ArtistDetailPage extends StatelessWidget {
             ),
             delegate: SliverChildBuilderDelegate(
               (context, i) {
-                final al = artist.albums[i];
+                final al = albums[i];
                 return GestureDetector(
                     onSecondaryTapDown: (d) => showAlbumContextMenu(context,
                         position: d.globalPosition,
@@ -1055,16 +1630,30 @@ class ArtistDetailPage extends StatelessWidget {
                       onPlay: () => onPlayTracks(al.tracks),
                     ));
               },
-              childCount: artist.albums.length,
+              childCount: albums.length,
             ),
           ),
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 22, 22, 8),
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
             child: Text('热门曲目',
                 style: TextStyle(
                     color: p.onBg, fontSize: 15, fontWeight: FontWeight.w600)),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: SymfoniumSortBar(
+            palette: p,
+            sortLabel: trackSortLabel,
+            ascending: _trackAsc,
+            onToggleSort: _toggleTrackSort,
+            sortOptions: _artistTrackSortOptions,
+            activeSortId: _trackSort,
+            onSelectSort: (field) => _applyTrackSort(field, _trackAsc),
+            rightCountText: UiProfileController.instance.profile.showItemCounts
+                ? '${topTracks.length} 首曲目'
+                : '',
           ),
         ),
         SliverList(
@@ -1169,7 +1758,26 @@ class _GenresGridPageState extends State<GenresGridPage> {
   final TextEditingController _searchCtrl = TextEditingController();
   bool _showSearch = false;
   String _filter = '';
+  String _sortField = 'name';
   bool _asc = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final preference = UiProfileController.instance.getSort('genres', 'name');
+    _sortField = validSortField(_genreSortOptions, preference.field, 'name');
+    _asc = preference.asc;
+  }
+
+  void _applySort(String field, bool asc) {
+    setState(() {
+      _sortField = field;
+      _asc = asc;
+    });
+    UiProfileController.instance.setSort('genres', field, asc);
+  }
+
+  void _toggleSort() => _applySort(_sortField, !_asc);
 
   @override
   void dispose() {
@@ -1185,10 +1793,7 @@ class _GenresGridPageState extends State<GenresGridPage> {
     final list = q.isEmpty
         ? List<GenreGroup>.from(widget.genres)
         : widget.genres.where((g) => g.name.toLowerCase().contains(q)).toList();
-    list.sort((a, b) {
-      final cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      return _asc ? cmp : -cmp;
-    });
+    final sorted = sortGenresByField(list, _sortField, _asc);
 
     return Column(
       children: [
@@ -1200,22 +1805,25 @@ class _GenresGridPageState extends State<GenresGridPage> {
         SymfoniumActionBar(
           palette: p,
           onPlay: () {
-            final all = list.expand((g) => g.tracks).take(200).toList();
+            final all = sorted.expand((g) => g.tracks).take(200).toList();
             if (all.isNotEmpty) widget.onPlayTracks(all);
           },
           onShuffle: () {
-            final all = list.expand((g) => g.tracks).toList()
+            final all = sorted.expand((g) => g.tracks).toList()
               ..shuffle(Random());
             if (all.isNotEmpty) widget.onPlayTracks(all.take(200).toList());
           },
         ),
         SymfoniumSortBar(
           palette: p,
-          sortLabel: '名称',
+          sortLabel: sortLabelFor(_genreSortOptions, _sortField, '流派名称'),
           ascending: _asc,
-          onToggleSort: () => setState(() => _asc = !_asc),
+          onToggleSort: _toggleSort,
+          sortOptions: _genreSortOptions,
+          activeSortId: _sortField,
+          onSelectSort: (field) => _applySort(field, _asc),
           rightCountText: UiProfileController.instance.profile.showItemCounts
-              ? '${list.length} 个流派'
+              ? '${sorted.length} 个流派'
               : '',
           searchController: _searchCtrl,
           showSearch: _showSearch,
@@ -1238,9 +1846,9 @@ class _GenresGridPageState extends State<GenresGridPage> {
               crossAxisSpacing: _profileSpacing,
               mainAxisExtent: 64,
             ),
-            itemCount: list.length,
+            itemCount: sorted.length,
             itemBuilder: (context, index) {
-              final g = list[index];
+              final g = sorted[index];
               final ids = g.coverTrackIds;
               return MouseRegion(
                 cursor: SystemMouseCursors.click,
@@ -1376,8 +1984,38 @@ class _TracksListPageState extends State<TracksListPage> {
   final TextEditingController _searchCtrl = TextEditingController();
   bool _showSearch = false;
   String _filter = '';
-  int _sortMode = -1; // 0=短标题, 1=艺术家, 2=年份, 3=时长
+  String? _sortField;
   bool _asc = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final controller = UiProfileController.instance;
+    final preference = controller.getSort('tracks', 'title');
+    if (widget.preserveOrder) {
+      _sortField = null;
+      _asc = true;
+    } else {
+      _sortField = validSortField(_trackSortOptions, preference.field, 'title');
+      _asc = preference.asc;
+    }
+  }
+
+  void _applySort(String field, bool asc) {
+    setState(() {
+      _sortField = field;
+      _asc = asc;
+    });
+    UiProfileController.instance.setSort('tracks', field, asc);
+  }
+
+  void _toggleSort() {
+    if (_sortField == null) {
+      setState(() => _asc = !_asc);
+    } else {
+      _applySort(_sortField!, !_asc);
+    }
+  }
 
   @override
   void dispose() {
@@ -1390,7 +2028,7 @@ class _TracksListPageState extends State<TracksListPage> {
     final p = widget.palette;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final q = _filter.trim().toLowerCase();
-    final list = q.isEmpty
+    var list = q.isEmpty
         ? List<TrackItem>.from(widget.tracks)
         : widget.tracks
             .where((t) =>
@@ -1398,23 +2036,11 @@ class _TracksListPageState extends State<TracksListPage> {
                 t.artist.toLowerCase().contains(q) ||
                 t.album.toLowerCase().contains(q))
             .toList();
-    if (!widget.preserveOrder || _sortMode != -1)
-      list.sort((a, b) {
-        int cmp;
-        if (_sortMode == 1) {
-          cmp = a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
-        } else if (_sortMode == 2) {
-          cmp = a.year.compareTo(b.year);
-        } else if (_sortMode == 3) {
-          cmp = a.duration.compareTo(b.duration);
-        } else {
-          cmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
-        }
-        return _asc ? cmp : -cmp;
-      });
-    if (widget.preserveOrder && _sortMode == -1 && !_asc)
-      list.setAll(0, list.reversed.toList());
-    const labels = ['短标题', '艺术家', '年份', '时长'];
+    if (_sortField == null) {
+      if (!_asc) list = list.reversed.toList();
+    } else {
+      list = sortTracksByField(list, _sortField!, _asc);
+    }
 
     return Column(
       children: [
@@ -1435,13 +2061,12 @@ class _TracksListPageState extends State<TracksListPage> {
         ),
         SymfoniumSortBar(
           palette: p,
-          sortLabel: _sortMode == -1
-              ? (widget.preserveOrder ? widget.title : labels[0])
-              : labels[_sortMode],
+          sortLabel: sortLabelFor(_trackSortOptions, _sortField, widget.title),
           ascending: _asc,
-          onToggleSort: () => setState(() => _asc = !_asc),
-          onSwitchSortField: () =>
-              setState(() => _sortMode = (_sortMode + 1) % labels.length),
+          onToggleSort: _toggleSort,
+          sortOptions: _trackSortOptions,
+          activeSortId: _sortField,
+          onSelectSort: (field) => _applySort(field, _asc),
           rightCountText: UiProfileController.instance.profile.showItemCounts
               ? '${list.length} 首曲目'
               : '',
@@ -1546,8 +2171,7 @@ class SimpleGroupGridPage<T> extends StatelessWidget {
                   child: Text('暂无数据',
                       style: TextStyle(color: p.muted, fontSize: 14)))
               : ListView.builder(
-                  padding:
-                      EdgeInsets.fromLTRB(16, 4, 16, 4 + bottomInset),
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 4 + bottomInset),
                   itemCount: items.length,
                   itemBuilder: (_, i) {
                     final item = items[i];

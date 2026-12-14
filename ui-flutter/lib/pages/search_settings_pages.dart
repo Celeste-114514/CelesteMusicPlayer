@@ -8,10 +8,22 @@ import 'package:flutter/material.dart';
 
 import '../bridge/pipe_client.dart';
 import '../models/library_models.dart';
+import '../models/ui_profile.dart';
 import '../theme/motion_system.dart';
 import '../theme/symfonium_theme.dart';
 import '../widgets/symfonium_widgets.dart';
 import 'home_page.dart';
+import 'library_pages.dart';
+
+const List<SortOption> _searchSortOptions = [
+  SortOption('relevance', '相关度', icon: Icons.auto_awesome_rounded),
+  SortOption('title', '曲目标题', icon: Icons.music_note_rounded),
+  SortOption('artist', '艺术家', icon: Icons.person_outline_rounded),
+  SortOption('album', '专辑', icon: Icons.album_outlined),
+  SortOption('year', '发行年份', icon: Icons.calendar_today_outlined),
+  SortOption('duration', '时长', icon: Icons.timer_outlined),
+  SortOption('quality', '音质规格', icon: Icons.graphic_eq_rounded),
+];
 
 /// 严格还原 Symfonium 搜索页（顶部圆角搜索栏 + 多选 FilterChips + 仅喜爱的项目开关）。
 class SymfoniumSearchPage extends StatefulWidget {
@@ -48,7 +60,29 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
   final TextEditingController _controller = TextEditingController();
   String _query = '';
   bool _favoritesOnly = false;
+  String _sortField = 'relevance';
+  bool _asc = true;
   final Set<String> _filters = {'albumArtists', 'albums', 'tracks'};
+
+  @override
+  void initState() {
+    super.initState();
+    final preference =
+        UiProfileController.instance.getSort('search', 'relevance');
+    _sortField =
+        validSortField(_searchSortOptions, preference.field, 'relevance');
+    _asc = preference.asc;
+  }
+
+  void _applySort(String field, bool asc) {
+    setState(() {
+      _sortField = field;
+      _asc = asc;
+    });
+    UiProfileController.instance.setSort('search', field, asc);
+  }
+
+  void _toggleSort() => _applySort(_sortField, !_asc);
 
   @override
   void dispose() {
@@ -107,17 +141,19 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
             .take(24)
             .toList();
 
-    final matchedTracks = q.isEmpty || !_filters.contains('tracks')
-        ? const <TrackItem>[]
-        : widget.tracks
-            .where((t) {
-              if (_favoritesOnly && !t.isFavorite) return false;
-              return t.title.toLowerCase().contains(q) ||
-                  t.artist.toLowerCase().contains(q) ||
-                  t.album.toLowerCase().contains(q);
-            })
-            .take(80)
-            .toList();
+    final List<TrackItem> filteredTracks =
+        q.isEmpty || !_filters.contains('tracks')
+            ? const <TrackItem>[]
+            : widget.tracks.where((t) {
+                if (_favoritesOnly && !t.isFavorite) return false;
+                return t.title.toLowerCase().contains(q) ||
+                    t.artist.toLowerCase().contains(q) ||
+                    t.album.toLowerCase().contains(q);
+              }).toList();
+    final List<TrackItem> sortedTracks = _sortField == 'relevance'
+        ? (_asc ? filteredTracks : filteredTracks.reversed.toList())
+        : sortTracksByField(filteredTracks, _sortField, _asc);
+    final matchedTracks = sortedTracks.take(80).toList();
 
     final hasResults = matchedArtists.isNotEmpty ||
         matchedAlbums.isNotEmpty ||
@@ -209,8 +245,7 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                       style: TextStyle(color: p.muted, fontSize: 13.5)),
                 )
               : ListView(
-                  padding:
-                      EdgeInsets.fromLTRB(20, 14, 20, 20 + bottomInset),
+                  padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + bottomInset),
                   children: [
                     if (matchedArtists.isNotEmpty) ...[
                       Text('艺术家 (${matchedArtists.length})',
@@ -298,7 +333,18 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                               color: p.accent,
                               fontSize: 13.5,
                               fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
+                      SymfoniumSortBar(
+                        palette: p,
+                        sortLabel:
+                            sortLabelFor(_searchSortOptions, _sortField, '相关度'),
+                        ascending: _asc,
+                        onToggleSort: _toggleSort,
+                        sortOptions: _searchSortOptions,
+                        activeSortId: _sortField,
+                        onSelectSort: (field) => _applySort(field, _asc),
+                      ),
+                      const SizedBox(height: 2),
                       ...matchedTracks.map((t) {
                         final active = t.id == widget.currentTrackId;
                         return TrackMenuRegion(

@@ -12,7 +12,8 @@ internal sealed record DesktopMaterial(Color Background, Color Surface, Color Hi
     float CornerRadius = 12f, string SurfaceMaterial = "solid", string SeekBarStyle = "waveform",
     float CoverRadiusPercent = 12f, string FontFamily = "Microsoft YaHei UI",
     float AuxOpacity = 0.96f, float AuxFontScale = 1.0f, bool AuxAmbientCoverTint = true,
-    float GlassHighlight = 0.75f)
+    float GlassHighlight = 0.75f, bool AuxTrayShowCover = true,
+    string AuxTaskbarStyle = "compact")
 {
     internal static DesktopMaterial Current { get; set; } = Parse(new[]
     {
@@ -52,6 +53,13 @@ internal sealed record DesktopMaterial(Color Background, Color Surface, Color Hi
         float highlight = m.GlassHighlight;
         if (msg.TryGetProperty("glassHighlight", out var gh) && gh.TryGetSingle(out var ghVal) && float.IsFinite(ghVal))
             highlight = Math.Clamp(ghVal / 100f, 0f, 1f);
+        bool trayShowCover = m.AuxTrayShowCover;
+        if (msg.TryGetProperty("auxTrayShowCover", out var tc) && tc.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            trayShowCover = tc.GetBoolean();
+        string taskbarStyle = m.AuxTaskbarStyle;
+        if (msg.TryGetProperty("auxTaskbarStyle", out var ts) && ts.ValueKind == JsonValueKind.String
+            && ts.GetString() is "compact" or "capsule" or "minimal")
+            taskbarStyle = ts.GetString()!;
         return m with
         {
             CornerRadius = corner,
@@ -62,7 +70,9 @@ internal sealed record DesktopMaterial(Color Background, Color Surface, Color Hi
             AuxOpacity = auxOpacity,
             AuxFontScale = auxFontScale,
             AuxAmbientCoverTint = ambient,
-            GlassHighlight = highlight
+            GlassHighlight = highlight,
+            AuxTrayShowCover = trayShowCover,
+            AuxTaskbarStyle = taskbarStyle
         };
     }
 

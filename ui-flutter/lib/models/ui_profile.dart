@@ -135,6 +135,45 @@ const defaultHomeSections = [
 /// Immutable, validated preferences. Unknown keys survive import for forward compatibility.
 class UiProfile {
   final Map<String, dynamic> _data;
+  static const List<String> auxWindowKeys = [
+    'auxSurfaceMaterial',
+    'auxOpacity',
+    'auxFontScale',
+    'auxAmbientCoverTint',
+    'auxCornerRadius',
+    'auxSeekBarStyle',
+    'auxCoverRadiusPercent',
+    'auxGlassHighlight',
+    'auxAccentFollowCover',
+    'auxTaskbarStyle',
+    'auxTrayShowCover'
+  ];
+  static const Map<String, Map<String, dynamic>> auxWindowPresets = {
+    'liquidGlass': {
+      'auxSurfaceMaterial': 'liquidGlass',
+      'auxOpacity': 90,
+      'auxCornerRadius': 16,
+      'auxGlassHighlight': 85,
+      'auxAmbientCoverTint': true,
+      'auxTaskbarStyle': 'capsule'
+    },
+    'frostedStudio': {
+      'auxSurfaceMaterial': 'frosted',
+      'auxOpacity': 94,
+      'auxCornerRadius': 12,
+      'auxGlassHighlight': 55,
+      'auxAmbientCoverTint': true,
+      'auxTaskbarStyle': 'compact'
+    },
+    'pureSolid': {
+      'auxSurfaceMaterial': 'solid',
+      'auxOpacity': 100,
+      'auxCornerRadius': 10,
+      'auxGlassHighlight': 25,
+      'auxAmbientCoverTint': false,
+      'auxTaskbarStyle': 'minimal'
+    }
+  };
   UiProfile._(Map<String, dynamic> data) : _data = Map.unmodifiable(data);
   factory UiProfile() => UiProfile.fromJson(const {});
   factory UiProfile.fromJson(Map<String, dynamic> json) {
@@ -218,6 +257,14 @@ class UiProfile {
       'auxOpacity': 94,
       'auxFontScale': 100,
       'auxAmbientCoverTint': true,
+      'auxCornerRadius': 14,
+      'auxSeekBarStyle': 'follow',
+      'auxCoverRadiusPercent': 14,
+      'auxGlassHighlight': 75,
+      'auxAccentFollowCover': true,
+      'auxTaskbarStyle': 'compact',
+      'auxTrayShowCover': true,
+      'sortPreferences': <String, dynamic>{},
       if (json['nowPlayingDiscStyle'] == 'square') ...{
         if (!json.containsKey('nowPlayingCoverRotate'))
           'nowPlayingCoverRotate': false,
@@ -247,6 +294,9 @@ class UiProfile {
     choice('libraryCardDensity', ['compact', 'standard', 'comfortable']);
     choice('glassStyle', ['clear', 'balanced', 'frosted']);
     choice('auxSurfaceMaterial', ['follow', 'solid', 'frosted', 'liquidGlass']);
+    choice('auxSeekBarStyle',
+        ['follow', 'basic', 'thickCapsule', 'wave', 'waveform']);
+    choice('auxTaskbarStyle', ['compact', 'capsule', 'minimal']);
     if (d['auxAmbientCoverTint'] is! bool) {
       throw const FormatException('无效开关：auxAmbientCoverTint');
     }
@@ -267,7 +317,10 @@ class UiProfile {
       'glassTintOpacity': (10, 90),
       'glassHighlight': (0, 100),
       'auxOpacity': (65, 100),
-      'auxFontScale': (85, 125)
+      'auxFontScale': (85, 125),
+      'auxCornerRadius': (4, 24),
+      'auxCoverRadiusPercent': (0, 50),
+      'auxGlassHighlight': (0, 100)
     }.entries) {
       final v = d[e.key];
       if (v is! num || !v.isFinite) throw FormatException(e.key);
@@ -287,8 +340,14 @@ class UiProfile {
     choice('artistAvatarShape', artistAvatarShapes);
     choice('generatedArtStyle', generatedArtStyles);
     choice('fontFamilyChoice', ['system', 'sans', 'geometric', 'mono']);
-    choice('nowPlayingBgStyle',
-        ['aurora', 'pureBlack', 'topGradient', 'coverBlur', 'glow', 'flatAccent']);
+    choice('nowPlayingBgStyle', [
+      'aurora',
+      'pureBlack',
+      'topGradient',
+      'coverBlur',
+      'glow',
+      'flatAccent'
+    ]);
     choice('nowPlayingProtection',
         ['none', 'solid', 'verticalBottom', 'verticalTop']);
     choice('miniBarProgressStyle', ['fill', 'bottomLine', 'topLine', 'none']);
@@ -333,7 +392,9 @@ class UiProfile {
       'nowPlayingShowTitlePrefixBadge',
       'nowPlayingSeekReflection',
       'nowPlayingTimeInline',
-      'nowPlayingBottomBarCapsule'
+      'nowPlayingBottomBarCapsule',
+      'auxAccentFollowCover',
+      'auxTrayShowCover'
     ]) {
       if (d[key] is! bool) throw FormatException('无效开关：$key');
     }
@@ -427,6 +488,20 @@ class UiProfile {
           (a['y'] as num).abs() > 1) throw const FormatException('裁剪参数超出范围');
     }
     d['artworkOverrides'] = overrides;
+    final sortPreferences = <String, dynamic>{};
+    final rawSortPreferences = d['sortPreferences'];
+    if (rawSortPreferences is Map) {
+      for (final entry in rawSortPreferences.entries) {
+        final scope = entry.key;
+        final value = entry.value;
+        if (scope is! String || scope.trim().isEmpty || value is! Map) continue;
+        final field = value['field'];
+        final asc = value['asc'];
+        if (field is! String || field.trim().isEmpty || asc is! bool) continue;
+        sortPreferences[scope] = {'field': field, 'asc': asc};
+      }
+    }
+    d['sortPreferences'] = sortPreferences;
     return UiProfile._(jsonDecode(jsonEncode(d)) as Map<String, dynamic>);
   }
   factory UiProfile.decode(String text) =>
@@ -514,8 +589,23 @@ class UiProfile {
   double get auxOpacity => (_data['auxOpacity'] as num).toDouble();
   double get auxFontScale => (_data['auxFontScale'] as num).toDouble();
   bool get auxAmbientCoverTint => _data['auxAmbientCoverTint'];
+  double get auxCornerRadius => (_data['auxCornerRadius'] as num).toDouble();
+  String get auxSeekBarStyle => _data['auxSeekBarStyle'];
+  double get auxCoverRadiusPercent =>
+      (_data['auxCoverRadiusPercent'] as num).toDouble();
+  double get auxGlassHighlight =>
+      (_data['auxGlassHighlight'] as num).toDouble();
+  bool get auxAccentFollowCover => _data['auxAccentFollowCover'];
+  String get auxTaskbarStyle => _data['auxTaskbarStyle'];
+  bool get auxTrayShowCover => _data['auxTrayShowCover'];
+  Map<String, dynamic> get sortPreferences => {
+        for (final entry in (_data['sortPreferences'] as Map).entries)
+          entry.key as String: Map<String, dynamic>.from(entry.value as Map)
+      };
   String get resolvedAuxSurfaceMaterial =>
       auxSurfaceMaterial == 'follow' ? surfaceMaterial : auxSurfaceMaterial;
+  String get resolvedAuxSeekBarStyle =>
+      auxSeekBarStyle == 'follow' ? seekBarStyle : auxSeekBarStyle;
   ThemeLayerView get themeLayer => ThemeLayerView(this);
   MaterialLayerView get materialLayer => MaterialLayerView(this);
   ShellLayerView get shellLayer => ShellLayerView(this);
@@ -532,6 +622,15 @@ class UiProfile {
       };
   String get seekBarStyle => _data['seekBarStyle'];
   String get miniBarLayout => _data['miniBarLayout'];
+  Map<String, dynamic> toAuxJson() =>
+      {for (final key in auxWindowKeys) key: _data[key]};
+  String toAuxExportJson({String name = 'Celeste 零散窗口样式'}) =>
+      const JsonEncoder.withIndent('  ').convert({
+        'format': 'celeste-aux-style',
+        'version': 1,
+        'name': name,
+        'auxStyle': toAuxJson()
+      });
   String toExportJson({String name = 'Celeste'}) =>
       const JsonEncoder.withIndent('  ').convert({
         'format': 'celeste-ui-profile',
@@ -542,7 +641,8 @@ class UiProfile {
           'darkMode': darkMode,
           'accentSeed': accentSeed,
           'highContrast': highContrast
-        }
+        },
+        'auxStyle': toAuxJson()
       });
   String get themeMode => _data['themeMode'];
   String get colorSource => _data['colorSource'];
@@ -655,8 +755,7 @@ class SlotLayerView {
   bool get showAudioQualityBadge => _p.showAudioQualityBadge;
   String get nowPlayingCoverStyle => _p.nowPlayingCoverStyle;
   List<String> get nowPlayingCoverOverlays => _p.nowPlayingCoverOverlays;
-  bool get nowPlayingShowTitlePrefixBadge =>
-      _p.nowPlayingShowTitlePrefixBadge;
+  bool get nowPlayingShowTitlePrefixBadge => _p.nowPlayingShowTitlePrefixBadge;
   String get nowPlayingExtraTextTemplate => _p.nowPlayingExtraTextTemplate;
   bool get nowPlayingSeekReflection => _p.nowPlayingSeekReflection;
   bool get nowPlayingTimeInline => _p.nowPlayingTimeInline;
@@ -981,7 +1080,7 @@ final BuiltInThemePreset celesteDefaultPreset = BuiltInThemePreset(
     profile: UiProfile());
 
 class UiProfileController extends ChangeNotifier {
-  static final instance = UiProfileController();
+  static UiProfileController instance = UiProfileController();
   UiProfile profile = UiProfile();
   Color? dynamicCoverSeed;
   String? error;
@@ -1033,11 +1132,40 @@ class UiProfileController extends ChangeNotifier {
 
   Future<void> flush() => _pending;
   void patch(Map<String, dynamic> changes) => update(profile.copyWith(changes));
+  ({String field, bool asc}) getSort(String scope, String defaultField,
+      {bool defaultAsc = true}) {
+    final raw = profile.sortPreferences[scope];
+    if (raw is Map) {
+      final field = raw['field'];
+      final asc = raw['asc'];
+      if (field is String && field.isNotEmpty && asc is bool)
+        return (field: field, asc: asc);
+    }
+    return (field: defaultField, asc: defaultAsc);
+  }
+
+  void setSort(String scope, String field, bool asc) {
+    final next = profile.sortPreferences;
+    next[scope] = {'field': field, 'asc': asc};
+    patch({'sortPreferences': next});
+  }
+
   void importJson(String text) => importFromJson(text);
   String importFromJson(String raw) {
     final root = jsonDecode(raw);
     if (root is! Map<String, dynamic>)
       throw const FormatException('需要 JSON 对象');
+    if (root['format'] == 'celeste-aux-style') {
+      if (root['version'] != 1) throw const FormatException('不支持的零散窗口样式版本');
+      final aux = root['auxStyle'];
+      if (aux is! Map) throw const FormatException('未找到零散窗口样式');
+      final changes = <String, dynamic>{};
+      for (final key in UiProfile.auxWindowKeys) {
+        if (aux.containsKey(key)) changes[key] = aux[key];
+      }
+      patch(changes);
+      return '已导入零散窗口样式（更新了 ${changes.length} 项设置，主界面外观保持不变）';
+    }
     if (root['style'] is! String) {
       final wrapped = root.containsKey('format');
       if (wrapped &&
@@ -1324,7 +1452,8 @@ class UiProfileController extends ChangeNotifier {
       if (presentation is Map) {
         final shape = unpack(presentation['shape']);
         final playing = shape is Map ? unpack(shape['playing']) : null;
-        final corners = playing is Map ? unpack(playing['customCorners']) : null;
+        final corners =
+            playing is Map ? unpack(playing['customCorners']) : null;
         if (corners is Map)
           coverPercent = num.tryParse('${corners['topStartPercent']}');
       }

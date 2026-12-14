@@ -65,6 +65,8 @@ namespace CelesteMusicPlayer
             if (_owner.IsPipeBridgeHeadless)
             {
                 var m = DesktopMaterial.Current;
+                string headlessStyle = (m.AuxTaskbarStyle is "capsule" or "minimal")
+                    ? m.AuxTaskbarStyle : "compact";
                 m.PaintLayeredBackground(g, new RectangleF(0, 0, width, height));
                 float side = Math.Clamp(height - 6, 14, 38), artTop = (height - side) / 2;
                 m.Cover(g, _cover, new(6,artTop,side,side));
@@ -77,9 +79,16 @@ namespace CelesteMusicPlayer
                 for (int i = 0; i < 3; i++)
                     m.Transport(g,i == 0 ? "previous" : i == 1 ? "togglePlay" : "next",
                         new(width-90+i*27,(height-size)/2,27,size),_state.playing,false,_state.busy);
-                m.PaintSurfaceChrome(g, new RectangleF(0.5f, 0.5f, width - 1f, height - 1f), Math.Clamp(m.CornerRadius, 4f, 10f));
+                if (headlessStyle != "minimal")
+                {
+                    float radius = headlessStyle == "capsule"
+                        ? height / 2f : Math.Clamp(m.CornerRadius, 4f, 10f);
+                    m.PaintSurfaceChrome(g, new RectangleF(0.5f, 0.5f, width - 1f, height - 1f), radius);
+                }
                 return;
             }
+            string taskbarStyle = (DesktopMaterial.Current.AuxTaskbarStyle is "capsule" or "minimal")
+                ? DesktopMaterial.Current.AuxTaskbarStyle : "compact";
             Color background; try { background = ColorTranslator.FromHtml(_background); } catch { background = Color.FromArgb(37, 37, 37); }
             bool light = background.R * .2126 + background.G * .7152 + background.B * .0722 > 145;
             Color ink = light ? Color.FromArgb(56, 51, 46) : Color.FromArgb(238, 232, 223), muted = light ? Color.FromArgb(116, 108, 96) : Color.FromArgb(177, 169, 157), accent = light ? Color.FromArgb(155, 120, 75) : Color.FromArgb(217, 185, 133);
@@ -91,6 +100,12 @@ namespace CelesteMusicPlayer
             var actions = new[] { "previous", "togglePlay", "next" }; for (int i = 0; i < 3; i++) DesktopPopupDrawing.Icon(g, actions[i], new RectangleF(width - 85 + i * 27, (height - 16) / 2, 16, 16), _state.busy ? muted : ink, _state.playing);
             double progress = _state.duration > 0 ? Math.Clamp(_state.position / _state.duration, 0, 1) : 0;
             if (double.IsFinite(progress)) DesktopPopupDrawing.Fill(g, accent, new RectangleF(52, height - 2, (float)((width - 64) * progress), 1));
+            if (taskbarStyle == "capsule")
+            {
+                using var path = DesktopMaterial.Shape(new RectangleF(0.5f, 0.5f, width - 1f, height - 1f), height / 2f);
+                using var rim = new Pen(Color.FromArgb(light ? 86 : 64, accent), 1.2f);
+                g.DrawPath(rim, path);
+            }
         }
         public void Dispose()
         {

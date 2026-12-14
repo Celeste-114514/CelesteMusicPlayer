@@ -476,6 +476,13 @@ class SymfoniumActionBar extends StatelessWidget {
   }
 }
 
+class SortOption {
+  final String id;
+  final String label;
+  final IconData? icon;
+  const SortOption(this.id, this.label, {this.icon});
+}
+
 /// Symfonium 列表/网格排序与页内过滤工具行。
 class SymfoniumSortBar extends StatelessWidget {
   final SymfoniumPalette palette;
@@ -488,6 +495,9 @@ class SymfoniumSortBar extends StatelessWidget {
   final bool showSearch;
   final VoidCallback? onToggleSearch;
   final ValueChanged<String>? onSearchChanged;
+  final List<SortOption>? sortOptions;
+  final String? activeSortId;
+  final ValueChanged<String>? onSelectSort;
 
   const SymfoniumSortBar({
     super.key,
@@ -501,47 +511,127 @@ class SymfoniumSortBar extends StatelessWidget {
     this.showSearch = false,
     this.onToggleSearch,
     this.onSearchChanged,
+    this.sortOptions,
+    this.activeSortId,
+    this.onSelectSort,
   });
 
   @override
   Widget build(BuildContext context) {
+    final directSort =
+        sortOptions != null && sortOptions!.isNotEmpty && onSelectSort != null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 16, 10),
       child: Row(
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(6),
-            onTap: onToggleSort,
-            onSecondaryTap: onSwitchSortField,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(sortLabel,
-                      style: TextStyle(color: palette.muted, fontSize: 12.5)),
-                  const SizedBox(width: 4),
-                  AnimatedRotation(
-                    turns: ascending ? 0.0 : 0.5,
-                    duration: CelesteMotion.fast,
-                    curve: CelesteMotion.standardCurve,
-                    child: Icon(
-                      Icons.arrow_upward_rounded,
-                      size: 14,
-                      color: palette.muted,
+          if (directSort) ...[
+            PopupMenuButton<String>(
+              tooltip: '选择排序字段',
+              padding: EdgeInsets.zero,
+              color: palette.surfaceHigh,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(color: palette.border),
+              ),
+              onSelected: onSelectSort,
+              itemBuilder: (context) => [
+                for (final option in sortOptions!)
+                  PopupMenuItem<String>(
+                    value: option.id,
+                    height: 36,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 20,
+                          child: option.id == activeSortId
+                              ? Icon(Icons.check_rounded,
+                                  size: 17, color: palette.accent)
+                              : option.icon == null
+                                  ? null
+                                  : Icon(option.icon!,
+                                      size: 17, color: palette.muted),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          option.label,
+                          style: TextStyle(
+                            color: option.id == activeSortId
+                                ? palette.accent
+                                : palette.onBg,
+                            fontSize: 13,
+                            fontWeight: option.id == activeSortId
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(sortLabel,
+                        style: TextStyle(color: palette.muted, fontSize: 12.5)),
+                    const SizedBox(width: 3),
+                    Icon(Icons.expand_more_rounded,
+                        size: 16, color: palette.muted),
+                  ],
+                ),
               ),
             ),
-          ),
-          if (onSwitchSortField != null)
             IconButton(
-              tooltip: '切换排序字段',
+              tooltip: '切换升序/降序',
               visualDensity: VisualDensity.compact,
-              onPressed: onSwitchSortField,
-              icon: Icon(Icons.sort_rounded, size: 17, color: palette.muted),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              padding: EdgeInsets.zero,
+              onPressed: onToggleSort,
+              icon: AnimatedRotation(
+                turns: ascending ? 0.0 : 0.5,
+                duration: CelesteMotion.fast,
+                curve: CelesteMotion.standardCurve,
+                child: Icon(Icons.arrow_upward_rounded,
+                    size: 16, color: palette.muted),
+              ),
             ),
+          ] else ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: onToggleSort,
+              onSecondaryTap: onSwitchSortField,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(sortLabel,
+                        style: TextStyle(color: palette.muted, fontSize: 12.5)),
+                    const SizedBox(width: 4),
+                    AnimatedRotation(
+                      turns: ascending ? 0.0 : 0.5,
+                      duration: CelesteMotion.fast,
+                      curve: CelesteMotion.standardCurve,
+                      child: Icon(
+                        Icons.arrow_upward_rounded,
+                        size: 14,
+                        color: palette.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (onSwitchSortField != null)
+              IconButton(
+                tooltip: '切换排序字段',
+                visualDensity: VisualDensity.compact,
+                onPressed: onSwitchSortField,
+                icon: Icon(Icons.sort_rounded, size: 17, color: palette.muted),
+              ),
+          ],
           const Spacer(),
           if (rightCountText != null)
             Padding(
@@ -756,8 +846,8 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
     if (material == 'solid') return child;
     return ProfileMaterial(
       color: widget.palette.surfaceHigh,
-      borderRadius: BorderRadius.circular(
-          widget.floating ? widget.cornerRadius : 0),
+      borderRadius:
+          BorderRadius.circular(widget.floating ? widget.cornerRadius : 0),
       interactive: true,
       elevated: true,
       child: child,
@@ -809,8 +899,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
         ),
       );
 
-  Widget _barPlayButton(Color accentColor, {double size = 38}) =>
-      TactilePress(
+  Widget _barPlayButton(Color accentColor, {double size = 38}) => TactilePress(
         onTap: widget.onTogglePlay,
         pressedScale: 0.9,
         child: Container(
@@ -849,10 +938,8 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 2.5,
-                thumbShape:
-                    const RoundSliderThumbShape(enabledThumbRadius: 5),
-                overlayShape:
-                    const RoundSliderOverlayShape(overlayRadius: 10),
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
               ),
               child: Slider(
                 value: widget.playback.volume.clamp(0, 100),
@@ -883,8 +970,8 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                           color: Colors.white.withValues(alpha: 0.18),
-                          width: UiProfileController.instance.profile
-                                      .surfaceMaterial ==
+                          width: UiProfileController
+                                      .instance.profile.surfaceMaterial ==
                                   'solid'
                               ? 1.0
                               : 0.7)),
@@ -947,8 +1034,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                         ? null
                         : () => widget.onCycleOrder!('Shuffle'),
                     icon: Icon(Icons.shuffle_rounded,
-                        color: Colors.white.withValues(alpha: 0.78),
-                        size: 18),
+                        color: Colors.white.withValues(alpha: 0.78), size: 18),
                   ),
                   IconButton(
                     tooltip: '上一曲',
@@ -969,8 +1055,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                         ? null
                         : () => widget.onCycleOrder!('RepeatAll'),
                     icon: Icon(Icons.repeat_rounded,
-                        color: Colors.white.withValues(alpha: 0.78),
-                        size: 18),
+                        color: Colors.white.withValues(alpha: 0.78), size: 18),
                   ),
                 ],
               ),
@@ -1060,15 +1145,13 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                   tooltip: '音效处理',
                   onPressed: widget.onOpenDsp,
                   icon: Icon(Icons.graphic_eq_rounded,
-                      color: Colors.white.withValues(alpha: 0.86),
-                      size: 20),
+                      color: Colors.white.withValues(alpha: 0.86), size: 20),
                 ),
                 IconButton(
                   tooltip: '播放队列',
                   onPressed: widget.onOpenQueue,
                   icon: Icon(Icons.queue_music_rounded,
-                      color: Colors.white.withValues(alpha: 0.86),
-                      size: 20),
+                      color: Colors.white.withValues(alpha: 0.86), size: 20),
                 ),
                 const SizedBox(width: 8),
               ]),
@@ -1106,387 +1189,372 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
             _seekHoverRatio = null;
           }),
           child: _barInsets(LayoutBuilder(
-              builder: (context, constraints) {
-                final totalWidth =
-                    constraints.maxWidth.clamp(1.0, double.infinity);
-                double ratioFrom(Offset local) =>
-                    (local.dx / totalWidth).clamp(0.0, 1.0);
+            builder: (context, constraints) {
+              final totalWidth =
+                  constraints.maxWidth.clamp(1.0, double.infinity);
+              double ratioFrom(Offset local) =>
+                  (local.dx / totalWidth).clamp(0.0, 1.0);
 
-                return Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    // 悬停在顶部进度热区时浮现的时间气泡（零误触、精准读数）
-                    if (hasTrack &&
-                        (_seekHovered || _dragRatio != null) &&
-                        _seekHoverRatio != null)
-                      Positioned(
-                        left: (_seekHoverRatio! * totalWidth - 26)
-                            .clamp(4.0, totalWidth - 56),
-                        top: -26,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color:
-                                const Color(0xFF151920).withValues(alpha: 0.92),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.14)),
-                          ),
-                          child: Text(
-                            fmtDuration(_seekHoverRatio! *
-                                widget.playback.durationSeconds),
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600),
-                          ),
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  // 悬停在顶部进度热区时浮现的时间气泡（零误触、精准读数）
+                  if (hasTrack &&
+                      (_seekHovered || _dragRatio != null) &&
+                      _seekHoverRatio != null)
+                    Positioned(
+                      left: (_seekHoverRatio! * totalWidth - 26)
+                          .clamp(4.0, totalWidth - 56),
+                      top: -26,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color:
+                              const Color(0xFF151920).withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.14)),
+                        ),
+                        child: Text(
+                          fmtDuration(_seekHoverRatio! *
+                              widget.playback.durationSeconds),
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600),
                         ),
                       ),
-                    _compactShell(ClipRRect(
-                      borderRadius: BorderRadius.circular(
-                          widget.floating ? widget.cornerRadius : 0),
-                      child: AnimatedContainer(
-                        duration: CelesteMotion.standard,
-                        curve: CelesteMotion.standardCurve,
-                        height: 58,
-                        decoration: BoxDecoration(
-                          color: material == 'solid'
-                              ? p.barBg
-                              : Colors.transparent,
-                          boxShadow: material == 'solid' && _hovered
-                              ? [
-                                  BoxShadow(
-                                      color:
-                                          Colors.black.withValues(alpha: 0.28),
-                                      blurRadius: 16,
-                                      offset: const Offset(0, 4))
-                                ]
-                              : const [],
-                        ),
-                        child: Stack(
-                          children: [
-                            // 1. 标志性动态取色进度背景填充（纯视觉，不抢点击）
-                            if (widget.progressStyle == 'fill')
-                              AnimatedFractionallySizedBox(
-                                duration: _dragRatio != null
-                                    ? Duration.zero
-                                    : CelesteMotion.fast,
+                    ),
+                  _compactShell(ClipRRect(
+                    borderRadius: BorderRadius.circular(
+                        widget.floating ? widget.cornerRadius : 0),
+                    child: AnimatedContainer(
+                      duration: CelesteMotion.standard,
+                      curve: CelesteMotion.standardCurve,
+                      height: 58,
+                      decoration: BoxDecoration(
+                        color:
+                            material == 'solid' ? p.barBg : Colors.transparent,
+                        boxShadow: material == 'solid' && _hovered
+                            ? [
+                                BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.28),
+                                    blurRadius: 16,
+                                    offset: const Offset(0, 4))
+                              ]
+                            : const [],
+                      ),
+                      child: Stack(
+                        children: [
+                          // 1. 标志性动态取色进度背景填充（纯视觉，不抢点击）
+                          if (widget.progressStyle == 'fill')
+                            AnimatedFractionallySizedBox(
+                              duration: _dragRatio != null
+                                  ? Duration.zero
+                                  : CelesteMotion.fast,
+                              curve: CelesteMotion.standardCurve,
+                              alignment: Alignment.centerLeft,
+                              widthFactor:
+                                  hasTrack ? progress.clamp(0.02, 1.0) : 0.0,
+                              heightFactor: 1.0,
+                              child: AnimatedContainer(
+                                duration: CelesteMotion.emphasized,
                                 curve: CelesteMotion.standardCurve,
+                                decoration: BoxDecoration(
+                                  color: accentColor.withValues(
+                                      alpha: material == 'solid' ? 0.24 : 0.16),
+                                  borderRadius: const BorderRadius.horizontal(
+                                      right: Radius.circular(10)),
+                                ),
+                              ),
+                            ),
+                          if (widget.progressStyle == 'bottomLine' && hasTrack)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              height: 3,
+                              child: FractionallySizedBox(
                                 alignment: Alignment.centerLeft,
-                                widthFactor:
-                                    hasTrack ? progress.clamp(0.02, 1.0) : 0.0,
-                                heightFactor: 1.0,
-                                child: AnimatedContainer(
-                                  duration: CelesteMotion.emphasized,
-                                  curve: CelesteMotion.standardCurve,
-                                  decoration: BoxDecoration(
-                                    color: accentColor.withValues(
-                                        alpha: material == 'solid'
-                                            ? 0.24
-                                            : 0.16),
-                                    borderRadius:
-                                        const BorderRadius.horizontal(
-                                            right: Radius.circular(10)),
-                                  ),
-                                ),
+                                widthFactor: progress.clamp(0.0, 1.0),
+                                child: Container(color: accentColor),
                               ),
-                            if (widget.progressStyle == 'bottomLine' &&
-                                hasTrack)
-                              Positioned(
-                                left: 0,
-                                right: 0,
-                                bottom: 0,
-                                height: 3,
-                                child: FractionallySizedBox(
-                                  alignment: Alignment.centerLeft,
-                                  widthFactor: progress.clamp(0.0, 1.0),
-                                  child: Container(color: accentColor),
-                                ),
-                              ),
-                            // 2. 主体内容区：点击任意空白/封面/歌名 → 纯粹打开全屏「正在播放」页
-                            Padding(
-                              padding: const EdgeInsets.only(top: 5),
-                              child: Row(
-                                children: [
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: MouseRegion(
-                                      cursor: hasTrack
-                                          ? SystemMouseCursors.click
-                                          : MouseCursor.defer,
-                                      child: GestureDetector(
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: widget.onOpenNowPlaying,
-                                        child: Row(
-                                          children: [
-                                            Hero(
-                                              tag: 'now_playing_cover',
-                                              child: CoverImage(
-                                                client: widget.client,
-                                                trackId:
-                                                    widget.playback.trackId,
-                                                size: 40,
-                                                radius: 7,
-                                                palette: p,
+                            ),
+                          // 2. 主体内容区：点击任意空白/封面/歌名 → 纯粹打开全屏「正在播放」页
+                          Padding(
+                            padding: const EdgeInsets.only(top: 5),
+                            child: Row(
+                              children: [
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: MouseRegion(
+                                    cursor: hasTrack
+                                        ? SystemMouseCursors.click
+                                        : MouseCursor.defer,
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: widget.onOpenNowPlaying,
+                                      child: Row(
+                                        children: [
+                                          Hero(
+                                            tag: 'now_playing_cover',
+                                            child: CoverImage(
+                                              client: widget.client,
+                                              trackId: widget.playback.trackId,
+                                              size: 40,
+                                              radius: 7,
+                                              palette: p,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: AnimatedSwitcher(
+                                              duration: CelesteMotion.fast,
+                                              switchInCurve:
+                                                  CelesteMotion.emphasizedDecel,
+                                              layoutBuilder: (current, prev) =>
+                                                  Stack(
+                                                alignment: Alignment.centerLeft,
+                                                children: [
+                                                  ...prev,
+                                                  if (current != null) current
+                                                ],
+                                              ),
+                                              child: Column(
+                                                key: ValueKey<String>(
+                                                    widget.playback.trackId),
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    hasTrack
+                                                        ? widget.playback.title
+                                                        : 'Celeste Music Player',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 13.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 1),
+                                                  Text(
+                                                    hasTrack
+                                                        ? '${widget.playback.artist} · ${fmtDuration(widget.playback.positionSeconds)} / ${fmtDuration(widget.playback.durationSeconds)}'
+                                                        : '点击任意专辑或混播按钮开始播放',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      color: Colors.white
+                                                          .withValues(
+                                                              alpha: 0.78),
+                                                      fontSize: 11.5,
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: AnimatedSwitcher(
-                                                duration: CelesteMotion.fast,
-                                                switchInCurve: CelesteMotion
-                                                    .emphasizedDecel,
-                                                layoutBuilder:
-                                                    (current, prev) => Stack(
-                                                  alignment:
-                                                      Alignment.centerLeft,
-                                                  children: [
-                                                    ...prev,
-                                                    if (current != null) current
-                                                  ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                // 悬停平滑展开的高级控制组
+                                AnimatedSize(
+                                  duration: CelesteMotion.fast,
+                                  curve: CelesteMotion.emphasizedDecel,
+                                  child: _hovered
+                                      ? Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (hasTrack)
+                                              AnimatedFavoriteButton(
+                                                isFavorite:
+                                                    widget.playback.isFavorite,
+                                                activeColor:
+                                                    const Color(0xFFFF6B81),
+                                                inactiveColor: Colors.white70,
+                                                size: 19,
+                                                onPressed:
+                                                    widget.onToggleFavorite,
+                                              ),
+                                            IconButton(
+                                              tooltip: '上一曲',
+                                              onPressed: widget.onPrevious,
+                                              icon: const Icon(
+                                                  Icons.skip_previous_rounded,
+                                                  color: Colors.white,
+                                                  size: 22),
+                                            ),
+                                            IconButton(
+                                              tooltip: '下一曲',
+                                              onPressed: widget.onNext,
+                                              icon: const Icon(
+                                                  Icons.skip_next_rounded,
+                                                  color: Colors.white,
+                                                  size: 22),
+                                            ),
+                                            SizedBox(
+                                              width: 82,
+                                              child: SliderTheme(
+                                                data: SliderTheme.of(context)
+                                                    .copyWith(
+                                                  trackHeight: 2.5,
+                                                  thumbShape:
+                                                      const RoundSliderThumbShape(
+                                                          enabledThumbRadius:
+                                                              5),
+                                                  overlayShape:
+                                                      const RoundSliderOverlayShape(
+                                                          overlayRadius: 10),
                                                 ),
-                                                child: Column(
-                                                  key: ValueKey<String>(
-                                                      widget.playback.trackId),
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment.center,
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      hasTrack
-                                                          ? widget
-                                                              .playback.title
-                                                          : 'Celeste Music Player',
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        color: Colors.white,
-                                                        fontSize: 13.5,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                      ),
-                                                    ),
-                                                    const SizedBox(height: 1),
-                                                    Text(
-                                                      hasTrack
-                                                          ? '${widget.playback.artist} · ${fmtDuration(widget.playback.positionSeconds)} / ${fmtDuration(widget.playback.durationSeconds)}'
-                                                          : '点击任意专辑或混播按钮开始播放',
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        color: Colors.white
-                                                            .withValues(
-                                                                alpha: 0.78),
-                                                        fontSize: 11.5,
-                                                      ),
-                                                    ),
-                                                  ],
+                                                child: Slider(
+                                                  value: widget.playback.volume
+                                                      .clamp(0, 100),
+                                                  min: 0,
+                                                  max: 100,
+                                                  activeColor: accentColor,
+                                                  inactiveColor: Colors.white24,
+                                                  onChanged:
+                                                      widget.onVolumeChanged,
                                                 ),
                                               ),
                                             ),
                                           ],
-                                        ),
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                                IconButton(
+                                  tooltip: '播放队列',
+                                  onPressed: widget.onOpenQueue,
+                                  icon: Icon(Icons.queue_music_rounded,
+                                      color:
+                                          Colors.white.withValues(alpha: 0.86),
+                                      size: 20),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: TactilePress(
+                                    onTap: widget.onTogglePlay,
+                                    pressedScale: 0.88,
+                                    child: IconButton(
+                                      tooltip: widget.playback.isPlaying
+                                          ? '暂停'
+                                          : '播放',
+                                      onPressed: widget.onTogglePlay,
+                                      icon: AnimatedPlayPauseIcon(
+                                        isPlaying: widget.playback.isPlaying,
+                                        color: accentColor,
+                                        size: 28,
                                       ),
                                     ),
                                   ),
-                                  // 悬停平滑展开的高级控制组
-                                  AnimatedSize(
-                                    duration: CelesteMotion.fast,
-                                    curve: CelesteMotion.emphasizedDecel,
-                                    child: _hovered
-                                        ? Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              if (hasTrack)
-                                                AnimatedFavoriteButton(
-                                                  isFavorite: widget
-                                                      .playback.isFavorite,
-                                                  activeColor:
-                                                      const Color(0xFFFF6B81),
-                                                  inactiveColor: Colors.white70,
-                                                  size: 19,
-                                                  onPressed:
-                                                      widget.onToggleFavorite,
-                                                ),
-                                              IconButton(
-                                                tooltip: '上一曲',
-                                                onPressed: widget.onPrevious,
-                                                icon: const Icon(
-                                                    Icons.skip_previous_rounded,
-                                                    color: Colors.white,
-                                                    size: 22),
-                                              ),
-                                              IconButton(
-                                                tooltip: '下一曲',
-                                                onPressed: widget.onNext,
-                                                icon: const Icon(
-                                                    Icons.skip_next_rounded,
-                                                    color: Colors.white,
-                                                    size: 22),
-                                              ),
-                                              SizedBox(
-                                                width: 82,
-                                                child: SliderTheme(
-                                                  data: SliderTheme.of(context)
-                                                      .copyWith(
-                                                    trackHeight: 2.5,
-                                                    thumbShape:
-                                                        const RoundSliderThumbShape(
-                                                            enabledThumbRadius:
-                                                                5),
-                                                    overlayShape:
-                                                        const RoundSliderOverlayShape(
-                                                            overlayRadius: 10),
-                                                  ),
-                                                  child: Slider(
-                                                    value: widget
-                                                        .playback.volume
-                                                        .clamp(0, 100),
-                                                    min: 0,
-                                                    max: 100,
-                                                    activeColor: accentColor,
-                                                    inactiveColor:
-                                                        Colors.white24,
-                                                    onChanged:
-                                                        widget.onVolumeChanged,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                                  IconButton(
-                                    tooltip: '播放队列',
-                                    onPressed: widget.onOpenQueue,
-                                    icon: Icon(Icons.queue_music_rounded,
-                                        color: Colors.white
-                                            .withValues(alpha: 0.86),
-                                        size: 20),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: 6),
-                                    child: TactilePress(
-                                      onTap: widget.onTogglePlay,
-                                      pressedScale: 0.88,
-                                      child: IconButton(
-                                        tooltip: widget.playback.isPlaying
-                                            ? '暂停'
-                                            : '播放',
-                                        onPressed: widget.onTogglePlay,
-                                        icon: AnimatedPlayPauseIcon(
-                                          isPlaying: widget.playback.isPlaying,
-                                          color: accentColor,
-                                          size: 28,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                            // 3. 顶部专属精准进度拖动热区条（悬停变粗 + 亮色进度线，与下方打开详情彻底零冲突）
-                            if (hasTrack)
-                              Positioned(
-                                left: 0,
-                                right: 0,
-                                top: 0,
-                                height: 10,
-                                child: MouseRegion(
-                                  cursor: SystemMouseCursors.click,
-                                  onEnter: (_) =>
-                                      setState(() => _seekHovered = true),
-                                  onHover: (e) => setState(() =>
-                                      _seekHoverRatio =
-                                          ratioFrom(e.localPosition)),
-                                  onExit: (_) => setState(() {
-                                    _seekHovered = false;
-                                    if (_dragRatio == null)
-                                      _seekHoverRatio = null;
-                                  }),
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTapDown: (d) {
-                                      if (widget.playback.durationSeconds <= 0)
-                                        return;
-                                      final r = ratioFrom(d.localPosition);
+                          ),
+                          // 3. 顶部专属精准进度拖动热区条（悬停变粗 + 亮色进度线，与下方打开详情彻底零冲突）
+                          if (hasTrack)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              top: 0,
+                              height: 10,
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                onEnter: (_) =>
+                                    setState(() => _seekHovered = true),
+                                onHover: (e) => setState(() => _seekHoverRatio =
+                                    ratioFrom(e.localPosition)),
+                                onExit: (_) => setState(() {
+                                  _seekHovered = false;
+                                  if (_dragRatio == null)
+                                    _seekHoverRatio = null;
+                                }),
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTapDown: (d) {
+                                    if (widget.playback.durationSeconds <= 0)
+                                      return;
+                                    final r = ratioFrom(d.localPosition);
+                                    widget.onSeekSeconds(
+                                        r * widget.playback.durationSeconds);
+                                  },
+                                  onHorizontalDragStart: (d) {
+                                    if (widget.playback.durationSeconds <= 0)
+                                      return;
+                                    final r = ratioFrom(d.localPosition);
+                                    setState(() {
+                                      _dragRatio = r;
+                                      _seekHoverRatio = r;
+                                    });
+                                  },
+                                  onHorizontalDragUpdate: (d) {
+                                    if (widget.playback.durationSeconds <= 0)
+                                      return;
+                                    final r = ratioFrom(d.localPosition);
+                                    setState(() {
+                                      _dragRatio = r;
+                                      _seekHoverRatio = r;
+                                    });
+                                  },
+                                  onHorizontalDragEnd: (_) {
+                                    final r = _dragRatio;
+                                    setState(() => _dragRatio = null);
+                                    if (r != null &&
+                                        widget.playback.durationSeconds > 0) {
                                       widget.onSeekSeconds(
                                           r * widget.playback.durationSeconds);
-                                    },
-                                    onHorizontalDragStart: (d) {
-                                      if (widget.playback.durationSeconds <= 0)
-                                        return;
-                                      final r = ratioFrom(d.localPosition);
-                                      setState(() {
-                                        _dragRatio = r;
-                                        _seekHoverRatio = r;
-                                      });
-                                    },
-                                    onHorizontalDragUpdate: (d) {
-                                      if (widget.playback.durationSeconds <= 0)
-                                        return;
-                                      final r = ratioFrom(d.localPosition);
-                                      setState(() {
-                                        _dragRatio = r;
-                                        _seekHoverRatio = r;
-                                      });
-                                    },
-                                    onHorizontalDragEnd: (_) {
-                                      final r = _dragRatio;
-                                      setState(() => _dragRatio = null);
-                                      if (r != null &&
-                                          widget.playback.durationSeconds > 0) {
-                                        widget.onSeekSeconds(r *
-                                            widget.playback.durationSeconds);
-                                      }
-                                    },
-                                    child: Align(
-                                      alignment: Alignment.topLeft,
-                                      child: AnimatedContainer(
-                                        duration: CelesteMotion.micro,
-                                        height:
-                                            (_seekHovered || _dragRatio != null)
-                                                ? 4.0
-                                                : 2.5,
-                                        width: double.infinity,
-                                        color:
-                                            (_seekHovered || _dragRatio != null)
-                                                ? Colors.white
-                                                    .withValues(alpha: 0.16)
+                                    }
+                                  },
+                                  child: Align(
+                                    alignment: Alignment.topLeft,
+                                    child: AnimatedContainer(
+                                      duration: CelesteMotion.micro,
+                                      height:
+                                          (_seekHovered || _dragRatio != null)
+                                              ? 4.0
+                                              : 2.5,
+                                      width: double.infinity,
+                                      color: (_seekHovered ||
+                                              _dragRatio != null)
+                                          ? Colors.white.withValues(alpha: 0.16)
+                                          : Colors.transparent,
+                                      alignment: Alignment.centerLeft,
+                                      child: FractionallySizedBox(
+                                        widthFactor: progress.clamp(0.0, 1.0),
+                                        heightFactor: 1.0,
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            color: widget.progressStyle ==
+                                                        'fill' ||
+                                                    widget.progressStyle ==
+                                                        'topLine'
+                                                ? accentColor
                                                 : Colors.transparent,
-                                        alignment: Alignment.centerLeft,
-                                        child: FractionallySizedBox(
-                                          widthFactor: progress.clamp(0.0, 1.0),
-                                          heightFactor: 1.0,
-                                          child: Container(
-                                            decoration: BoxDecoration(
-                                              color: widget.progressStyle ==
-                                                          'fill' ||
-                                                      widget.progressStyle ==
-                                                          'topLine'
-                                                  ? accentColor
-                                                  : Colors.transparent,
-                                              borderRadius:
-                                                  const BorderRadius.horizontal(
-                                                      right:
-                                                          Radius.circular(3)),
-                                              boxShadow: widget.progressStyle ==
-                                                          'fill' ||
-                                                      widget.progressStyle ==
-                                                          'topLine'
-                                                  ? [
-                                                      BoxShadow(
-                                                          color: accentColor
-                                                              .withValues(
-                                                                  alpha: 0.55),
-                                                          blurRadius: 6)
-                                                    ]
-                                                  : null,
-                                            ),
+                                            borderRadius:
+                                                const BorderRadius.horizontal(
+                                                    right: Radius.circular(3)),
+                                            boxShadow: widget.progressStyle ==
+                                                        'fill' ||
+                                                    widget.progressStyle ==
+                                                        'topLine'
+                                                ? [
+                                                    BoxShadow(
+                                                        color: accentColor
+                                                            .withValues(
+                                                                alpha: 0.55),
+                                                        blurRadius: 6)
+                                                  ]
+                                                : null,
                                           ),
                                         ),
                                       ),
@@ -1494,13 +1562,14 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                                   ),
                                 ),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
-                    )),
-                  ],
-                );
-              },
+                    ),
+                  )),
+                ],
+              );
+            },
           )),
         ));
   }

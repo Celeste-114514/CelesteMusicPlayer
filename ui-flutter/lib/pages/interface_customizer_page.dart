@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import '../window/native_file_picker.dart';
 import 'inline_choice.dart';
 import 'package:flutter/material.dart';
@@ -21,9 +22,11 @@ class InterfaceCustomizerPage extends StatefulWidget {
 class _CenterState extends State<InterfaceCustomizerPage> {
   int tab = 0;
   bool importing = false;
+  bool auxImporting = false;
   String message = '';
   String? appliedPresetId;
   final input = TextEditingController();
+  final auxImportInput = TextEditingController();
   final qualityTemplateInput = TextEditingController();
   String? qualityTemplateSynced;
   final extraTemplateInput = TextEditingController();
@@ -31,6 +34,7 @@ class _CenterState extends State<InterfaceCustomizerPage> {
   @override
   void dispose() {
     input.dispose();
+    auxImportInput.dispose();
     qualityTemplateInput.dispose();
     extraTemplateInput.dispose();
     super.dispose();
@@ -45,9 +49,43 @@ class _CenterState extends State<InterfaceCustomizerPage> {
     }
   }
 
+  void _applyAuxPreset(String id, String label) {
+    final preset = UiProfile.auxWindowPresets[id];
+    if (preset == null) return;
+    final c = widget.controller ?? UiProfileController.instance;
+    c.patch(preset);
+    if (mounted) {
+      setState(() => message = '已应用零散窗口预设：$label · 主界面外观保持不变');
+    }
+  }
+
+  String _applyAuxImport(UiProfileController c, String text) {
+    final decoded = jsonDecode(text);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('需要 JSON 对象');
+    }
+    final dynamic rawAux = decoded['format'] == 'celeste-aux-style'
+        ? decoded['auxStyle']
+        : decoded['auxStyle'] is Map
+            ? decoded['auxStyle']
+            : decoded.keys.any(UiProfile.auxWindowKeys.contains)
+                ? decoded
+                : null;
+    final normalized = decoded['format'] == 'celeste-aux-style'
+        ? decoded
+        : <String, dynamic>{
+            'format': 'celeste-aux-style',
+            'version': 1,
+            'auxStyle': rawAux
+          };
+    final result = c.importFromJson(jsonEncode(normalized));
+    auxImporting = false;
+    return result;
+  }
+
   String qualityPreview(UiProfile p) {
-    final rendered = SymfoniumStringFormatter.format(
-        p.qualityBadgeTemplate, const {
+    final rendered =
+        SymfoniumStringFormatter.format(p.qualityBadgeTemplate, const {
       'title': '示例曲目',
       'artist': '示例艺术家',
       'album': '示例专辑',
@@ -65,7 +103,6 @@ class _CenterState extends State<InterfaceCustomizerPage> {
     }).replaceAll(RegExp(r'\s+'), ' ').trim();
     return rendered.isEmpty ? 'Hi-Res · 24/96kHz（默认智能分级）' : rendered;
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -202,8 +239,7 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                                   celesteDefaultPreset
                                 ])
                                   Padding(
-                                      padding:
-                                          const EdgeInsets.only(right: 10),
+                                      padding: const EdgeInsets.only(right: 10),
                                       child: _PresetCard(
                                           preset: preset,
                                           selected:
@@ -390,7 +426,9 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                         range('可读性底色浓度 %', 'glassTintOpacity', 10, 90),
                         range('高光与棱镜边 %', 'glassHighlight', 0, 100),
                       ],
-                      select('全局字体风格', 'fontFamilyChoice',
+                      select(
+                          '全局字体风格',
+                          'fontFamilyChoice',
                           ['system', 'sans', 'geometric', 'mono'],
                           ['系统雅黑', '现代无衬线', '几何硬朗', '录音室等宽']),
                       Text('动效速度 ${p.motionSpeed.toStringAsFixed(1)}×'),
@@ -403,14 +441,135 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                       toggle('减弱动态效果', 'reducedMotion')
                     ]),
                     card('零散窗口与托盘皮肤', [
+                      Text('一键零散窗口预设',
+                          style: Theme.of(context).textTheme.titleSmall),
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final (id, label) in const [
+                          ('liquidGlass', '液态玻璃通透'),
+                          ('frostedStudio', '磨砂极简'),
+                          ('pureSolid', '纯色 Hi-Fi')
+                        ])
+                          OutlinedButton(
+                              key: ValueKey('aux-preset-$id'),
+                              onPressed: () => _applyAuxPreset(id, label),
+                              child: Text(label))
+                      ]),
+                      const SizedBox(height: 6),
                       select(
                           '零散窗口材质',
                           'auxSurfaceMaterial',
                           ['follow', 'solid', 'frosted', 'liquidGlass'],
                           ['跟随主界面', '纯色 Material 3', '柔和磨砂', '液态玻璃']),
-                      toggle('封面氛围渐层底色（替代纯黑平底）', 'auxAmbientCoverTint'),
+                      toggle('封面氛围渐层', 'auxAmbientCoverTint'),
+                      toggle('强调色跟随封面', 'auxAccentFollowCover'),
+                      toggle('托盘显示封面卡', 'auxTrayShowCover'),
+                      select(
+                          '任务栏风格',
+                          'auxTaskbarStyle',
+                          ['compact', 'capsule', 'minimal'],
+                          ['紧凑', '胶囊', '极简']),
+                      select('独立进度条样式', 'auxSeekBarStyle', [
+                        'follow',
+                        'basic',
+                        'thickCapsule',
+                        'wave',
+                        'waveform'
+                      ], [
+                        '跟随主界面',
+                        '极简细线',
+                        '粗胶囊',
+                        '律动波浪',
+                        '音频波形'
+                      ]),
                       range('零散窗口不透明度 %', 'auxOpacity', 65, 100),
                       range('托盘菜单与任务栏字号 %', 'auxFontScale', 85, 125),
+                      range('独立圆角', 'auxCornerRadius', 4, 24),
+                      range('封面圆角 %', 'auxCoverRadiusPercent', 0, 50),
+                      range('玻璃高光 %', 'auxGlassHighlight', 0, 100),
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 8, runSpacing: 6, children: [
+                        OutlinedButton(
+                            onPressed: () => run(() async {
+                                  await Clipboard.setData(
+                                      ClipboardData(text: p.toAuxExportJson()));
+                                  return '零散窗口样式已复制到剪贴板';
+                                }),
+                            child: const Text('导出零散窗口样式')),
+                        OutlinedButton(
+                            onPressed: () => run(() async {
+                                  final path = await NativeFilePicker.save(
+                                      '保存零散窗口 JSON',
+                                      'json',
+                                      'celeste-aux-style.json');
+                                  if (path == null) return null;
+                                  await File(path)
+                                      .writeAsString(p.toAuxExportJson());
+                                  return '零散窗口样式已保存';
+                                }),
+                            child: const Text('保存零散窗口 JSON')),
+                        TextButton(
+                            onPressed: () => setState(() {
+                                  auxImporting = !auxImporting;
+                                  message = '';
+                                }),
+                            child: const Text('导入零散窗口 JSON'))
+                      ]),
+                      if (auxImporting) ...[
+                        const SizedBox(height: 8),
+                        TextField(
+                            controller: auxImportInput,
+                            maxLines: 4,
+                            decoration: const InputDecoration(
+                                labelText: '粘贴零散窗口 JSON')),
+                        Wrap(spacing: 6, runSpacing: 4, children: [
+                          FilledButton(
+                              onPressed: () => run(() async {
+                                    if (auxImportInput.text.trim().isEmpty) {
+                                      return '请先粘贴零散窗口 JSON';
+                                    }
+                                    return mounted
+                                        ? _applyAuxImport(
+                                            c, auxImportInput.text)
+                                        : null;
+                                  }),
+                              child: const Text('应用零散窗口样式')),
+                          TextButton(
+                              onPressed: () => run(() async {
+                                    final data =
+                                        await Clipboard.getData('text/plain');
+                                    final text = data?.text ?? '';
+                                    if (text.trim().isEmpty) {
+                                      return '剪贴板中没有可用的零散窗口 JSON';
+                                    }
+                                    return mounted
+                                        ? _applyAuxImport(c, text)
+                                        : null;
+                                  }),
+                              child: const Text('从剪贴板导入')),
+                          TextButton(
+                              onPressed: () => run(() async {
+                                    final path = await NativeFilePicker.open(
+                                        '导入零散窗口 JSON', ['json']);
+                                    if (path == null) return null;
+                                    final text =
+                                        await File(path).readAsString();
+                                    return mounted
+                                        ? _applyAuxImport(c, text)
+                                        : null;
+                                  }),
+                              child: const Text('选择 JSON 文件'))
+                        ])
+                      ],
+                      const SizedBox(height: 8),
+                      Text('顶部『导出方案 / 导入方案』也会自动包含全部零散窗口样式',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant)),
                     ]),
                   ],
                   if (tab == 1) ...[
@@ -544,18 +703,14 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                   ],
                   if (tab == 2) ...[
                     card('正在播放页面风格', [
-                      select(
-                          '正在播放页面风格',
-                          'nowPlayingStyle',
-                          nowPlayingStyles,
-                          [
-                            'Apple Music 风格',
-                            'TIDAL 风格',
-                            'Samsung Music 风格',
-                            'Stellar Material 风格',
-                            'Spotie 风格',
-                            'Qobuz 风格'
-                          ]),
+                      select('正在播放页面风格', 'nowPlayingStyle', nowPlayingStyles, [
+                        'Apple Music 风格',
+                        'TIDAL 风格',
+                        'Samsung Music 风格',
+                        'Stellar Material 风格',
+                        'Spotie 风格',
+                        'Qobuz 风格'
+                      ]),
                       select(
                           '歌词显示位置（TIDAL / Samsung 等双栏风格）',
                           'nowPlayingLyricsSide',
@@ -563,62 +718,62 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                           ['右侧', '左侧', '隐藏（大封面）']),
                     ]),
                     card('悬浮底栏骨架', [
-                      select('底栏布局模式', 'miniBarLayout', [
-                        'pcStandard',
-                        'topProgress',
-                        'symfoniumCompact'
-                      ], [
-                        'PC 标准三段式',
-                        '顶部通栏进度条',
-                        'Symfonium 极简胶囊'
-                      ]),
+                      select(
+                          '底栏布局模式',
+                          'miniBarLayout',
+                          ['pcStandard', 'topProgress', 'symfoniumCompact'],
+                          ['PC 标准三段式', '顶部通栏进度条', 'Symfonium 极简胶囊']),
                       toggle('悬浮胶囊底栏', 'miniBarFloating'),
                       range('底栏圆角', 'miniBarCornerRadius', 4, 64),
                       range('底栏左右缩进', 'miniBarMarginH', 0, 180),
-                      select('胶囊进度样式', 'miniBarProgressStyle',
+                      select(
+                          '胶囊进度样式',
+                          'miniBarProgressStyle',
                           ['fill', 'bottomLine', 'topLine', 'none'],
                           ['动态填充', '底缘细线', '顶缘细线', '纯净隐藏']),
                     ]),
                     card('正在播放骨架与背景保护罩', [
-                      select('播放页分舱骨架', 'nowPlayingPaneLayout',
-                          [
-                            'twoPaneSwitch',
-                            'threePaneStudio',
-                            'centeredStack',
-                            'splitReversed'
-                          ],
-                          [
-                            '双舱封面切歌词',
-                            'PC 三舱同屏工作台',
-                            '单列竖向居中',
-                            '镜像左控右封面'
-                          ]),
+                      select('播放页分舱骨架', 'nowPlayingPaneLayout', [
+                        'twoPaneSwitch',
+                        'threePaneStudio',
+                        'centeredStack',
+                        'splitReversed'
+                      ], [
+                        '双舱封面切歌词',
+                        'PC 三舱同屏工作台',
+                        '单列竖向居中',
+                        '镜像左控右封面'
+                      ]),
                       range('左舱宽度占比 %', 'nowPlayingLeftPanePercent', 35, 58),
-                      select('控制区容器外壳', 'nowPlayingDeckStyle',
+                      select(
+                          '控制区容器外壳',
+                          'nowPlayingDeckStyle',
                           nowPlayingDeckStyles,
                           ['无框纯净悬浮', '磨砂玻璃控制舱', 'Symphi 上下双胶囊', 'M3 分块色卡']),
-                      select('播放页背景渲染', 'nowPlayingBgStyle',
-                          [
-                            'aurora',
-                            'pureBlack',
-                            'topGradient',
-                            'coverBlur',
-                            'glow',
-                            'flatAccent'
-                          ],
-                          [
-                            '弥散极光',
-                            '纯黑 OLED',
-                            'Spotify 顶部渐变',
-                            '真实封面模糊',
-                            '中心聚光光晕',
-                            '平面强调色'
-                          ]),
-                      select('可读性保护遮罩', 'nowPlayingProtection',
+                      select('播放页背景渲染', 'nowPlayingBgStyle', [
+                        'aurora',
+                        'pureBlack',
+                        'topGradient',
+                        'coverBlur',
+                        'glow',
+                        'flatAccent'
+                      ], [
+                        '弥散极光',
+                        '纯黑 OLED',
+                        'Spotify 顶部渐变',
+                        '真实封面模糊',
+                        '中心聚光光晕',
+                        '平面强调色'
+                      ]),
+                      select(
+                          '可读性保护遮罩',
+                          'nowPlayingProtection',
                           ['none', 'solid', 'verticalBottom', 'verticalTop'],
                           ['无', '全屏压暗', '底部渐变压暗', '顶部渐变压暗']),
                       range('遮罩浓度 %', 'nowPlayingProtectionOpacity', 0, 90),
-                      select('进度条', 'seekBarStyle',
+                      select(
+                          '进度条',
+                          'seekBarStyle',
                           ['basic', 'thickCapsule', 'wave', 'waveform'],
                           ['基础细轨', 'Apple 粗胶囊轨', 'M3 灵动波浪', '真实柱状声波']),
                       toggle('声波底部镜像倒影', 'nowPlayingSeekReflection'),
@@ -647,10 +802,10 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                                   leading: IconButton(
                                       tooltip:
                                           '显隐 ${nowPlayingBlockLabels[id]}',
-                                      icon: Icon(p.nowPlayingHiddenBlocks
-                                              .contains(id)
-                                          ? Icons.visibility_off_outlined
-                                          : Icons.visibility_outlined),
+                                      icon: Icon(
+                                          p.nowPlayingHiddenBlocks.contains(id)
+                                              ? Icons.visibility_off_outlined
+                                              : Icons.visibility_outlined),
                                       onPressed: id == 'titleBlock' ||
                                               id == 'mainControls'
                                           ? null
@@ -664,16 +819,13 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                                                 hidden.add(id);
                                               }
                                               c.patch({
-                                                'nowPlayingHiddenBlocks':
-                                                    hidden
+                                                'nowPlayingHiddenBlocks': hidden
                                               });
                                             }),
-                                  title:
-                                      Text(nowPlayingBlockLabels[id] ?? id),
+                                  title: Text(nowPlayingBlockLabels[id] ?? id),
                                   trailing: ReorderableDragStartListener(
                                       index: i,
-                                      child:
-                                          const Icon(Icons.drag_handle))),
+                                      child: const Icon(Icons.drag_handle))),
                           ]),
                       TextButton(
                           onPressed: () => c.patch({
@@ -686,8 +838,7 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                     ]),
                     card('封面造型与叠加角标', [
                       select('封面形态', 'nowPlayingCoverStyle',
-                          nowPlayingCoverStyles,
-                          ['标准高清', '黑胶唱盘纹路', '立体彩色长投影']),
+                          nowPlayingCoverStyles, ['标准高清', '黑胶唱盘纹路', '立体彩色长投影']),
                       const Text('封面叠加角标'),
                       Wrap(spacing: 8, children: [
                         for (final overlay in nowPlayingCoverOverlayPool)
@@ -712,8 +863,8 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                       ]),
                     ]),
                     card('文字排版与公式槽', [
-                      select('文字对齐', 'nowPlayingTextAlign',
-                          ['start', 'center'], ['左对齐', '居中对齐']),
+                      select('文字对齐', 'nowPlayingTextAlign', ['start', 'center'],
+                          ['左对齐', '居中对齐']),
                       Row(children: [
                         Text(
                             '标题字号缩放  ${(p.nowPlayingTitleScale * 100).round()}%'),
@@ -741,21 +892,19 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                           }),
                     ]),
                     card('原子插槽与动态音质公式', [
-                      select('主播放键外壳', 'mainControlButtonStyle',
-                          [
-                            'circleAccent',
-                            'whiteContrast',
-                            'm3Expressive',
-                            'roundedOutline',
-                            'minimalFlat'
-                          ],
-                          [
-                            '主题色发光圆',
-                            '纯白高对比圆+激活点',
-                            'M3 宽药丸+软方块',
-                            '录音室圆角描边',
-                            'Apple 超大纯图标'
-                          ]),
+                      select('主播放键外壳', 'mainControlButtonStyle', [
+                        'circleAccent',
+                        'whiteContrast',
+                        'm3Expressive',
+                        'roundedOutline',
+                        'minimalFlat'
+                      ], [
+                        '主题色发光圆',
+                        '纯白高对比圆+激活点',
+                        'M3 宽药丸+软方块',
+                        '录音室圆角描边',
+                        'Apple 超大纯图标'
+                      ]),
                       toggle('底部工具栏悬浮胶囊坞', 'nowPlayingBottomBarCapsule'),
                       toggle('音质胶囊底板', 'qualityCapsulePill'),
                       toggle('显示音质徽章', 'showAudioQualityBadge'),
@@ -766,7 +915,10 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                             'Symphi 双胶囊完整规格',
                             '{%|format.bitdepth>"16"%Hi-Res Lossless · %format.codec% (%format.bitdepth%-bit/%format.samplerate%kHz)}{%|format.bitdepth<="16"%CD Lossless · %format.codec%}'
                           ),
-                          ('极简编码采样率', '%format.codec% · %format.samplerate%kHz'),
+                          (
+                            '极简编码采样率',
+                            '%format.codec% · %format.samplerate%kHz'
+                          ),
                         ])
                           ActionChip(
                               label: Text(label),
@@ -788,13 +940,12 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                       Wrap(spacing: 8, children: [
                         for (final action in nowPlayingActionPool)
                           FilterChip(
-                              label:
-                                  Text(nowPlayingActionLabels[action] ?? action),
+                              label: Text(
+                                  nowPlayingActionLabels[action] ?? action),
                               selected:
                                   p.nowPlayingBottomSlots.contains(action),
                               onSelected: (on) {
-                                final slots =
-                                    p.nowPlayingBottomSlots.toList();
+                                final slots = p.nowPlayingBottomSlots.toList();
                                 if (on) {
                                   if (!slots.contains(action)) {
                                     slots.add(action);
@@ -837,10 +988,7 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                     ]),
                   if (tab == 3)
                     card('媒体库与详情页', [
-                      select(
-                          '艺术家头像形状',
-                          'artistAvatarShape',
-                          artistAvatarShapes,
+                      select('艺术家头像形状', 'artistAvatarShape', artistAvatarShapes,
                           ['圆形', '圆角方形', '超椭圆', '方形']),
                       select(
                           '卡片密度',
@@ -949,8 +1097,7 @@ class _PresetCard extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                    color:
-                                        theme.colorScheme.onSurfaceVariant))
+                                    color: theme.colorScheme.onSurfaceVariant))
                           ]))
                     ])))));
   }
