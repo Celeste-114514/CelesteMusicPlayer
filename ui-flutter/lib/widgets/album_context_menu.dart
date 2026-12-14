@@ -1,4 +1,3 @@
-import '../widgets/celeste_dialog.dart';
 import 'artwork_generator.dart';
 import 'symfonium_widgets.dart';
 import 'track_context_menu.dart';
@@ -57,8 +56,6 @@ Future<void> showAlbumContextMenu(
     toast('已复制');
   }
 
-  Future<void> info(String title, String text) =>
-      showCelesteInfoDialog(context, title: title, text: text);
   try {
     final loaded = await Future.wait<Object>([
       client.sendCommand('trackAction', {'operation': 'get', 'trackIds': ids}),
@@ -96,7 +93,6 @@ Future<void> showAlbumContextMenu(
               items: userRatingMenuEntries()),
           item('reveal', Icons.folder_open_rounded, '在文件夹中显示'),
           item('tags', Icons.edit_outlined, '编辑专辑标签'),
-          item('loudness', Icons.graphic_eq_rounded, '分析响度'),
           ContextMenuSubmenu(label: '复制专辑信息', icon: Icons.copy_rounded, items: [
             item('copyTitle', Icons.copy, '复制「艺术家 - 专辑名」'),
             item('copyFull', Icons.list, '复制完整曲目清单'),
@@ -108,7 +104,6 @@ Future<void> showAlbumContextMenu(
             item('genius', Icons.search, 'Genius 搜索'),
             item('refreshCover', Icons.refresh, '刷新/移除已缓存封面'),
             item('hide', Icons.visibility_off_outlined, '隐藏专辑'),
-            item('merge', Icons.merge_rounded, '合并专辑'),
           ]),
         ]);
     if (action == null || !context.mounted) return;
@@ -176,9 +171,6 @@ Future<void> showAlbumContextMenu(
         await Process.start('explorer.exe', ['/select,$path']);
       case 'tags':
         openTagEditor(context, client, album.tracks);
-      case 'loudness':
-        await info('专辑响度 / 音质概要',
-            '曲目数：${album.tracks.length}\n总时长：${fmtDuration(album.totalDuration)}\n${album.tracks.map((t) => '${t.title} · ${t.qualityBadge}').join('\n')}\n\n当前管道未开放响度扫描，未测量 LUFS / ReplayGain。');
       case 'copyTitle':
       case 'copyFull':
         await copy(action == 'copyFull'
@@ -227,8 +219,6 @@ Future<void> showAlbumContextMenu(
             action: SnackBarAction(
                 label: '撤销',
                 onPressed: () => AlbumViewState.instance.restore(album))));
-      case 'merge':
-        await info('合并专辑', '当前管道未开放专辑合并。为保留原始标签与曲库分组，本次未修改任何专辑。');
     }
   } catch (e) {
     toast('操作失败：$e');

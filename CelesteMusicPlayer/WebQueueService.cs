@@ -75,6 +75,41 @@ internal sealed class WebQueueService(IWebQueueHost host)
                 revision = host.Queue.Revision;
             }
         }
+        else if (operation == "remove")
+        {
+            int index = msg.GetProperty("index").GetInt32();
+            if (msg.GetProperty("revision").GetInt32() != revision || index < 0 || index >= items.Length
+                || WebTrackIdentity.Of(items[index]) != msg.GetProperty("trackId").GetString())
+                throw new InvalidOperationException("播放队列已变化，请刷新后重试。");
+            host.Queue.Items.RemoveAt(index);
+            if (host.Queue.Items.Count == 0)
+            {
+                host.Queue.Index = -1;
+            }
+            else if (index < host.Queue.Index)
+            {
+                host.Queue.Index--;
+            }
+            else if (index == host.Queue.Index)
+            {
+                host.Queue.Index = Math.Min(host.Queue.Index, host.Queue.Items.Count - 1);
+            }
+            host.RefreshQueueUi();
+            items = host.Queue.Items.ToArray();
+            host.Queue.Touch();
+            revision = host.Queue.Revision;
+        }
+        else if (operation == "clear")
+        {
+            if (msg.GetProperty("revision").GetInt32() != revision)
+                throw new InvalidOperationException("播放队列已变化，请刷新后重试。");
+            host.Queue.Items.Clear();
+            host.Queue.Index = -1;
+            host.RefreshQueueUi();
+            items = host.Queue.Items.ToArray();
+            host.Queue.Touch();
+            revision = host.Queue.Revision;
+        }
         else if (operation != "get") throw new ArgumentException("未知的队列操作。");
         int offset = msg.TryGetProperty("offset", out var value) ? value.GetInt32() : 0;
         if (offset < 0 || offset > items.Length) offset = 0;

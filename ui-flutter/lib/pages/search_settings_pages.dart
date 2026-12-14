@@ -34,10 +34,12 @@ class SymfoniumSearchPage extends StatefulWidget {
   final List<TrackItem> tracks;
   final List<AlbumGroup> albums;
   final List<ArtistGroup> artists;
+  final List<ArtistGroup> allArtists;
   final List<GenreGroup> genres;
   final String currentTrackId;
   final ValueChanged<AlbumGroup> onOpenAlbum;
   final ValueChanged<ArtistGroup> onOpenArtist;
+  final ValueChanged<GenreGroup>? onOpenGenre;
   final ValueChanged<TrackItem> onPlayTrack;
 
   const SymfoniumSearchPage({
@@ -47,10 +49,12 @@ class SymfoniumSearchPage extends StatefulWidget {
     required this.tracks,
     required this.albums,
     required this.artists,
-    required this.genres,
+    this.allArtists = const [],
+    this.genres = const [],
     required this.currentTrackId,
     required this.onOpenAlbum,
     required this.onOpenArtist,
+    this.onOpenGenre,
     required this.onPlayTrack,
   });
 
@@ -64,6 +68,8 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
   bool _favoritesOnly = false;
   String _sortField = 'relevance';
   bool _asc = true;
+  bool _artistsExpanded = false;
+  bool _albumsExpanded = false;
   final Set<String> _filters = {'albumArtists', 'albums', 'tracks'};
 
   @override
@@ -95,7 +101,7 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
   void _toggleFilter(String key) {
     setState(() {
       if (key == 'all') {
-        if (_filters.length >= 6) {
+        if (_filters.length >= 5) {
           _filters
             ..clear()
             ..addAll(['albumArtists', 'albums', 'tracks']);
@@ -106,7 +112,6 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
             'tracks',
             'allArtists',
             'genres',
-            'playlists'
           ]);
         }
         return;
@@ -125,23 +130,49 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final q = _query.trim().toLowerCase();
 
-    final matchedArtists = q.isEmpty ||
-            (!_filters.contains('albumArtists') &&
-                !_filters.contains('allArtists'))
-        ? const <ArtistGroup>[]
-        : widget.artists
-            .where((a) => a.name.toLowerCase().contains(q))
-            .take(20)
-            .toList();
+    // 艺术家：专辑艺术家查 widget.artists，所有艺术家查 widget.allArtists，
+    // 两者都勾选时按名称去重合并；「仅喜爱」只保留含喜爱曲目的艺术家。
+    final matchedArtists = <ArtistGroup>[];
+    if (q.isNotEmpty &&
+        (_filters.contains('albumArtists') ||
+            _filters.contains('allArtists'))) {
+      final pool = <ArtistGroup>[
+        if (_filters.contains('albumArtists')) ...widget.artists,
+        if (_filters.contains('allArtists'))
+          ...(widget.allArtists.isNotEmpty
+              ? widget.allArtists
+              : widget.artists),
+      ];
+      final seenNames = <String>{};
+      for (final a in pool) {
+        if (!a.name.toLowerCase().contains(q)) continue;
+        if (_favoritesOnly && !a.tracks.any((t) => t.isFavorite)) continue;
+        if (seenNames.add(a.name.toLowerCase())) matchedArtists.add(a);
+      }
+    }
 
     final matchedAlbums = q.isEmpty || !_filters.contains('albums')
         ? const <AlbumGroup>[]
         : widget.albums
             .where((a) =>
-                a.name.toLowerCase().contains(q) ||
-                a.artist.toLowerCase().contains(q))
-            .take(24)
+                (a.name.toLowerCase().contains(q) ||
+                    a.artist.toLowerCase().contains(q)) &&
+                (!_favoritesOnly || a.tracks.any((t) => t.isFavorite)))
             .toList();
+
+    final matchedGenres = q.isEmpty || !_filters.contains('genres')
+        ? const <GenreGroup>[]
+        : widget.genres
+            .where((g) =>
+                g.name.toLowerCase().contains(q) &&
+                (!_favoritesOnly || g.tracks.any((t) => t.isFavorite)))
+            .toList();
+
+    // 横向区默认展示前 24 条，超出时末尾提供「展开全部」按钮，不再固定截断。
+    final visibleArtists =
+        _artistsExpanded ? matchedArtists : matchedArtists.take(24).toList();
+    final visibleAlbums =
+        _albumsExpanded ? matchedAlbums : matchedAlbums.take(24).toList();
 
     final List<TrackItem> filteredTracks =
         q.isEmpty || !_filters.contains('tracks')
@@ -159,6 +190,7 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
 
     final hasResults = matchedArtists.isNotEmpty ||
         matchedAlbums.isNotEmpty ||
+        matchedGenres.isNotEmpty ||
         matchedTracks.isNotEmpty;
 
     return Column(
@@ -203,7 +235,7 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                 runSpacing: 6,
                 children: [
                   _chip(
-                      p, 'all', '全部', Icons.apps_rounded, _filters.length >= 6),
+                      p, 'all', '全部', Icons.apps_rounded, _filters.length >= 5),
                   _chip(p, 'albumArtists', '专辑艺术家', Icons.groups_outlined,
                       _filters.contains('albumArtists')),
                   _chip(p, 'albums', '专辑', Icons.album_outlined,
@@ -214,8 +246,6 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                       _filters.contains('allArtists')),
                   _chip(p, 'genres', '流派', Icons.style_outlined,
                       _filters.contains('genres')),
-                  _chip(p, 'playlists', '播放列表', Icons.queue_music_rounded,
-                      _filters.contains('playlists')),
                 ],
               ),
               const SizedBox(height: 8),
@@ -267,11 +297,33 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                                 height: 120,
                                 child: ListView.separated(
                                   scrollDirection: Axis.horizontal,
-                                  itemCount: matchedArtists.length,
+                                  itemCount: visibleArtists.length +
+                                      (matchedArtists.length >
+                                              visibleArtists.length
+                                          ? 1
+                                          : 0),
                                   separatorBuilder: (_, __) =>
                                       const SizedBox(width: 14),
                                   itemBuilder: (_, i) {
-                                    final a = matchedArtists[i];
+                                    if (i == visibleArtists.length) {
+                                      return SizedBox(
+                                        width: 88,
+                                        child: Center(
+                                          child: TextButton(
+                                            onPressed: () => setState(
+                                                () => _artistsExpanded = true),
+                                            child: Text(
+                                              '展开全部（共 ${matchedArtists.length} 项）',
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                  color: p.accent,
+                                                  fontSize: 12),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                    final a = visibleArtists[i];
                                     return GestureDetector(
                                       onTap: () => widget.onOpenArtist(a),
                                       onSecondaryTapDown: (d) =>
@@ -331,11 +383,33 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                                 height: 174,
                                 child: ListView.separated(
                                   scrollDirection: Axis.horizontal,
-                                  itemCount: matchedAlbums.length,
+                                  itemCount: visibleAlbums.length +
+                                      (matchedAlbums.length >
+                                              visibleAlbums.length
+                                          ? 1
+                                          : 0),
                                   separatorBuilder: (_, __) =>
                                       const SizedBox(width: 12),
                                   itemBuilder: (_, i) {
-                                    final al = matchedAlbums[i];
+                                    if (i == visibleAlbums.length) {
+                                      return SizedBox(
+                                        width: 128,
+                                        child: Center(
+                                          child: TextButton(
+                                            onPressed: () => setState(
+                                                () => _albumsExpanded = true),
+                                            child: Text(
+                                              '展开全部（共 ${matchedAlbums.length} 项）',
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                  color: p.accent,
+                                                  fontSize: 12),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                    final al = visibleAlbums[i];
                                     return SizedBox(
                                       width: 128,
                                       child: AlbumCoverTile(
@@ -356,6 +430,54 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                                     );
                                   },
                                 ),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (matchedGenres.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('流派 (${matchedGenres.length})',
+                                  style: TextStyle(
+                                      color: p.accent,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final g in matchedGenres)
+                                    TactilePress(
+                                      onTap: () =>
+                                          widget.onOpenGenre?.call(g),
+                                      pressedScale: 0.94,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 8),
+                                        decoration: BoxDecoration(
+                                          color: p.surfaceHigh
+                                              .withValues(alpha: 0.55),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          border: Border.all(
+                                              color: p.accent
+                                                  .withValues(alpha: 0.25)),
+                                        ),
+                                        child: Text(
+                                          '${g.name} · ${g.tracks.length} 首',
+                                          style: TextStyle(
+                                              color: p.onBg, fontSize: 12.5),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                               const SizedBox(height: 16),
                             ],

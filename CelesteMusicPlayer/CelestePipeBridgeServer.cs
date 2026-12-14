@@ -536,6 +536,8 @@ namespace CelesteMusicPlayer
 
             // 直接复用 P2 统一 SQLite 元数据索引（零磁盘重开）
             var metaBatch = UnifiedMetadataCache.GetCachedBatch(paths);
+            // 收藏状态整表只读一次，避免逐首查盘（与 WebHomeService 的 PersistenceKey 口径一致）。
+            var statsBatch = TrackStatsStore.Load();
             var trackDtos = new object[tracks.Length];
             for (int i = 0; i < tracks.Length; i++)
             {
@@ -551,13 +553,15 @@ namespace CelesteMusicPlayer
                     albumArtist = t.AlbumArtist ?? string.Empty,
                     duration = t.Duration.TotalSeconds,
                     trackNumber = t.Track,
+                    discNumber = (int)t.Disc,
                     year = t.Year,
                     genre = t.Genre ?? string.Empty,
                     filePath = t.FilePath ?? string.Empty,
                     codec = meta?.Codec ?? string.Empty,
                     bits = meta?.BitsPerSample ?? 0,
                     sampleRate = meta?.SampleRate ?? 0,
-                    bitrate = meta?.BitrateKbps ?? 0
+                    bitrate = meta?.BitrateKbps ?? 0,
+                    isFavorite = IsTrackFavorite(statsBatch, t)
                 };
             }
 
@@ -568,6 +572,20 @@ namespace CelesteMusicPlayer
                 tracks = trackDtos,
                 albums
             };
+        }
+
+        private static bool IsTrackFavorite(Dictionary<string, TrackStatsEntry> stats, PlaylistItem track)
+        {
+            string key = track.PersistenceKey;
+            if (string.IsNullOrWhiteSpace(key)) return false;
+            try
+            {
+                return stats.TryGetValue(Path.GetFullPath(key), out var entry) && entry.IsFavorite;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
         }
 
         private async Task<string?> ResolveCoverPathAsync(string trackId, int size)

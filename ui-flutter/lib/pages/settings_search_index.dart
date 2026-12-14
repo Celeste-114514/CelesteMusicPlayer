@@ -17,7 +17,7 @@ const items = {
     '动效速度': '减弱动态效果 motion',
     '导航栏编辑': '导航轨放右侧',
     '主页区块编排': '首页编排 shouye Hero 顶部统计卡片 封面墙 横向大卡 宽幅横条 紧凑横条 列表 重置主页布局',
-    '媒体库、详情页与正在播放': '网格列数 网格间距 网格文字居中 显示项目数量 详情页页眉 动态取色 正在播放封面 唱片',
+    '媒体库与详情页': '网格列数 网格间距 网格文字居中 显示项目数量 详情页页眉 动态取色 正在播放封面 唱片',
     '默认生成封面': '头像样式 封面生成 artwork'
   },
   'playback': {
@@ -36,12 +36,12 @@ const items = {
     '交叉淡化': '淡入淡出 无缝播放 crossfade gapless',
     'A-B 循环': '设 A 点 设 B 点',
     '睡眠定时器': 'sleep shuimian',
-    'DSP 与参数 EQ 机架': '回放增益 ReplayGain SRC 升频 音效工作台 均衡器'
+    'DSP 与参数 EQ 机架': 'FluidEQ 流体均衡 回放增益 ReplayGain SRC 升频 音效工作台 均衡器'
   },
   'lyrics': {
-    '歌词来源': '在线歌词 翻译 逐字 lyrics geci',
-    '桌面歌词': '字体 竖排 desktop',
-    '封面获取': '自动匹配 自动获取 保存 cover fengmian'
+    '歌词来源优先级': '在线歌词 翻译 逐字 lyrics geci 歌词来源',
+    '桌面歌词设置': '字体 竖排 desktop 桌面歌词',
+    '缺封面时自动下载': '自动匹配 自动获取 保存 cover fengmian 封面获取 封面目录'
   },
   'sources': {
     '添加本地媒体源': '文件夹 folder wenjianjia',
@@ -53,13 +53,13 @@ const items = {
     '清理封面缓存': 'cover cache huancun',
     '清理转码缓存': 'transcode',
     '清理最近播放': '历史记录',
-    '在线搜索': '在线匹配 在线服务',
-    'Last.fm': 'lastfm scrobble 收听记录'
+    '在线搜索默认平台': '在线匹配 在线服务 在线搜索',
+    '启用 Last.fm 收听记录提交': 'lastfm scrobble 收听记录 Last.fm'
   },
   'system': {
     '全局热键': '快捷键 rejian kuaijiejian hotkey shortcut',
-    '开机自启': '开机启动 startup',
-    '关闭行为': '托盘 最小化 tray',
+    '随 Windows 启动': '开机启动 startup 开机自启',
+    '点击关闭按钮时': '托盘 最小化 tray 关闭行为',
     '接入系统媒体控制': 'SMTC 媒体键',
     '文件关联': '注册 默认应用'
   },

@@ -29,8 +29,8 @@ class _QueueTrackRow {
 }
 
 /// 右侧滑出式真实「播放队列」抽屉：
-/// - 接入 C# 后台 `queue` 命令（get / play / move）
-/// - 支持点击切歌与拖拽排序（无缝同步后台不打断播放）
+/// - 接入 C# 后台 `queue` 命令（get / play / move / remove / clear）
+/// - 支持点击切歌、拖拽排序、>200 首分页加载、移除单曲与清空队列
 class QueueDrawerPanel extends StatefulWidget {
   final SymfoniumPalette palette;
   final CelestePipeClient client;
@@ -51,6 +51,7 @@ class QueueDrawerPanel extends StatefulWidget {
 
 class _QueueDrawerPanelState extends State<QueueDrawerPanel> {
   bool _loading = true;
+  bool _loadingMore = false;
   int _revision = 0;
   int _total = 0;
   int _currentIndex = -1;
@@ -96,7 +97,7 @@ class _QueueDrawerPanelState extends State<QueueDrawerPanel> {
     }
   }
 
-  void _applyQueueSnapshot(Map<String, dynamic> data) {
+  void _applyQueueSnapshot(Map<String, dynamic> data, {bool append = false}) {
     final rawTracks = (data['tracks'] as List?) ?? const [];
     final summary = data['summary'] is Map ? Map<String, dynamic>.from(data['summary'] as Map) : const <String, dynamic>{};
     final rows = rawTracks.whereType<Map>().map((m) {
@@ -111,17 +112,69 @@ class _QueueDrawerPanelState extends State<QueueDrawerPanel> {
       );
     }).toList();
 
+    final revision = (data['revision'] as num?)?.toInt() ?? 0;
+    final offset = (data['offset'] as num?)?.toInt() ?? 0;
+    // 追加页只在修订号一致时合并，防止旧页串进已变化的队列。
+    final merged = append && offset > 0 && revision == _revision
+        ? [..._tracks, ...rows]
+        : rows;
+
     setState(() {
       _loading = false;
+      _loadingMore = false;
       _error = null;
-      _revision = (data['revision'] as num?)?.toInt() ?? 0;
+      _revision = revision;
       _total = (data['total'] as num?)?.toInt() ?? rows.length;
       _currentIndex = (data['currentIndex'] as num?)?.toInt() ?? -1;
       _order = (data['order'] ?? '').toString();
       _totalSeconds = (summary['totalSeconds'] as num?)?.toDouble() ?? 0;
       _remainingSeconds = (summary['remainingSeconds'] as num?)?.toDouble() ?? 0;
-      _tracks = rows;
+      _tracks = merged;
     });
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || _tracks.length >= _total) return;
+    setState(() => _loadingMore = true);
+    final res = await widget.client.sendCommand('queue', {
+      'operation': 'get',
+      'offset': _tracks.length,
+    });
+    if (!mounted) return;
+    if (res['ok'] == true && res['data'] is Map) {
+      _applyQueueSnapshot(Map<String, dynamic>.from(res['data'] as Map),
+          append: true);
+    } else {
+      setState(() => _loadingMore = false);
+    }
+  }
+
+  Future<void> _removeRow(_QueueTrackRow row) async {
+    final res = await widget.client.sendCommand('queue', {
+      'operation': 'remove',
+      'revision': _revision,
+      'index': row.index,
+      'trackId': row.id,
+    });
+    if (!mounted) return;
+    if (res['ok'] == true && res['data'] is Map) {
+      _applyQueueSnapshot(Map<String, dynamic>.from(res['data'] as Map));
+    } else {
+      _loadQueue(silent: true);
+    }
+  }
+
+  Future<void> _clearQueue() async {
+    final res = await widget.client.sendCommand('queue', {
+      'operation': 'clear',
+      'revision': _revision,
+    });
+    if (!mounted) return;
+    if (res['ok'] == true && res['data'] is Map) {
+      _applyQueueSnapshot(Map<String, dynamic>.from(res['data'] as Map));
+    } else {
+      _loadQueue(silent: true);
+    }
   }
 
   Future<void> _playRow(_QueueTrackRow row) async {
@@ -193,6 +246,11 @@ class _QueueDrawerPanelState extends State<QueueDrawerPanel> {
                     ),
                   ),
                   IconButton(
+                    tooltip: '清空队列',
+                    onPressed: _tracks.isEmpty ? null : _clearQueue,
+                    icon: Icon(Icons.delete_sweep_outlined, color: p.muted, size: 19),
+                  ),
+                  IconButton(
                     tooltip: '刷新队列',
                     onPressed: () => _loadQueue(),
                     icon: Icon(Icons.refresh_rounded, color: p.muted, size: 19),
@@ -226,11 +284,34 @@ class _QueueDrawerPanelState extends State<QueueDrawerPanel> {
                               child: Text('点击任意歌曲或专辑开始构建队列',
                                   style: TextStyle(color: p.muted, fontSize: 13)),
                             )
-                          : ReorderableListView.builder(
+                          : NotificationListener<ScrollNotification>(
+                              onNotification: (notification) {
+                                if (notification.metrics.pixels >=
+                                        notification.metrics.maxScrollExtent -
+                                            120 &&
+                                    _tracks.length < _total) {
+                                  _loadMore();
+                                }
+                                return false;
+                              },
+                              child: ReorderableListView.builder(
                               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
                               buildDefaultDragHandles: false,
                               itemCount: _tracks.length,
                               onReorderItem: _reorder,
+                              footer: _tracks.length < _total
+                                  ? Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 8),
+                                      child: Center(
+                                        child: FilledButton.tonal(
+                                          onPressed: _loadingMore ? null : _loadMore,
+                                          child: Text(_loadingMore
+                                              ? '加载中…'
+                                              : '加载更多（已显示 ${_tracks.length} / 共 $_total 首）'),
+                                        ),
+                                      ),
+                                    )
+                                  : null,
                               itemBuilder: (context, i) {
                                 final row = _tracks[i];
                                 final isCurrent = row.index == _currentIndex;
@@ -242,7 +323,9 @@ class _QueueDrawerPanelState extends State<QueueDrawerPanel> {
                                     color: isCurrent ? p.tonal.withValues(alpha: 0.42) : Colors.transparent,
                                     borderRadius: BorderRadius.circular(10),
                                   ),
-                                  child: ListTile(
+                                  child: Material(
+                                    type: MaterialType.transparency,
+                                    child: ListTile(
                                     dense: true,
                                     contentPadding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
                                     leading: CoverImage(
@@ -273,6 +356,12 @@ class _QueueDrawerPanelState extends State<QueueDrawerPanel> {
                                       children: [
                                         Text(fmtDuration(row.duration), style: TextStyle(color: p.muted, fontSize: 11.5)),
                                         const SizedBox(width: 4),
+                                        IconButton(
+                                          tooltip: '从队列移除',
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: () => _removeRow(row),
+                                          icon: Icon(Icons.close_rounded, color: p.muted, size: 16),
+                                        ),
                                         ReorderableDragStartListener(
                                           index: i,
                                           child: Padding(
@@ -283,9 +372,11 @@ class _QueueDrawerPanelState extends State<QueueDrawerPanel> {
                                       ],
                                     ),
                                     onTap: () => _playRow(row),
+                                    ),
                                   ),
                                 );
                               },
+                              ),
                             ),
             ),
           ],

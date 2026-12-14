@@ -190,6 +190,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   LivePlaybackState _playback = const LivePlaybackState();
   Map<String, dynamic>? _audioReadout;
 
+  // 首页随机推荐：会话级动态种子，仅在刷新曲库时重掷一次，页面重绘不抖动。
+  Random _homeRng = Random();
+
   Color? _dynamicBarFill;
   Color? _dynamicBarAccent;
   String _lastColorTrackId = '';
@@ -554,6 +557,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         durationSeconds: _playback.durationSeconds,
         volume: volume,
         isFavorite: _playback.isFavorite,
+        playbackOrder: _playback.playbackOrder,
+        shuffle: _playback.shuffle,
+        repeat: _playback.repeat,
       );
     });
     _client.sendCommand('setVolume', {'volume': volume.round()});
@@ -616,57 +622,15 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         .map((m) => TrackItem.fromJson(Map<String, dynamic>.from(m)))
         .toList();
 
-    // 1. 聚合专辑
-    // 专辑艺术家取整张专辑中出现次数最多的非空 albumArtist；仅当全部为空时才回退到曲目艺术家。
-    String dominantName(Iterable<String> values) {
-      final counts = <String, int>{};
-      for (final raw in values) {
-        final name = raw.trim();
-        if (name.isEmpty) continue;
-        counts[name] = (counts[name] ?? 0) + 1;
-      }
-      if (counts.isEmpty) return '';
-      var best = '';
-      var bestCount = 0;
-      for (final entry in counts.entries) {
-        if (entry.value > bestCount) {
-          best = entry.key;
-          bestCount = entry.value;
-        }
-      }
-      return best;
-    }
-
-    final albumMap = <String, List<TrackItem>>{};
-    for (final t in tracks) {
-      final key = t.album.isEmpty ? '未知专辑' : t.album;
-      albumMap.putIfAbsent(key, () => []).add(t);
-    }
-    final albums = albumMap.entries.map((e) {
-      final list = e.value
-        ..sort((a, b) => a.trackNumber.compareTo(b.trackNumber));
-      final first = list.first;
-      final canonicalAlbumArtist = dominantName(list.map((t) => t.albumArtist));
-      final canonicalTrackArtist = canonicalAlbumArtist.isEmpty
-          ? dominantName(list.map((t) => t.artist))
-          : '';
-      final artistName = canonicalAlbumArtist.isNotEmpty
-          ? canonicalAlbumArtist
-          : canonicalTrackArtist.isNotEmpty
-              ? canonicalTrackArtist
-              : '未知艺术家';
-      final coverTrack = list.firstWhere(
-        (t) => t.id.trim().isNotEmpty,
-        orElse: () => first,
-      );
-      return AlbumGroup(
-        name: e.key,
-        artist: artistName,
-        year: first.year,
-        coverTrackId: coverTrack.id,
-        tracks: list,
-      );
-    }).toList();
+    // 1. 聚合专辑：优先消费后台真实分组（同名不同艺术家 / 多来源不再错误合并），
+    // 曲目按 (discNumber, trackNumber, title) 排序；无后台分组时按复合键本地回退。
+    final albums = buildAlbumGroups(
+      tracks,
+      backendAlbums: rawAlbums
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList(),
+    );
 
     // 2. 聚合专辑艺术家 & 所有艺术家
     // 专辑艺术家直接按专辑归组，确保每位专辑艺术家都有真实专辑且不会泄漏单曲合作歌手。
@@ -805,7 +769,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     final recentAlbums = List<AlbumGroup>.of(albums)
       ..sort((a, b) =>
           (addedByTitle[b.name] ?? 0).compareTo(addedByTitle[a.name] ?? 0));
-    final rng = Random(42);
+    final rng = _homeRng = Random();
     final shuffledAlbums = List<AlbumGroup>.from(albums)..shuffle(rng);
     final shuffledArtists = List<ArtistGroup>.from(albumArtists)..shuffle(rng);
 
@@ -891,6 +855,24 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   Future<void> _playTrack(TrackItem track) async {
     if (TrackViewState.instance.blocked.contains(track.id)) return;
     await _client.sendCommand('playTrack', {'trackId': track.id});
+  }
+
+  /// 播放顺序统一出口：底栏的 legacy 记号（Shuffle / RepeatAll）按后台真实状态
+  /// 换算成 C# `PlaybackOrder` 枚举名（Sequential / ListLoop / TrackLoop / Random / TrackOnce）。
+  void _sendPlaybackOrder(String order) {
+    final current = _playback.playbackOrder;
+    final resolved = switch (order) {
+      'Shuffle' => current == 'Random' ? 'Sequential' : 'Random',
+      'RepeatAll' => switch (current) {
+          'Sequential' => 'ListLoop',
+          'ListLoop' => 'TrackLoop',
+          'TrackLoop' => 'TrackOnce',
+          'TrackOnce' => 'Sequential',
+          _ => 'ListLoop',
+        },
+      _ => order,
+    };
+    _client.sendCommand('setPlaybackOrder', {'order': resolved});
   }
 
   Future<void> _playShuffleTracks() async {
@@ -1134,9 +1116,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                           _showQueueDrawer = !_showQueueDrawer),
                                       onOpenNowPlaying: () => setState(
                                           () => _showNowPlaying = true),
-                                      onCycleOrder: (order) => _client
-                                          .sendCommand('setPlaybackOrder',
-                                              {'order': order}),
+                                      onCycleOrder: _sendPlaybackOrder,
                                       onOpenDsp: () => _switchTab(4),
                                       qualityLabel:
                                           profile.showAudioQualityBadge
@@ -1213,9 +1193,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                     onSeekSeconds: (sec) => _client
                                         .sendCommand('seek', {'seconds': sec}),
                                     onVolumeChanged: _applyVolume,
-                                    onCycleOrder: (order) => _client
-                                        .sendCommand('setPlaybackOrder',
-                                            {'order': order}),
+                                    onCycleOrder: _sendPlaybackOrder,
                                     sleepEndTime: _sleepEndTime,
                                     sleepAfterCurrentTrack:
                                         _sleepAfterCurrentTrack,
@@ -1494,10 +1472,12 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           tracks: _tracks,
           albums: _albums,
           artists: _albumArtists,
+          allArtists: _allArtists,
           genres: _genres,
           currentTrackId: _playback.trackId,
           onOpenAlbum: (al) => _pushPage(_AlbumDetailRoute(al)),
           onOpenArtist: (ar) => _pushPage(_ArtistDetailRoute(ar)),
+          onOpenGenre: (g) => _pushPage(_GenreDetailRoute(g)),
           onPlayTrack: _playTrack,
         );
       case 4:

@@ -117,11 +117,36 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   Timer? _toastTimer;
   String? _bgCoverPath;
   bool _qualityExpanded = false;
-  bool _shuffleActive = false;
-  bool _repeatActive = false;
   bool _showAuxLyrics = false;
   double _handleDragDistance = 0;
   Timer? _fallbackSleepTimer;
+
+  // 播放顺序唯一真值源：C# 后台快照（Sequential / ListLoop / TrackLoop / Random / TrackOnce）。
+  bool get _shuffleActive => widget.playback.shuffle;
+  bool get _repeatActive =>
+      widget.playback.repeat || widget.playback.playbackOrder == 'TrackOnce';
+  String _lastNonRandomOrder = 'Sequential';
+
+  IconData get _repeatIcon => switch (widget.playback.playbackOrder) {
+        'TrackLoop' => Icons.repeat_one_rounded,
+        'TrackOnce' => Icons.repeat_one_on_rounded,
+        _ => Icons.repeat_rounded,
+      };
+
+  String get _repeatTooltip => switch (widget.playback.playbackOrder) {
+        'TrackLoop' => '单曲循环',
+        'TrackOnce' => '单曲播放',
+        _ => '列表循环',
+      };
+
+  static String _orderLabel(String order) => switch (order) {
+        'Sequential' => '顺序播放',
+        'ListLoop' => '列表循环',
+        'TrackLoop' => '单曲循环',
+        'TrackOnce' => '单曲播放',
+        'Random' => '随机播放',
+        _ => '顺序播放',
+      };
 
   @override
   void initState() {
@@ -129,7 +154,6 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     _discCtrl =
         AnimationController(vsync: this, duration: const Duration(seconds: 24));
     _syncDisc();
-    _waveformPeaks = _fallbackWaveform(widget.playback.trackId);
     _fetchNowPlaying(force: true);
     _fetchWaveform(widget.playback.trackId);
     _checkBgCover(widget.playback.trackId);
@@ -147,7 +171,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     if (widget.playback.trackId != oldWidget.playback.trackId) {
       _retryCount = 0;
       _lastActiveLyricIdx = -1;
-      _waveformPeaks = _fallbackWaveform(widget.playback.trackId);
+      _waveformPeaks = const [];
       _fetchNowPlaying(force: true);
       _fetchWaveform(widget.playback.trackId);
       _checkBgCover(widget.playback.trackId);
@@ -219,13 +243,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     );
   }
 
-  List<double> _fallbackWaveform(String seedKey) {
-    final rng = math.Random(seedKey.hashCode ^ 0x5F3759DF);
-    return List<double>.generate(72, (i) {
-      final env = 0.35 + 0.55 * math.sin((i / 72.0) * math.pi);
-      return (0.14 + rng.nextDouble() * 0.72 * env).clamp(0.12, 0.96);
-    });
-  }
+  // 无真实波形数据时不再编造随机柱状波形，由进度条降级为干净细线。
+  bool get _hasRealWaveform => _waveformPeaks.isNotEmpty;
 
   Future<void> _fetchWaveform(String tid) async {
     if (tid.isEmpty) return;
@@ -242,7 +261,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   }
 
   List<double> _resamplePeaks(List<double> src, int count) {
-    if (src.isEmpty) return _fallbackWaveform(widget.playback.trackId);
+    if (src.isEmpty) return const [];
     final maxVal = src.fold<double>(0.01, math.max);
     final out = <double>[];
     for (int i = 0; i < count; i++) {
@@ -361,7 +380,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
 
   String _qualityCenterLabel() {
     final a = _audioInfo;
-    if (a == null) return '无损';
+    if (a == null) return '—';
     final bits = (a['bitDepth'] as num?)?.toInt() ?? 0;
     final rate = (a['sampleRate'] as num?)?.toInt() ?? 0;
     final kbps = (a['kbps'] as num?)?.toInt() ?? 0;
@@ -443,15 +462,29 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   }
 
   void _toggleShufflePlayback() {
-    setState(() => _shuffleActive = !_shuffleActive);
-    widget.onCycleOrder('Shuffle');
-    _showToast('已切换为随机播放');
+    final current = widget.playback.playbackOrder;
+    if (current == 'Random') {
+      final restore =
+          _lastNonRandomOrder.isEmpty ? 'Sequential' : _lastNonRandomOrder;
+      widget.onCycleOrder(restore);
+      _showToast('已切换为${_orderLabel(restore)}');
+    } else {
+      _lastNonRandomOrder = current.isEmpty ? 'Sequential' : current;
+      widget.onCycleOrder('Random');
+      _showToast('已切换为随机播放');
+    }
   }
 
   void _toggleRepeatPlayback() {
-    setState(() => _repeatActive = !_repeatActive);
-    widget.onCycleOrder('RepeatAll');
-    _showToast('已切换为列表循环');
+    final next = switch (widget.playback.playbackOrder) {
+      'Sequential' => 'ListLoop',
+      'ListLoop' => 'TrackLoop',
+      'TrackLoop' => 'TrackOnce',
+      'TrackOnce' => 'Sequential',
+      _ => 'ListLoop',
+    };
+    widget.onCycleOrder(next);
+    _showToast('已切换为${_orderLabel(next)}');
   }
 
   void _openDspSettings() {
@@ -488,7 +521,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
 
   String _styledQualityLabel({bool compact = false}) {
     final audio = _audioInfo;
-    if (audio == null) return 'Hi-Res';
+    if (audio == null) return '—';
     if ('$audio'.toUpperCase().contains('DSD')) {
       return compact ? 'DSD' : 'DSD · Hi-Res';
     }
@@ -515,7 +548,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
 
   String _stellarQualityBadge() {
     final audio = _audioInfo;
-    if (audio == null) return '✦ LOSSLESS ✦';
+    if (audio == null) return 'CELESTE AUDIO';
     final upper = '$audio'.toUpperCase();
     final codec = (audio['codec'] ?? '').toString().trim().toUpperCase();
     final bits = (audio['bitDepth'] as num?)?.toInt() ?? 0;
@@ -1203,8 +1236,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
               iconSize: 22,
             ),
             _styledIconButton(
-              Icons.repeat_rounded,
-              '列表循环',
+              _repeatIcon,
+              _repeatTooltip,
               _toggleRepeatPlayback,
               tapSize: 30,
               iconSize: 18,
@@ -1658,8 +1691,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
           iconSize: 29,
         ),
         _styledIconButton(
-          Icons.repeat_rounded,
-          '列表循环',
+          _repeatIcon,
+          _repeatTooltip,
           _toggleRepeatPlayback,
           tapSize: 40,
           iconSize: 22,
@@ -2087,7 +2120,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         SizedBox(
           height: 56,
           child: CelesteSeekBar(
-            style: 'waveform',
+            style: _hasRealWaveform ? 'waveform' : 'basic',
             peaks: _waveformPeaks,
             progress: progress,
             height: 56,
@@ -2163,8 +2196,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         const SizedBox(height: 16),
         Row(children: [
           _styledIconButton(
-            Icons.repeat_rounded,
-            '列表循环',
+            _repeatIcon,
+            _repeatTooltip,
             _toggleRepeatPlayback,
             tapSize: 36,
             iconSize: 20,
@@ -2572,8 +2605,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             iconSize: 28,
           ),
           _styledIconButton(
-            Icons.repeat_rounded,
-            '列表循环',
+            _repeatIcon,
+            _repeatTooltip,
             _toggleRepeatPlayback,
             tapSize: 40,
             iconSize: 22,
@@ -2872,7 +2905,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
 
   String _qobuzSpecLine() {
     final audio = _audioInfo;
-    if (audio == null) return '无损音频';
+    if (audio == null) return '—';
     final codec = (audio['codec'] ?? '').toString().trim().toUpperCase();
     final bits = (audio['bitDepth'] as num?)?.toInt() ?? 0;
     final rate = (audio['sampleRate'] as num?)?.toInt() ?? 0;
@@ -2890,10 +2923,10 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     final audio = _audioInfo;
     final bits = (audio?['bitDepth'] as num?)?.toInt() ?? 0;
     final rate = (audio?['sampleRate'] as num?)?.toInt() ?? 0;
-    final isHiRes = audio == null ||
-        bits >= 24 ||
-        rate > 48000 ||
-        '$audio'.toUpperCase().contains('DSD');
+    final isHiRes = audio != null &&
+        (bits >= 24 ||
+            rate > 48000 ||
+            '$audio'.toUpperCase().contains('DSD'));
     return TactilePress(
       onTap: _toggleStyledQuality,
       pressedScale: 0.98,
@@ -2945,9 +2978,25 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                   margin: const EdgeInsets.symmetric(horizontal: 10),
                   color: Colors.white.withValues(alpha: 0.18),
                 ),
-              ] else ...[
+              ] else if (audio != null) ...[
                 Text(
                   'LOSSLESS',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.86),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+                Container(
+                  width: 1,
+                  height: 12,
+                  margin: const EdgeInsets.symmetric(horizontal: 10),
+                  color: Colors.white.withValues(alpha: 0.18),
+                ),
+              ] else ...[
+                Text(
+                  'CELESTE AUDIO',
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.86),
                     fontSize: 10,
@@ -3188,8 +3237,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
           ),
           const SizedBox(width: 16),
           _styledIconButton(
-            Icons.repeat_rounded,
-            '列表循环',
+            _repeatIcon,
+            _repeatTooltip,
             _toggleRepeatPlayback,
             tapSize: 40,
             iconSize: 20,
@@ -4519,8 +4568,13 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         !prefs.nowPlayingVisibleBlocks.contains('qualityCapsule');
     final centered = prefs.nowPlayingTextAlign == 'center';
     final reflection =
-        prefs.nowPlayingSeekReflection && prefs.seekBarStyle == 'waveform';
+        prefs.nowPlayingSeekReflection &&
+            prefs.seekBarStyle == 'waveform' &&
+            _hasRealWaveform;
     final seek = CelesteSeekBar(
+      style: !_hasRealWaveform && prefs.seekBarStyle == 'waveform'
+          ? 'basic'
+          : null,
       peaks: _waveformPeaks,
       progress: progress,
       height: reflection ? 72 : 36,
@@ -4712,19 +4766,13 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        sideIcon(Icons.repeat_rounded, '列表循环', () {
-          widget.onCycleOrder('RepeatAll');
-          setState(() => _repeatActive = !_repeatActive);
-          _showToast('已切换为列表循环');
-        }, active: _repeatActive),
+        sideIcon(_repeatIcon, _repeatTooltip, _toggleRepeatPlayback,
+            active: _repeatActive),
         skipButton(Icons.skip_previous_outlined, '上一曲', widget.onPrevious),
         _mainPlayButton(accent, pb),
         skipButton(Icons.skip_next_outlined, '下一曲', widget.onNext),
-        sideIcon(Icons.shuffle_rounded, '随机播放', () {
-          widget.onCycleOrder('Shuffle');
-          setState(() => _shuffleActive = !_shuffleActive);
-          _showToast('已切换为随机播放');
-        }, active: _shuffleActive),
+        sideIcon(Icons.shuffle_rounded, '随机播放', _toggleShufflePlayback,
+            active: _shuffleActive),
       ],
     );
   }

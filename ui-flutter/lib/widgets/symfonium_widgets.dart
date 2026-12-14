@@ -735,6 +735,20 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
   String? _peaksTrackId;
   List<double> _peaksCache = const [];
 
+  @override
+  void initState() {
+    super.initState();
+    _fetchBarPeaks(widget.playback.trackId);
+  }
+
+  @override
+  void didUpdateWidget(covariant SymfoniumFloatingBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.playback.trackId != widget.playback.trackId) {
+      _fetchBarPeaks(widget.playback.trackId);
+    }
+  }
+
   void _toggleMute() {
     if (widget.playback.volume > 0) {
       _volumeBeforeMute = widget.playback.volume;
@@ -745,31 +759,64 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
     }
   }
 
-  List<double> _barPeaks() {
-    final trackId = widget.playback.trackId;
-    if (_peaksTrackId != trackId) {
-      _peaksTrackId = trackId;
-      final rng = math.Random(trackId.hashCode ^ 0x51ED270B);
-      _peaksCache = List<double>.generate(96, (i) {
-        final envelope = 0.40 + 0.36 * math.sin((i / 96.0) * math.pi);
-        return (0.16 + rng.nextDouble() * 0.52 * envelope).clamp(0.14, 0.80);
+  /// 底栏波形只消费后台真实 peaks；拿不到时降级为干净细线，不再编造随机柱。
+  Future<void> _fetchBarPeaks(String trackId) async {
+    if (trackId.isEmpty) {
+      if (_peaksCache.isNotEmpty && mounted) {
+        setState(() {
+          _peaksTrackId = trackId;
+          _peaksCache = const [];
+        });
+      }
+      return;
+    }
+    final res =
+        await widget.client.sendCommand('waveform', {'trackId': trackId});
+    if (!mounted || trackId != widget.playback.trackId) return;
+    if (res['ok'] == true && res['data'] is Map) {
+      final raw = (res['data']['peaks'] as List?) ?? const [];
+      final sampled = _resampleBarPeaks(
+          raw.whereType<num>().map((e) => e.toDouble().abs()).toList(), 96);
+      setState(() {
+        _peaksTrackId = trackId;
+        _peaksCache = sampled;
       });
     }
-    return _peaksCache;
   }
+
+  List<double> _resampleBarPeaks(List<double> src, int count) {
+    if (src.isEmpty) return const [];
+    final maxVal = src.fold<double>(0.01, math.max);
+    return List<double>.generate(count, (i) {
+      final start = (i * src.length / count).floor();
+      final end = math
+          .max(start + 1, ((i + 1) * src.length / count).floor())
+          .clamp(1, src.length);
+      double peak = 0;
+      for (int j = start; j < end; j++) {
+        if (src[j] > peak) peak = src[j];
+      }
+      return (peak / maxVal).clamp(0.10, 1.0);
+    });
+  }
+
+  List<double> _barPeaks() =>
+      _peaksTrackId == widget.playback.trackId ? _peaksCache : const [];
 
   Widget _barSeekBar(Color accentColor,
           {double height = 22,
           bool edgeTrack = false,
           List<double> peaks = const []}) =>
       CelesteSeekBar(
+        style: peaks.isEmpty &&
+                UiProfileController.instance.profile.seekBarStyle == 'waveform'
+            ? 'basic'
+            : null,
         peaks: peaks,
         edgeTrack: edgeTrack,
         progress: (_dragRatio ?? widget.playback.progress).clamp(0.0, 1.0),
         activeColor: accentColor,
-        inactiveColor: Theme.of(context).brightness == Brightness.dark
-            ? Colors.white.withValues(alpha: 0.18)
-            : Colors.black.withValues(alpha: 0.14),
+        inactiveColor: widget.palette.barFg.withValues(alpha: 0.18),
         height: height,
         onSeekRatioPreview: (ratio) => setState(() => _dragRatio = ratio),
         onSeekRatioCommit: (ratio) {
@@ -874,8 +921,8 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                         : widget.playback.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: Colors.white,
+                    style: TextStyle(
+                        color: widget.palette.barFg,
                         fontSize: 13,
                         fontWeight: FontWeight.w600),
                   ),
@@ -889,7 +936,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.66),
+                        color: widget.palette.barFgMuted,
                         fontSize: 11.5),
                   ),
                 ],
@@ -914,7 +961,9 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
             onPressed: widget.onTogglePlay,
             icon: AnimatedPlayPauseIcon(
                 isPlaying: widget.playback.isPlaying,
-                color: Colors.white,
+                color: accentColor.computeLuminance() > 0.55
+                    ? Colors.black
+                    : Colors.white,
                 size: size * 0.55),
           ),
         ),
@@ -930,7 +979,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                 widget.playback.volume > 0
                     ? Icons.volume_up_rounded
                     : Icons.volume_off_rounded,
-                color: Colors.white.withValues(alpha: 0.82),
+                color: widget.palette.barFg.withValues(alpha: 0.82),
                 size: 19),
           ),
           SizedBox(
@@ -946,7 +995,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                 min: 0,
                 max: 100,
                 activeColor: accentColor,
-                inactiveColor: Colors.white24,
+                inactiveColor: widget.palette.barFg.withValues(alpha: 0.24),
                 onChanged: widget.onVolumeChanged,
               ),
             ),
@@ -966,10 +1015,10 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.10),
+                      color: widget.palette.barFg.withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.18),
+                          color: widget.palette.barFg.withValues(alpha: 0.18),
                           width: UiProfileController
                                       .instance.profile.surfaceMaterial ==
                                   'solid'
@@ -977,11 +1026,12 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                               : 0.7)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(Icons.high_quality_rounded,
-                        color: Colors.white.withValues(alpha: 0.8), size: 13),
+                        color: widget.palette.barFg.withValues(alpha: 0.8),
+                        size: 13),
                     const SizedBox(width: 4),
                     Text(widget.qualityLabel!,
                         style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.85),
+                            color: widget.palette.barFg.withValues(alpha: 0.85),
                             fontSize: 10.5,
                             fontWeight: FontWeight.w600))
                   ])))));
@@ -1014,7 +1064,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
             AnimatedFavoriteButton(
               isFavorite: widget.playback.isFavorite,
               activeColor: const Color(0xFFFF6B81),
-              inactiveColor: Colors.white70,
+              inactiveColor: widget.palette.barFgMuted,
               size: 19,
               onPressed: widget.onToggleFavorite,
             ),
@@ -1034,35 +1084,51 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                         ? null
                         : () => widget.onCycleOrder!('Shuffle'),
                     icon: Icon(Icons.shuffle_rounded,
-                        color: Colors.white.withValues(alpha: 0.78), size: 18),
+                        color: widget.playback.shuffle
+                            ? widget.palette.accent
+                            : widget.palette.barFg.withValues(alpha: 0.78),
+                        size: 18),
                   ),
                   IconButton(
                     tooltip: '上一曲',
                     onPressed: widget.onPrevious,
-                    icon: const Icon(Icons.skip_previous_rounded,
-                        color: Colors.white, size: 24),
+                    icon: Icon(Icons.skip_previous_rounded,
+                        color: widget.palette.barFg, size: 24),
                   ),
                   _barPlayButton(accentColor),
                   IconButton(
                     tooltip: '下一曲',
                     onPressed: widget.onNext,
-                    icon: const Icon(Icons.skip_next_rounded,
-                        color: Colors.white, size: 24),
+                    icon: Icon(Icons.skip_next_rounded,
+                        color: widget.palette.barFg, size: 24),
                   ),
                   IconButton(
-                    tooltip: '列表循环',
+                    tooltip: switch (widget.playback.playbackOrder) {
+                      'TrackLoop' => '单曲循环',
+                      'TrackOnce' => '单曲播放',
+                      _ => '列表循环',
+                    },
                     onPressed: widget.onCycleOrder == null
                         ? null
                         : () => widget.onCycleOrder!('RepeatAll'),
-                    icon: Icon(Icons.repeat_rounded,
-                        color: Colors.white.withValues(alpha: 0.78), size: 18),
+                    icon: Icon(
+                        switch (widget.playback.playbackOrder) {
+                          'TrackLoop' => Icons.repeat_one_rounded,
+                          'TrackOnce' => Icons.repeat_one_on_rounded,
+                          _ => Icons.repeat_rounded,
+                        },
+                        color: widget.playback.repeat ||
+                                widget.playback.playbackOrder == 'TrackOnce'
+                            ? widget.palette.accent
+                            : widget.palette.barFg.withValues(alpha: 0.78),
+                        size: 18),
                   ),
                 ],
               ),
               Row(children: [
                 Text(fmtDuration(position),
                     style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.66),
+                        color: widget.palette.barFgMuted,
                         fontSize: 11)),
                 const SizedBox(width: 8),
                 Expanded(
@@ -1071,7 +1137,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                 const SizedBox(width: 8),
                 Text(fmtDuration(widget.playback.durationSeconds),
                     style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.66),
+                        color: widget.palette.barFgMuted,
                         fontSize: 11)),
               ]),
             ],
@@ -1083,20 +1149,20 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
           tooltip: '歌词 / 沉浸播放页',
           onPressed: widget.onOpenNowPlaying,
           icon: Icon(Icons.lyrics_outlined,
-              color: Colors.white.withValues(alpha: 0.86), size: 20),
+              color: widget.palette.barFg.withValues(alpha: 0.86), size: 20),
         ),
         IconButton(
           tooltip: '音效处理',
           onPressed: widget.onOpenDsp,
           icon: Icon(Icons.graphic_eq_rounded,
-              color: Colors.white.withValues(alpha: 0.86), size: 20),
+              color: widget.palette.barFg.withValues(alpha: 0.86), size: 20),
         ),
         _barVolume(accentColor),
         IconButton(
           tooltip: '播放队列',
           onPressed: widget.onOpenQueue,
           icon: Icon(Icons.queue_music_rounded,
-              color: Colors.white.withValues(alpha: 0.86), size: 20),
+              color: widget.palette.barFg.withValues(alpha: 0.86), size: 20),
         ),
         const SizedBox(width: 8),
       ]),
@@ -1130,28 +1196,30 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                 IconButton(
                   tooltip: '上一曲',
                   onPressed: widget.onPrevious,
-                  icon: const Icon(Icons.skip_previous_rounded,
-                      color: Colors.white, size: 24),
+                  icon: Icon(Icons.skip_previous_rounded,
+                      color: widget.palette.barFg, size: 24),
                 ),
                 _barPlayButton(accentColor),
                 IconButton(
                   tooltip: '下一曲',
                   onPressed: widget.onNext,
-                  icon: const Icon(Icons.skip_next_rounded,
-                      color: Colors.white, size: 24),
+                  icon: Icon(Icons.skip_next_rounded,
+                      color: widget.palette.barFg, size: 24),
                 ),
                 _barVolume(accentColor),
                 IconButton(
                   tooltip: '音效处理',
                   onPressed: widget.onOpenDsp,
                   icon: Icon(Icons.graphic_eq_rounded,
-                      color: Colors.white.withValues(alpha: 0.86), size: 20),
+                      color: widget.palette.barFg.withValues(alpha: 0.86),
+                      size: 20),
                 ),
                 IconButton(
                   tooltip: '播放队列',
                   onPressed: widget.onOpenQueue,
                   icon: Icon(Icons.queue_music_rounded,
-                      color: Colors.white.withValues(alpha: 0.86), size: 20),
+                      color: widget.palette.barFg.withValues(alpha: 0.86),
+                      size: 20),
                 ),
                 const SizedBox(width: 8),
               ]),
@@ -1336,8 +1404,8 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                                                     maxLines: 1,
                                                     overflow:
                                                         TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
+                                                    style: TextStyle(
+                                                      color: p.barFg,
                                                       fontSize: 13.5,
                                                       fontWeight:
                                                           FontWeight.w600,
@@ -1352,7 +1420,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                                                     overflow:
                                                         TextOverflow.ellipsis,
                                                     style: TextStyle(
-                                                      color: Colors.white
+                                                      color: p.barFg
                                                           .withValues(
                                                               alpha: 0.78),
                                                       fontSize: 11.5,
@@ -1381,7 +1449,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                                                     widget.playback.isFavorite,
                                                 activeColor:
                                                     const Color(0xFFFF6B81),
-                                                inactiveColor: Colors.white70,
+                                                inactiveColor: p.barFgMuted,
                                                 size: 19,
                                                 onPressed:
                                                     widget.onToggleFavorite,
@@ -1389,17 +1457,17 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                                             IconButton(
                                               tooltip: '上一曲',
                                               onPressed: widget.onPrevious,
-                                              icon: const Icon(
+                                              icon: Icon(
                                                   Icons.skip_previous_rounded,
-                                                  color: Colors.white,
+                                                  color: p.barFg,
                                                   size: 22),
                                             ),
                                             IconButton(
                                               tooltip: '下一曲',
                                               onPressed: widget.onNext,
-                                              icon: const Icon(
+                                              icon: Icon(
                                                   Icons.skip_next_rounded,
-                                                  color: Colors.white,
+                                                  color: p.barFg,
                                                   size: 22),
                                             ),
                                             SizedBox(
@@ -1422,7 +1490,8 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                                                   min: 0,
                                                   max: 100,
                                                   activeColor: accentColor,
-                                                  inactiveColor: Colors.white24,
+                                                  inactiveColor: p.barFg
+                                                      .withValues(alpha: 0.24),
                                                   onChanged:
                                                       widget.onVolumeChanged,
                                                 ),
@@ -1437,7 +1506,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                                   onPressed: widget.onOpenQueue,
                                   icon: Icon(Icons.queue_music_rounded,
                                       color:
-                                          Colors.white.withValues(alpha: 0.86),
+                                          p.barFg.withValues(alpha: 0.86),
                                       size: 20),
                                 ),
                                 Padding(
@@ -1526,7 +1595,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                                       width: double.infinity,
                                       color: (_seekHovered ||
                                               _dragRatio != null)
-                                          ? Colors.white.withValues(alpha: 0.16)
+                                          ? p.barFg.withValues(alpha: 0.16)
                                           : Colors.transparent,
                                       alignment: Alignment.centerLeft,
                                       child: FractionallySizedBox(

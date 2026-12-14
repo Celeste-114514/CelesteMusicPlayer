@@ -35,7 +35,7 @@
 ### 🎵 HiFi 音频内核与专业 DSP
 - **广泛无损与高解析格式**：FLAC / ALAC / WAV / APE / WavPack / TTA / MP3 / AAC / OGG / Opus / **DSD（DSF / DFF / DST 压缩）** / **SACD ISO 镜像直出** / **CUE 分轨**。
 - **三大输出模式 & 多后端**：WASAPI 共享 / WASAPI 独占 / ASIO 喂料器直出；支持 ECHO 核心 / Native2 自研 C++ 内核 / 托管渲染切换；bit-perfect 实时链路指示灯。
-- **统一 DSP 信号链 & OPRA 耳机校正**：专业参数 EQ（10 段 / 曲线）、OPRA 在线耳机校正数据库（支持 AutoEq 检索与一键还原）、压缩器、声道矩阵、立体声场、耳机 Crossfeed、SRC 升频、卷积房间校正（FIR）、安全限幅与 ReplayGain 响度归一化。
+- **DSP 全盘采用 FluidEQ & OPRA 耳机校正**：当前新界面的 DSP 信号链统一由 **FluidEQ** 驱动（专业参数 EQ / 曲线、OPRA 在线耳机校正数据库，支持 AutoEq 检索与一键还原）。原 12 模块旧 DSP（压缩器、声道矩阵、立体声场、耳机 Crossfeed、SRC 升频、卷积房间校正 FIR、安全限幅与 ReplayGain 响度归一化等）代码仅保留在仓库内供参考，**不在新界面启用**。
 
 ### 📚 极速曲库、详尽排序与 Mp3tag 式标签工作台
 - **全域详尽排序（直选下拉菜单 + 自动记忆）**：专辑（7 维）、艺术家（5 维）、全部曲目（9 维）、专辑详情（5 维）、艺术家详情（专辑/曲目双区独立排序）、流派（4 维）、搜索结果（7 维）全部支持点击直选排序维度与独立升降序翻转，自动持久化记忆。
@@ -81,6 +81,20 @@ powershell -ExecutionPolicy Bypass -File tools\package-installers.ps1
 ---
 
 ## 📝 最新更新日志
+
+### v26.12.15（2026-12-15）— 正确性收口、大曲库性能与 CI 绿灯版
+
+- ✅ **核心数据正确性收口**
+  - **专辑分组改用后端真值**：C# 桥接批量下发 `discNumber` 与真实 `isFavorite`，Flutter 优先复用后台 `WebAlbumEntry` 分组并按 `(碟号, 曲目号, 标题)` 排序，彻底解决不同艺术家同名专辑误合并与多碟套装交错问题；首页随机推荐改用会话级动态种子。
+  - **搜索页真实筛选与无截断懒加载**：重构为 `CustomScrollView` + `SliverFixedExtentList` 懒加载，补齐艺术家/专辑右键菜单，接通真实 `allArtists` / 流派 / 仅喜爱筛选，横向区支持「展开全部」。
+  - **队列抽屉完整可编辑**：C# `WebQueueService` 新增 `remove` 与 `clear`；前端支持超过 200 首自动/手动分页加载、单行移除与一键清空队列。
+  - **播放顺序以后台快照为唯一真值源**：`LivePlaybackState` 同步后台 `playbackOrder` / `shuffle` / `repeat`，完整支持 `Sequential / ListLoop / TrackLoop / Random / TrackOnce` 五种模式（含单曲循环图标）。
+- 🌞 **亮色主题、玻璃性能与交互打磨**
+  - **亮色底栏可读性修复**：`SymfoniumPalette` 新增 `barFg` / `barFgMuted`，替换全部硬编码白字，浅色纯色/磨砂/液态玻璃底栏均高对比清晰可读；播放键图标随强调色亮度自动黑白切换。
+  - **液态玻璃与进度条重绘隔离**：`ProfileMaterial` 与 `CelesteSeekBar` 均加 `RepaintBoundary` 降低 GPU 开销，悬停动效联动 `CelesteMotion.reduced` / 动效速度。
+  - **真实睡眠定时与桌面快捷键**：接通睡眠定时弹窗（15–90 分钟 / 播完当前曲暂停 / 取消），隐藏 3 个未完工曲库分类，新增 `Ctrl+F`、`Ctrl+↑/↓`、`M` 静音快捷键并写入 `F1` 速查窗。
+  - **去占位与去假数据**：移除专辑右键未实现项与废弃 DSD 缓存设置索引；无真实音频信息时不再编造 Hi-Res/无损与随机假波形；明确 DSP 全盘采用 **FluidEQ**。
+- 🛠️ **CI 绿灯修复**：补齐 `CelesteMusicPlayer.Core.csproj` 对 `FluidEqService` / `FluidEqNative` / `OpraService` 的编译引用，GitHub Actions 构建与回归测试全绿通过。
 
 ### v26.12.14（2026-12-14）— Flutter 原生桌面新纪元 🎉
 

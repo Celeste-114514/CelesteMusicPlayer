@@ -6,6 +6,7 @@ class TrackItem {
   final String albumArtist;
   final double duration;
   final int trackNumber;
+  final int discNumber;
   final int year;
   final String genre;
   final String filePath;
@@ -23,6 +24,7 @@ class TrackItem {
     required this.albumArtist,
     required this.duration,
     required this.trackNumber,
+    this.discNumber = 0,
     required this.year,
     required this.genre,
     required this.filePath,
@@ -42,6 +44,8 @@ class TrackItem {
       albumArtist: (j['albumArtist'] ?? '').toString(),
       duration: (j['duration'] as num?)?.toDouble() ?? 0.0,
       trackNumber: (j['trackNumber'] as num?)?.toInt() ?? 0,
+      discNumber:
+          (j['discNumber'] as num?)?.toInt() ?? (j['disc'] as num?)?.toInt() ?? 0,
       year: (j['year'] as num?)?.toInt() ?? 0,
       genre: (j['genre'] ?? '').toString(),
       filePath: (j['filePath'] ?? '').toString(),
@@ -91,6 +95,7 @@ class TrackItem {
 }
 
 class AlbumGroup {
+  final String id;
   final String name;
   final String artist;
   final int year;
@@ -98,6 +103,7 @@ class AlbumGroup {
   final List<TrackItem> tracks;
 
   const AlbumGroup({
+    this.id = '',
     required this.name,
     required this.artist,
     required this.year,
@@ -122,6 +128,106 @@ class AlbumGroup {
     }
     return parts.join(' · ');
   }
+}
+
+/// 专辑内曲目统一排序：先碟号、再音轨号、最后标题，彻底解决多碟套装交错。
+int compareAlbumTracks(TrackItem a, TrackItem b) {
+  final disc = a.discNumber.compareTo(b.discNumber);
+  if (disc != 0) return disc;
+  final track = a.trackNumber.compareTo(b.trackNumber);
+  if (track != 0) return track;
+  return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+}
+
+/// 取整张专辑中出现次数最多的非空名字；全部为空时返回空串。
+String _dominantName(Iterable<String> values) {
+  final counts = <String, int>{};
+  for (final raw in values) {
+    final name = raw.trim();
+    if (name.isEmpty) continue;
+    counts[name] = (counts[name] ?? 0) + 1;
+  }
+  if (counts.isEmpty) return '';
+  var best = '';
+  var bestCount = 0;
+  for (final entry in counts.entries) {
+    if (entry.value > bestCount) {
+      best = entry.key;
+      bestCount = entry.value;
+    }
+  }
+  return best;
+}
+
+String _fallbackAlbumArtist(List<TrackItem> tracks) {
+  final albumArtist = _dominantName(tracks.map((t) => t.albumArtist));
+  if (albumArtist.isNotEmpty) return albumArtist;
+  final trackArtist = _dominantName(tracks.map((t) => t.artist));
+  return trackArtist.isNotEmpty ? trackArtist : '未知艺术家';
+}
+
+/// 专辑分组：优先消费后台 `library` 返回的真实 `albums` 分组（WebAlbumEntry），
+/// 未提供时回退到本地 `(album, canonicalArtist)` 复合键分组，
+/// 同名不同艺术家 / 多来源专辑不会被错误合并。
+List<AlbumGroup> buildAlbumGroups(
+  List<TrackItem> tracks, {
+  List<Map<String, dynamic>> backendAlbums = const [],
+}) {
+  if (backendAlbums.isNotEmpty) {
+    final trackById = {for (final t in tracks) t.id: t};
+    final groups = <AlbumGroup>[];
+    for (final raw in backendAlbums) {
+      final ids =
+          (raw['trackIds'] as List? ?? const []).map((e) => e.toString());
+      final list = ids
+          .map((id) => trackById[id])
+          .whereType<TrackItem>()
+          .toList()
+        ..sort(compareAlbumTracks);
+      if (list.isEmpty) continue;
+      final name = (raw['title'] ?? '').toString().trim();
+      final artist = (raw['artist'] ?? '').toString().trim();
+      final year = (raw['year'] as num?)?.toInt() ?? 0;
+      final coverTrack = list.firstWhere(
+        (t) => t.id.trim().isNotEmpty,
+        orElse: () => list.first,
+      );
+      groups.add(AlbumGroup(
+        id: (raw['id'] ?? '').toString(),
+        name: name.isEmpty ? '未知专辑' : name,
+        artist: artist.isEmpty ? _fallbackAlbumArtist(list) : artist,
+        year: year > 0
+            ? year
+            : list.map((t) => t.year).firstWhere((y) => y > 0, orElse: () => 0),
+        coverTrackId: coverTrack.id,
+        tracks: list,
+      ));
+    }
+    if (groups.isNotEmpty) return groups;
+  }
+
+  final albumMap = <String, List<TrackItem>>{};
+  for (final t in tracks) {
+    final albumKey =
+        t.album.trim().isEmpty ? '未知专辑' : t.album.trim().toLowerCase();
+    final artistKey = t.displayArtist.trim().toLowerCase();
+    albumMap.putIfAbsent('$albumKey\u0000$artistKey', () => []).add(t);
+  }
+  return albumMap.entries.map((e) {
+    final list = e.value..sort(compareAlbumTracks);
+    final first = list.first;
+    final coverTrack = list.firstWhere(
+      (t) => t.id.trim().isNotEmpty,
+      orElse: () => first,
+    );
+    return AlbumGroup(
+      name: first.album.trim().isEmpty ? '未知专辑' : first.album.trim(),
+      artist: _fallbackAlbumArtist(list),
+      year: list.map((t) => t.year).firstWhere((y) => y > 0, orElse: () => 0),
+      coverTrackId: coverTrack.id,
+      tracks: list,
+    );
+  }).toList();
 }
 
 class ArtistGroup {
@@ -203,6 +309,9 @@ class LivePlaybackState {
   final double durationSeconds;
   final double volume;
   final bool isFavorite;
+  final String playbackOrder;
+  final bool shuffle;
+  final bool repeat;
 
   const LivePlaybackState({
     this.isPlaying = false,
@@ -214,10 +323,14 @@ class LivePlaybackState {
     this.durationSeconds = 0,
     this.volume = 100,
     this.isFavorite = false,
+    this.playbackOrder = 'Sequential',
+    this.shuffle = false,
+    this.repeat = false,
   });
 
   factory LivePlaybackState.fromSnapshot(Map<String, dynamic> s) {
     final track = s['track'] is Map ? Map<String, dynamic>.from(s['track'] as Map) : const <String, dynamic>{};
+    final order = (s['playbackOrder'] ?? 'Sequential').toString();
     return LivePlaybackState(
       isPlaying: s['isPlaying'] == true || s['playing'] == true,
       title: (s['title'] ?? track['title'] ?? '').toString(),
@@ -228,6 +341,10 @@ class LivePlaybackState {
       durationSeconds: ((s['durationSeconds'] ?? s['duration'] ?? 0) as num).toDouble(),
       volume: ((s['volume'] ?? 100) as num).toDouble(),
       isFavorite: s['isFavorite'] == true || s['favorite'] == true,
+      playbackOrder: order,
+      shuffle: s['shuffle'] == true || order == 'Random',
+      repeat:
+          s['repeat'] == true || order == 'ListLoop' || order == 'TrackLoop',
     );
   }
 

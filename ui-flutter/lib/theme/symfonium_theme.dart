@@ -15,13 +15,19 @@ class SymfoniumPalette {
   final Color barBg;
   final Color defaultBarFill;
   final Color defaultBarAccent;
+
+  /// 底部播放条前景色：深色底栏用白色，亮色主题浅色底栏用深灰黑（onBg）。
+  final Color barFg;
   final String fontFamilyChoice;
 
   Color get border => muted.withValues(alpha: 0.22);
 
+  Color get barFgMuted => barFg.withValues(alpha: 0.68);
+
   const SymfoniumPalette({
     this.scheme,
     this.fontFamilyChoice = 'system',
+    this.barFg = Colors.white,
     required this.bg,
     required this.rail,
     required this.surfaceHigh,
@@ -59,6 +65,7 @@ class SymfoniumPalette {
     onBg: Color(0xFF16181D),
     muted: Color(0xFF5E6573),
     barBg: Color(0xFFEBE5E6),
+    barFg: Color(0xFF16181D),
     defaultBarFill: Color(0xFFE4B4B8),
     defaultBarAccent: Color(0xFFA6323B),
   );
@@ -110,6 +117,7 @@ class SymfoniumPalette {
         onBg: c.onSurface,
         muted: c.onSurfaceVariant,
         barBg: c.surfaceContainer,
+        barFg: brightness == Brightness.dark ? Colors.white : c.onSurface,
         defaultBarFill: c.secondaryContainer,
         defaultBarAccent: c.onSecondaryContainer);
   }
