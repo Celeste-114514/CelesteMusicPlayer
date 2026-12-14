@@ -110,9 +110,9 @@ class _Studio extends State<FluidEqWorkbench>
         : ((elapsed - _lastTick).inMicroseconds / 1e6).clamp(0.001, 0.05);
     _lastTick = elapsed;
 
-    final attack = 1.0 - m.exp(-dt * 28.0);
-    final release = 1.0 - m.exp(-dt * 11.0);
-    final peakFall = dt * 0.28;
+    final attack = 1.0 - m.exp(-dt * 45.0);
+    final release = 1.0 - m.exp(-dt * 16.0);
+    final peakFall = dt * 0.34;
     var changed = false;
 
     for (int i = 0; i < 2; i++) {
@@ -200,7 +200,7 @@ class _Studio extends State<FluidEqWorkbench>
           if (timer == null) {
             meter(result['meters'] ?? {});
             timer = Timer.periodic(
-                const Duration(milliseconds: 33), (_) => poll());
+                const Duration(milliseconds: 20), (_) => poll());
           }
         }
         switch (msg['operation']) {
@@ -511,7 +511,7 @@ class _Studio extends State<FluidEqWorkbench>
                         flex: 56,
                         child: KeyedSubtree(
                             key: const ValueKey('curveCard'),
-                            child: card(live(() => curve())))),
+                            child: card(curve()))),
                     Expanded(
                         flex: 44,
                         child: card(LayoutBuilder(builder: (_, area) {

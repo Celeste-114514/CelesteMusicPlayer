@@ -100,7 +100,22 @@ extension _Curve on _Studio {
         }
 
         return Stack(clipBehavior: Clip.none, children: [
-          Positioned.fill(child: CustomPaint(painter: StudioPaint((c, s) {
+          Positioned.fill(
+              child: RepaintBoundary(
+                  child: CustomPaint(
+                      painter: _FluidSpectrumPainter(
+            repaint: pulse,
+            style: style,
+            getSpectrum: () => spectrum,
+            getPeaks: () => peaks,
+            accent: p.accent,
+            muted: p.muted,
+            w: w,
+            h: h,
+          )))),
+          Positioned.fill(
+              child: RepaintBoundary(
+                  child: CustomPaint(painter: StudioPaint((c, s) {
             for (int db = -24; db <= 24; db += 6) {
               c.drawLine(Offset(30, y(db)), Offset(30 + w, y(db)),
                   ink(db == 0 ? p.muted : p.border));
@@ -122,72 +137,6 @@ extension _Curve on _Studio {
               mark(c, hz(f.toDouble()), Offset(x(f), h + 28), p.muted);
             }
             c.clipRect(Rect.fromLTWH(30, 14, w, h));
-            if (style != 2 && spectrum.isNotEmpty) {
-              final step = w / spectrum.length;
-              final barWidth = m.max(2.0, step * .74);
-              final fill = Paint()
-                ..shader = LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    p.accent.withValues(alpha: .46),
-                    p.accent.withValues(alpha: .16),
-                  ],
-                ).createShader(Rect.fromLTWH(30, 14, w, h));
-              final peakPaint = Paint()..color = p.accent.withValues(alpha: .72);
-              final wave = Path()..moveTo(30, h + 14);
-              for (final (i, a) in spectrum.indexed) {
-                final left = 30 + step * i + (step - barWidth) * 0.5;
-                final top = 14 + (1 - a) * h;
-                final barH = (h + 14) - top;
-                if (style == 0) {
-                  if (barH > 0.5) {
-                    c.drawRRect(
-                      RRect.fromRectAndCorners(
-                        Rect.fromLTWH(left, top, barWidth, barH),
-                        topLeft: const Radius.circular(2),
-                        topRight: const Radius.circular(2),
-                      ),
-                      fill,
-                    );
-                  }
-                  if (i < peaks.length && peaks[i] > 0.01) {
-                    final py = 14 + h * (1 - peaks[i]);
-                    c.drawRRect(
-                      RRect.fromRectAndRadius(
-                        Rect.fromLTWH(left, py - 1.5, barWidth, 2.2),
-                        const Radius.circular(1),
-                      ),
-                      peakPaint,
-                    );
-                  }
-                } else {
-                  wave.quadraticBezierTo(
-                      30 + step * i,
-                      top,
-                      30 + step * i + step / 2,
-                      14 +
-                          h *
-                              (1 -
-                                  (a +
-                                          spectrum[m.min(
-                                              i + 1, spectrum.length - 1)]) /
-                                      2));
-                  if (i < peaks.length) {
-                    c.drawCircle(
-                        Offset(30 + step * i + step / 2, 14 + h * (1 - peaks[i])),
-                        1.2,
-                        Paint()..color = p.muted);
-                  }
-                }
-              }
-              if (style == 1)
-                c.drawPath(
-                    wave
-                      ..lineTo(w + 30, h + 14)
-                      ..close(),
-                    fill);
-            }
             final points = audioRows(data['curve']).map(dot).toList();
             if (points.length > 1) {
               final path = Path()..addPolygon(points, false);
@@ -206,7 +155,7 @@ extension _Curve on _Studio {
                           p.accent.withValues(alpha: 0)
                         ]).createShader(Offset.zero & s));
             }
-          }))),
+          })))),
           for (final (i, a) in bands.indexed)
             Positioned(
                 left: dot(a).dx - 12,
@@ -237,4 +186,105 @@ extension _Curve on _Studio {
                                 ])))))
         ]);
       });
+}
+
+class _FluidSpectrumPainter extends CustomPainter {
+  final int style;
+  final List<double> Function() getSpectrum;
+  final List<double> Function() getPeaks;
+  final Color accent, muted;
+  final double w, h;
+
+  _FluidSpectrumPainter({
+    required Listenable repaint,
+    required this.style,
+    required this.getSpectrum,
+    required this.getPeaks,
+    required this.accent,
+    required this.muted,
+    required this.w,
+    required this.h,
+  }) : super(repaint: repaint);
+
+  @override
+  void paint(Canvas c, Size s) {
+    if (style == 2) return;
+    final spectrum = getSpectrum();
+    if (spectrum.isEmpty) return;
+    final peaks = getPeaks();
+    c.save();
+    c.clipRect(Rect.fromLTWH(30, 14, w, h));
+    final step = w / spectrum.length;
+    final barWidth = m.max(2.0, step * .74);
+    final fill = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          accent.withValues(alpha: .46),
+          accent.withValues(alpha: .16),
+        ],
+      ).createShader(Rect.fromLTWH(30, 14, w, h));
+    final peakPaint = Paint()..color = accent.withValues(alpha: .72);
+    final dotPaint = Paint()..color = muted;
+    final wave = style == 1 ? (Path()..moveTo(30, h + 14)) : null;
+
+    for (int i = 0; i < spectrum.length; i++) {
+      final a = spectrum[i];
+      final left = 30 + step * i + (step - barWidth) * 0.5;
+      final top = 14 + (1 - a) * h;
+      final barH = (h + 14) - top;
+      if (style == 0) {
+        if (barH > 0.5) {
+          c.drawRRect(
+            RRect.fromRectAndCorners(
+              Rect.fromLTWH(left, top, barWidth, barH),
+              topLeft: const Radius.circular(2),
+              topRight: const Radius.circular(2),
+            ),
+            fill,
+          );
+        }
+        if (i < peaks.length && peaks[i] > 0.01) {
+          final py = 14 + h * (1 - peaks[i]);
+          c.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(left, py - 1.5, barWidth, 2.2),
+              const Radius.circular(1),
+            ),
+            peakPaint,
+          );
+        }
+      } else if (wave != null) {
+        final nextA = spectrum[m.min(i + 1, spectrum.length - 1)];
+        wave.quadraticBezierTo(
+          30 + step * i,
+          top,
+          30 + step * i + step / 2,
+          14 + h * (1 - (a + nextA) * 0.5),
+        );
+        if (i < peaks.length) {
+          c.drawCircle(
+              Offset(30 + step * i + step / 2, 14 + h * (1 - peaks[i])),
+              1.2,
+              dotPaint);
+        }
+      }
+    }
+    if (wave != null) {
+      wave
+        ..lineTo(w + 30, h + 14)
+        ..close();
+      c.drawPath(wave, fill);
+    }
+    c.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _FluidSpectrumPainter old) =>
+      old.style != style ||
+      old.accent != accent ||
+      old.muted != muted ||
+      old.w != w ||
+      old.h != h;
 }

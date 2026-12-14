@@ -47,10 +47,33 @@ internal sealed class FluidEqService : IDisposable
     private volatile FluidEqNative? rack;
     internal bool Active => rack != null;
 
+    private const int FftSize = 2048;
+    private const int FftMask = FftSize - 1;
+    private const int FftLog2 = 11;
+    private static readonly float[] HannWindow = BuildHannWindow();
+
+    private readonly float[] history = new float[FftSize];
+    private readonly NAudio.Dsp.Complex[] fftBins = new NAudio.Dsp.Complex[FftSize];
+    private readonly int[] binToBar = new int[FftSize / 2];
+    private int write;
+
+    private static float[] BuildHannWindow()
+    {
+        var w = new float[FftSize];
+        for (int i = 0; i < FftSize; i++)
+            w[i] = (float)(0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / FftSize));
+        return w;
+    }
+
     internal FluidEqService(int sampleRate, int channelCount)
     {
         rate = sampleRate;
         channels = channelCount;
+        for (int i = 1; i < FftSize / 2; i++)
+        {
+            int idx = (int)Math.Floor(80.0 * Math.Log(i * (double)rate / FftSize / 20.0, 1000.0));
+            binToBar[i] = (idx >= 0 && idx < 80) ? idx : -1;
+        }
         if (channels is not (1 or 2) || rate < 8000 || Version == null) return;
         lock (Control)
         {
@@ -92,29 +115,31 @@ internal sealed class FluidEqService : IDisposable
             if (rack == null) return;
             rack.Process(buffer, frames, meters);
             for (int i = Math.Max(0, frames - history.Length); i < frames; i++)
-                history[write++ & 4095] = buffer[i * channels];
+                history[write++ & FftMask] = buffer[i * channels];
         }
     }
 
-    private readonly float[] history = new float[4096];
-    private int write;
-
-    // Only copy samples under the audio lock. FFT runs on the pipe thread.
+    // Only copy samples under the audio lock. FFT runs on the pipe thread using precomputed Hann & bin maps (zero per-call trig/log).
     private double[] Spectrum()
     {
-        var bins = new NAudio.Dsp.Complex[4096];
         lock (audio)
-            for (int i = 0; i < bins.Length; i++) bins[i].X = history[(write + i) & 4095];
-        for (int i = 0; i < bins.Length; i++)
-            bins[i].X *= (float)(.5 - .5 * Math.Cos(2 * Math.PI * i / bins.Length));
-        NAudio.Dsp.FastFourierTransform.FFT(true, 12, bins);
-        var peaks = new double[80];
-        for (int i = 1; i < bins.Length / 2; i++)
         {
-            int index = (int)Math.Floor(80 * Math.Log(i * (double)rate / bins.Length / 20, 1000));
-            if (index < 0 || index >= peaks.Length) continue;
-            double level = 4 * Math.Sqrt(bins[i].X * bins[i].X + bins[i].Y * bins[i].Y);
-            if (double.IsFinite(level)) peaks[index] = Math.Max(peaks[index], level);
+            for (int i = 0; i < FftSize; i++)
+            {
+                fftBins[i].X = history[(write + i) & FftMask] * HannWindow[i];
+                fftBins[i].Y = 0f;
+            }
+        }
+        NAudio.Dsp.FastFourierTransform.FFT(true, FftLog2, fftBins);
+        var peaks = new double[80];
+        for (int i = 1; i < FftSize / 2; i++)
+        {
+            int index = binToBar[i];
+            if (index < 0) continue;
+            float re = fftBins[i].X;
+            float im = fftBins[i].Y;
+            double level = 4.0 * Math.Sqrt(re * re + im * im);
+            if (double.IsFinite(level) && level > peaks[index]) peaks[index] = level;
         }
         return peaks;
     }
