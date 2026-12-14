@@ -2,6 +2,7 @@ import '../models/ui_profile.dart';
 import '../widgets/celeste_dialog.dart';
 import 'desktop_lyrics_settings.dart';
 import '../widgets/auxiliary_dialogs.dart';
+import '../widgets/update_panel.dart';
 import '../window/native_file_picker.dart';
 import 'inline_choice.dart';
 import 'settings_search_index.dart';
@@ -90,7 +91,7 @@ class AdvancedAboutPage extends SettingsSubpage {
       required super.client,
       required super.palette,
       required super.onBack})
-      : super(section: 'advanced', title: '备份、诊断与关于');
+      : super(section: 'advanced', title: '关于、更新与诊断');
 }
 
 /// The host schema owns labels, ranges, enum values and persistence semantics.
@@ -121,6 +122,8 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
   bool loading = true, busy = false;
   String? error;
   Timer? poll;
+  final GlobalKey<UpdatePanelState> _updatePanelKey =
+      GlobalKey<UpdatePanelState>();
 
   @override
   void initState() {
@@ -489,8 +492,10 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
             'showScattered': '打开零散播放器',
             'toggleLyrics': '显示或隐藏桌面歌词',
           }.entries)
-            button(action.value, () => act(() => request('desktop', {'action': action.key}))),
-          button('桌面歌词设置', () => showDesktopLyricSettings(context, widget.client)),
+            button(action.value,
+                () => act(() => request('desktop', {'action': action.key}))),
+          button(
+              '桌面歌词设置', () => showDesktopLyricSettings(context, widget.client)),
           for (final d in <Map<String, dynamic>>[
             {'id': 'MiniPlayerAlwaysOnTop', 'label': '迷你播放器置顶', 'kind': 'bool'},
             {
@@ -561,10 +566,14 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
           button('导出设置备份到文件', exportPreferences),
           button('从文件恢复设置备份', importPreferences)
         ]),
-        card('版本信息', [
-          ListTile(
-              title: Text(clean(about['product'] ?? 'Celeste Music Player')),
-              subtitle: SelectableText(clean(about))),
+        Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: UpdatePanel(
+                key: _updatePanelKey,
+                client: widget.client,
+                palette: widget.palette,
+                about: about)),
+        card('关于与更新', [
           button(
               '关于 Celeste',
               () => showDialog<void>(
@@ -572,16 +581,18 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
                   builder: (_) => AboutCelesteDialog(
                       version: clean(about['version']).isEmpty
                           ? null
-                          : clean(about['version'])))),
+                          : clean(about['version']),
+                      client: widget.client))),
           button(
               '快捷键速查',
               () => showDialog<void>(
                   context: context,
                   builder: (_) => const ShortcutsGuideDialog())),
-          button(
-              '在线检查更新',
-              () => act(() => settings('update', {'action': 'check'}),
-                  showResult: true))
+          if ('${about['configDirectory'] ?? ''}'.isNotEmpty)
+            ListTile(
+                title: const Text('配置目录'),
+                subtitle: SelectableText('${about['configDirectory']}')),
+          button('在线检查更新', () => _updatePanelKey.currentState?.checkNow())
         ]),
       ];
   Future<void> exportPreferences() => act(() async {
@@ -628,7 +639,9 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
                   if (widget.section == 'desktop')
                     DesktopLyricsSettings(
                         client: widget.client,
-                        defs: (snapshot['defs'] as List? ?? []).whereType<Map>().toList(),
+                        defs: (snapshot['defs'] as List? ?? [])
+                            .whereType<Map>()
+                            .toList(),
                         field: field,
                         reload: reload),
                   if (widget.section == 'lyrics')

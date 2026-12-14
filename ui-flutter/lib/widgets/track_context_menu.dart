@@ -1,4 +1,5 @@
 import '../widgets/celeste_dialog.dart';
+import '../widgets/genius_search_dialog.dart';
 import '../pages/tag_editor_page.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -331,9 +332,16 @@ Future<void> showTrackContextMenu(BuildContext context,
                   ? '尚未加入歌单'
                   : (data['names'] as List).join('\n'));
       case 'web':
+        await openMusicSearch('${track.title} ${track.artist}', genius: false);
       case 'genius':
-        await openMusicSearch('${track.title} ${track.artist}',
-            genius: action == 'genius');
+        if (context.mounted) {
+          await showGeniusSearchDialog(
+            context,
+            client: client,
+            palette: palette,
+            initialQuery: '${track.title} ${track.artist}'.trim(),
+          );
+        }
       case 'exclude':
       case 'block':
         view.toggleMix(track, block: action == 'block');

@@ -56,6 +56,19 @@ jobs:
         # package-installers.ps1 的 Get-Makensis 两条查找路径都能覆盖。
         run: choco install nsis -y --no-progress
 
+      - name: Setup Flutter
+        # Pack 15：安装包必须完整包含 Flutter 前端 celeste_ui.exe，
+        # 否则应用内更新装完会把用户留在没有新界面的目录里。
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Build Flutter Windows Release
+        working-directory: ui-flutter
+        run: |
+          flutter pub get
+          flutter build windows --release
+
       - name: 打包双安装包（框架依赖 + 自包含）
         # 与本地 tools/package-installers.ps1 完全一致：windows-latest 运行器自带 NSIS 3，
         # 版本号从 csproj 自动读取。产物在 dist/：Setup-<ver>.exe（fd）、Setup-SC-<ver>.exe（sc）、SHA256SUMS.txt

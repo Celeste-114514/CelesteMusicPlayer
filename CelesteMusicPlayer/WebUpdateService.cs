@@ -67,7 +67,32 @@ namespace CelesteMusicPlayer
                     return BuildWire(await UpdateService.Shared.CheckAsync().ConfigureAwait(true));
 
                 case "download":
-                    return BuildWire(await UpdateService.Shared.DownloadAsync().ConfigureAwait(true));
+                {
+                    bool async = msg.TryGetProperty("async", out JsonElement asyncEl) && asyncEl.ValueKind == JsonValueKind.True;
+                    if (!async)
+                        return BuildWire(await UpdateService.Shared.DownloadAsync().ConfigureAwait(true));
+
+                    // Flutter 管道有请求超时：大安装包不能同步等完。后台开下，进度经 Changed 事件实时推送。
+                    UpdateStatus current = UpdateService.Shared.Current;
+                    if (current.Stage is UpdateStage.Downloading or UpdateStage.Verifying
+                        or UpdateStage.ReadyToInstall or UpdateStage.PreparingExit or UpdateStage.Installing)
+                        return BuildWire(current);
+                    if (!current.CanDownload)
+                        return BuildWire(await UpdateService.Shared.DownloadAsync().ConfigureAwait(true));
+
+                    _ = Task.Run(() => UpdateService.Shared.DownloadAsync());
+                    await Task.Delay(30).ConfigureAwait(true);
+                    return BuildWire(UpdateService.Shared.Current);
+                }
+
+                case "openRelease":
+                {
+                    string url = ReadString(msg, "url");
+                    if (string.IsNullOrWhiteSpace(url)) url = UpdateService.Shared.Current.ReleaseUrl;
+                    if (string.IsNullOrWhiteSpace(url)) url = UpdateChecker.RepoHomeUrl + "/releases";
+                    bool opened = UpdateService.OpenUrl(url);
+                    return new { opened, url };
+                }
 
                 case "cancel":
                     UpdateService.Shared.CancelDownload();
@@ -164,7 +189,13 @@ namespace CelesteMusicPlayer
                 ["bytesReceived"] = status.BytesReceived,
                 ["bytesTotal"] = status.BytesTotal,
                 ["transactionId"] = status.TransactionId,
-                ["installDirectory"] = status.InstallDirectory
+                ["installDirectory"] = status.InstallDirectory,
+                ["releaseNotes"] = status.ReleaseNotes,
+                ["publishedAt"] = status.PublishedAt,
+                ["architecture"] = status.Architecture,
+                ["lastInstallSummary"] = status.LastInstallSummary,
+                ["lastInstallSucceeded"] = status.LastInstallSucceeded,
+                ["variant"] = UpdateChecker.InstalledVariant()
             };
         }
 

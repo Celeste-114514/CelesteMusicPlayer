@@ -16,7 +16,11 @@ namespace CelesteMusicPlayer
 
         void IUpdateHost.RunOnUiThread(Action action) => DispatcherQueue.TryEnqueue(() => action());
 
-        void IUpdateHost.PublishUpdateStatus(object wire) => _webShellWindow?.NotifyUpdateStatus(wire);
+        void IUpdateHost.PublishUpdateStatus(object wire)
+        {
+            _webShellWindow?.NotifyUpdateStatus(wire);
+            _pipeBridge?.PushEventData("update.status", wire);
+        }
 
         void IUpdateHost.FlushBeforeHandoff() => AppSettingsStore.MarkAppCleanExit();
 

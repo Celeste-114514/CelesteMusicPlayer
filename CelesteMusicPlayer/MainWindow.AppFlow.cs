@@ -161,6 +161,12 @@ namespace CelesteMusicPlayer
         }
         // 退出流程（2026-10-31 从 MainWindow.Misc.cs 搬来）：PersistPlaybackSession 在 Playback.cs（活）、MarkAppCleanExit 在 AppSettingsStore（活）、_exitStarted 字段随批搬入。
 
+        internal void DisposeAudioForShutdown()
+        {
+            try { _audioEngine?.Dispose(); }
+            catch (Exception ex) { StartupLog.WriteException("MainWindow.DisposeAudioForShutdown", ex); }
+        }
+
         private void ExitApplication()
         {
             if (_exitStarted) return;
@@ -186,6 +192,9 @@ namespace CelesteMusicPlayer
             // 持久化关键状态（干净退出标记 / 续播进度），失败也不影响退出
             try { AppSettingsStore.MarkAppCleanExit(); } catch (Exception caught) { global::CelesteMusicPlayer.StartupLog.WriteException("MainWindow.xaml.cs", caught); }
             try { PersistPlaybackSession(); } catch (Exception caught) { global::CelesteMusicPlayer.StartupLog.WriteException("MainWindow.xaml.cs", caught); }
+
+            // 释放音频引擎（含独立 echo-audio-host 子进程与独占/ASIO 声卡句柄），防止退出后残留僵尸进程锁死 DAC
+            try { _audioEngine?.Dispose(); } catch (Exception ex) { StartupLog.WriteException("MainWindow.ExitAudioDispose", ex); }
 
             try { Close(); } catch (Exception ex) { StartupLog.WriteException("MainWindow.ExitCleanup", ex); }
 

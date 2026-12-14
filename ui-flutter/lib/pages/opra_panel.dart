@@ -228,6 +228,11 @@ class _OpraPanelState extends State<_OpraPanel> {
           if (preview.isNotEmpty) ...[
             Text(_clean(
                 "${preview['title']} · ${preview['author']} · ${preview['count']} 段 · 推荐前置增益 ${preview['preampDb']} dB")),
+            if (audioRows(preview['bands']).isNotEmpty)
+              _OpraCurvePreview(
+                bands: audioRows(preview['bands']),
+                preampDb: audioNumber(preview['preampDb']),
+              ),
             Text(_clean(preview['details'] ?? '暂无说明')),
             FilledButton(
                 onPressed: loading
@@ -309,4 +314,217 @@ class _OpraPanelState extends State<_OpraPanel> {
           const SnackBar(content: Text('请检查 AutoEQ/APO 文本中的 Fc、Gain、Q 与前置增益')));
     }
   }
+}
+
+class _OpraCurvePreview extends StatelessWidget {
+  final List<_Json> bands;
+  final double preampDb;
+  const _OpraCurvePreview({required this.bands, required this.preampDb});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      height: 152,
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: CustomPaint(
+        painter: _OpraCurvePainter(
+          bands: bands,
+          preampDb: preampDb,
+          accent: scheme.primary,
+          muted: scheme.onSurfaceVariant,
+          grid: scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
+}
+
+class _OpraCurvePainter extends CustomPainter {
+  final List<_Json> bands;
+  final double preampDb;
+  final Color accent, muted, grid;
+
+  _OpraCurvePainter({
+    required this.bands,
+    required this.preampDb,
+    required this.accent,
+    required this.muted,
+    required this.grid,
+  });
+
+  static double _biquadDb(
+      double f, double fc, double gainDb, double q, String type) {
+    if (gainDb.abs() < 1e-4 || fc <= 0 || q <= 0) return 0.0;
+    const fs = 48000.0;
+    final w0 = 2 * m.pi * (fc.clamp(10.0, fs * 0.45)) / fs;
+    final cosW0 = m.cos(w0);
+    final sinW0 = m.sin(w0);
+    final a = m.pow(10.0, gainDb / 40.0).toDouble();
+    final alpha = sinW0 / (2.0 * q.clamp(0.1, 30.0));
+    final lower = type.toLowerCase();
+
+    double b0, b1, b2, a0, a1, a2;
+    if (lower.contains('lowshelf') || lower.contains('ls')) {
+      final sq = 2.0 * m.sqrt(a) * alpha;
+      b0 = a * ((a + 1) - (a - 1) * cosW0 + sq);
+      b1 = 2 * a * ((a - 1) - (a + 1) * cosW0);
+      b2 = a * ((a + 1) - (a - 1) * cosW0 - sq);
+      a0 = (a + 1) + (a - 1) * cosW0 + sq;
+      a1 = -2 * ((a - 1) + (a + 1) * cosW0);
+      a2 = (a + 1) + (a - 1) * cosW0 - sq;
+    } else if (lower.contains('highshelf') || lower.contains('hs')) {
+      final sq = 2.0 * m.sqrt(a) * alpha;
+      b0 = a * ((a + 1) + (a - 1) * cosW0 + sq);
+      b1 = -2 * a * ((a - 1) + (a + 1) * cosW0);
+      b2 = a * ((a + 1) + (a - 1) * cosW0 - sq);
+      a0 = (a + 1) - (a - 1) * cosW0 + sq;
+      a1 = 2 * ((a - 1) - (a + 1) * cosW0);
+      a2 = (a + 1) - (a - 1) * cosW0 - sq;
+    } else {
+      b0 = 1 + alpha * a;
+      b1 = -2 * cosW0;
+      b2 = 1 - alpha * a;
+      a0 = 1 + alpha / a;
+      a1 = -2 * cosW0;
+      a2 = 1 - alpha / a;
+    }
+
+    final w = 2 * m.pi * f / fs;
+    final cw1 = m.cos(w), sw1 = m.sin(w);
+    final cw2 = m.cos(2 * w), sw2 = m.sin(2 * w);
+    final nr = b0 + b1 * cw1 + b2 * cw2;
+    final ni = -(b1 * sw1 + b2 * sw2);
+    final dr = a0 + a1 * cw1 + a2 * cw2;
+    final di = -(a1 * sw1 + a2 * sw2);
+    final mag2 = (nr * nr + ni * ni) / m.max(1e-18, dr * dr + di * di);
+    return 10.0 * m.log(m.max(1e-18, mag2)) / m.ln10;
+  }
+
+  double _totalDb(double f) {
+    var sum = 0.0;
+    for (final b in bands) {
+      if (b['enabled'] == false) continue;
+      sum += _biquadDb(
+        f,
+        audioNumber(b['frequency'], 1000),
+        audioNumber(b['gainDb']),
+        audioNumber(b['q'], 1.0),
+        (b['type'] ?? 'Peaking').toString(),
+      );
+    }
+    return sum;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const padL = 34.0, padR = 12.0, padT = 12.0, padB = 22.0;
+    final w = m.max(1.0, size.width - padL - padR);
+    final h = m.max(1.0, size.height - padT - padB);
+
+    const n = 120;
+    final freqs = List<double>.generate(
+        n + 1, (i) => 20.0 * m.pow(1000.0, i / n).toDouble());
+    final dbs = freqs.map(_totalDb).toList();
+    var maxAbs = 6.0;
+    for (final d in dbs) {
+      if (d.abs() > maxAbs) maxAbs = d.abs();
+    }
+    final range = maxAbs <= 6.0 ? 9.0 : (maxAbs <= 12.0 ? 15.0 : 21.0);
+
+    double xOf(double hz) =>
+        padL + w * (m.log(hz.clamp(20.0, 20000.0) / 20.0) / m.log(1000.0));
+    double yOf(double db) =>
+        padT + h * (0.5 - (db.clamp(-range, range) / (range * 2.0)));
+
+    final gridPaint = Paint()
+      ..color = grid
+      ..strokeWidth = 1;
+    final zeroPaint = Paint()
+      ..color = muted.withValues(alpha: 0.45)
+      ..strokeWidth = 1.2;
+
+    void label(String text, Offset at, {bool right = false}) {
+      final tp = TextPainter(
+        text: TextSpan(text: text, style: TextStyle(color: muted, fontSize: 10)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(
+        canvas,
+        Offset(right ? at.dx - tp.width : at.dx - tp.width / 2,
+            at.dy - tp.height / 2),
+      );
+    }
+
+    for (final db in [-range + 3, 0.0, range - 3]) {
+      final y = yOf(db);
+      canvas.drawLine(
+          Offset(padL, y), Offset(padL + w, y), db == 0 ? zeroPaint : gridPaint);
+      label('${db > 0 ? '+' : ''}${db.round()}', Offset(padL - 4, y),
+          right: true);
+    }
+    for (final f in [50.0, 100.0, 500.0, 1000.0, 5000.0, 10000.0]) {
+      final x = xOf(f);
+      canvas.drawLine(Offset(x, padT), Offset(x, padT + h), gridPaint);
+      label(f >= 1000 ? '${(f / 1000).round()}k' : '${f.round()}',
+          Offset(x, padT + h + 11));
+    }
+
+    final line = Path();
+    final area = Path()..moveTo(xOf(freqs.first), yOf(0));
+    for (int i = 0; i <= n; i++) {
+      final pt = Offset(xOf(freqs[i]), yOf(dbs[i]));
+      if (i == 0) {
+        line.moveTo(pt.dx, pt.dy);
+      } else {
+        line.lineTo(pt.dx, pt.dy);
+      }
+      area.lineTo(pt.dx, pt.dy);
+    }
+    area
+      ..lineTo(xOf(freqs.last), yOf(0))
+      ..close();
+
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(padL, padT, w, h));
+    canvas.drawPath(
+      area,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            accent.withValues(alpha: 0.28),
+            accent.withValues(alpha: 0.04),
+          ],
+        ).createShader(Rect.fromLTWH(padL, padT, w, h)),
+    );
+    canvas.drawPath(
+      line,
+      Paint()
+        ..color = accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeJoin = StrokeJoin.round,
+    );
+    final dotPaint = Paint()..color = accent;
+    for (final b in bands) {
+      if (b['enabled'] == false) continue;
+      final f = audioNumber(b['frequency'], 1000);
+      canvas.drawCircle(Offset(xOf(f), yOf(_totalDb(f))), 2.6, dotPaint);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _OpraCurvePainter old) =>
+      old.bands != bands ||
+      old.preampDb != preampDb ||
+      old.accent != accent;
 }

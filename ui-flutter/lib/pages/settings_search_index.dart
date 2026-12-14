@@ -7,7 +7,7 @@ const sections = {
   'sources': (Icons.devices_outlined, '媒体源与曲库', '本地文件夹与网络源同步'),
   'cache': (Icons.storage_outlined, '缓存与在线服务', '缓存清理、在线匹配与 Last.fm'),
   'system': (Icons.keyboard_outlined, '常规、快捷键与系统', '启动、热键与系统集成'),
-  'advanced': (Icons.info_outline, '备份、诊断与关于', '配置导入导出、日志与更新')
+  'advanced': (Icons.info_outline, '备份、诊断与关于', '关于与更新、配置导入导出、日志')
 };
 const items = {
   'interface': {
@@ -68,8 +68,8 @@ const items = {
     '从文件恢复设置备份': '导入 restore',
     '恢复默认设置': '重置 reset',
     '连接与后台诊断信息': '日志 log diagnostics',
-    '版本信息': '关于 about',
-    '在线检查更新': 'update gengxin'
+    '关于、更新与诊断': '关于 about 版本 更新日志 release notes 自动检查更新',
+    '在线检查更新': 'update gengxin 新版本 下载 安装'
   }
 };
 bool belongsTo(String section, Map d) {

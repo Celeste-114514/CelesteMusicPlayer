@@ -168,7 +168,8 @@ function Assert-PublishHealthy {
     $exe = Join-Path $Dir 'CelesteMusicPlayer.exe'
     $deps = Join-Path $Dir 'CelesteMusicPlayer.deps.json'
     $web = Join-Path $Dir 'WebShell\index.html'
-    foreach ($must in @($exe, $deps, $web)) {
+    $updater = Join-Path $Dir 'CelesteUpdater.exe'
+    foreach ($must in @($exe, $deps, $web, $updater)) {
         if (-not (Test-Path -LiteralPath $must)) { throw "$Variant 产物缺少 $must" }
     }
 
@@ -186,7 +187,8 @@ function Assert-PublishHealthy {
 
     $exeLen = (Get-Item -LiteralPath $exe).Length
     $webCount = (Get-ChildItem -LiteralPath (Join-Path $Dir 'WebShell') -File | Measure-Object).Count
-    Write-Host "  [体检] $Variant 正常：exe $([math]::Round($exeLen / 1KB))KB，网页资源 $webCount 个，运行时=$(if ($coreclr) { '自带' } else { '依赖本机' })"
+    $flutterMerged = Test-Path -LiteralPath (Join-Path $Dir 'celeste_ui.exe')
+    Write-Host "  [体检] $Variant 正常：exe $([math]::Round($exeLen / 1KB))KB，网页资源 $webCount 个，运行时=$(if ($coreclr) { '自带' } else { '依赖本机' })，Flutter前端=$(if ($flutterMerged) { '已并入' } else { '未并入' })，更新助手=就绪"
 }
 
 if (-not $SkipFrameworkDep) { Assert-PublishHealthy $publishFd '框架依赖版(fd)' $false }

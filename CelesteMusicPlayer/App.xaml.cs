@@ -169,7 +169,8 @@ namespace CelesteMusicPlayer
                 return;
             }
 
-            // P3 无窗口命名管道桥接模式（供 Flutter Windows 原生前端直连现有 C# 后台，不建 WebView2/托盘）
+            // P3 无窗口命名管道桥接模式（供 Flutter Windows 原生前端直连现有 C# 后台，不建 WebView2；
+            // 托盘图标常驻，右键菜单经管道事件联动 Flutter 主窗口）
             if (HasCommandLineFlag("--pipe-bridge"))
             {
                 string? customPipe = GetCommandLineOption("--pipe-name=");
@@ -183,6 +184,7 @@ namespace CelesteMusicPlayer
                 {
                     bridgeHost.DispatcherQueue.TryEnqueue(() =>
                     {
+                        try { bridgeHost.DisposeAudioForShutdown(); } catch { }
                         try { AppSettingsStore.MarkAppCleanExit(); } catch { }
                         try { Exit(); } catch { }
                         Environment.Exit(0);
@@ -193,6 +195,8 @@ namespace CelesteMusicPlayer
                 // 若指定了前端父进程 PID，则监控其生命周期：前端一旦退出，后台立刻自动退出，不残留进程。
                 if (int.TryParse(parentPidRaw, out int parentPid) && parentPid > 0)
                 {
+                    // 更新交接时告知助手：除了本后台，还要等这个 Flutter 前端进程退出并解锁 celeste_ui.exe。
+                    UpdateService.FrontendProcessId = parentPid;
                     System.Threading.Tasks.Task.Run(() =>
                     {
                         try

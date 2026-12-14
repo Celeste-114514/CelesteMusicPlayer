@@ -111,6 +111,9 @@ internal static class Program
 
         string installExe = Path.Combine(installDir, AppExeName);
         string versionBefore = ReadFileVersion(installExe);
+        // 安装前先记下是否 Flutter 双进程布局：装完据此决定必查 celeste_ui.exe 还是 WebShell。
+        bool flutterMode = File.Exists(Path.Combine(installDir, "celeste_ui.exe")) ||
+            transaction.RestartPath.EndsWith("celeste_ui.exe", StringComparison.OrdinalIgnoreCase);
 
         // —— 握手：验到这里才敢让主程序退出 ——
         if (!WriteReady(request.ReadyPath))
@@ -119,7 +122,7 @@ internal static class Program
             return 7;
         }
 
-        if (!WaitForAppExit(request.ParentProcessId, transaction, installExe, out string exitProblem))
+        if (!WaitForAppExit(request, transaction, installExe, out string exitProblem))
         {
             WriteResult(transaction, false, "app-still-running", exitProblem, 0, false);
             // 主程序没退出就不装 —— 此时主程序还活着，用户至少还能用。
@@ -139,7 +142,7 @@ internal static class Program
             return 9;
         }
 
-        if (!VerifyInstall(installDir, transaction.Version, versionBefore, out string problem))
+        if (!VerifyInstall(installDir, transaction.Version, versionBefore, flutterMode, out string problem))
         {
             WriteResult(transaction, false, "verify-install", problem, run.ExitCode, false);
             RestartApp(installDir, transaction.RestartPath);
@@ -262,36 +265,15 @@ internal static class Program
     /// 等主程序退出。不再「按映像名全杀」：先按 pid 等，等不到再按 pid + 启动时间核实身份，
     /// 只有确认是同一次启动的进程才结束它。这样即使用户同时开着别的副本，也不会被误杀。
     /// </summary>
-    private static bool WaitForAppExit(int parentProcessId, UpdateTransaction transaction, string installExe, out string problem)
+    private static bool WaitForAppExit(UpdateRequest request, UpdateTransaction transaction, string installExe, out string problem)
     {
         problem = string.Empty;
-        DateTime? parentStart = null;
+        WaitForProcessExit(request.ParentProcessId, "主程序");
 
-        if (parentProcessId > 0)
+        int frontendPid = request.FrontendProcessId > 0 ? request.FrontendProcessId : transaction.FrontendProcessId;
+        if (frontendPid > 0 && frontendPid != request.ParentProcessId)
         {
-            try
-            {
-                using Process parent = Process.GetProcessById(parentProcessId);
-                parentStart = parent.StartTime;
-                Log($"等待主程序 pid={parentProcessId} 退出（启动于 {parentStart:HH:mm:ss}）。");
-                if (parent.WaitForExit(ParentExitTimeoutMs))
-                {
-                    Log("主程序已退出。");
-                }
-                else
-                {
-                    Log("等主程序退出超时，尝试温和关闭。");
-                    TryCloseMainWindow(parentProcessId, parentStart);
-                }
-            }
-            catch (ArgumentException)
-            {
-                Log("主程序已经不在（pid 不存在）。");
-            }
-            catch (Exception ex)
-            {
-                Log("等待主程序退出时出错（继续尝试）：" + ex.Message);
-            }
+            WaitForProcessExit(frontendPid, "Flutter 前端");
         }
 
         // 双重确认：文件能不能独占打开，比「进程表里看不见」更可靠。
@@ -306,8 +288,49 @@ internal static class Program
             }
         }
 
+        // Flutter 前端 exe 与 flutter_windows.dll 同目录：前端不解锁，NSIS 静默覆盖必失败。
+        string frontendExe = Path.Combine(Path.GetDirectoryName(installExe) ?? string.Empty, "celeste_ui.exe");
+        if (File.Exists(frontendExe) && !WaitForFileUnlocked(frontendExe, TimeSpan.FromSeconds(20)))
+        {
+            problem = "Flutter 前端仍在运行，无法覆盖 celeste_ui.exe。";
+            KillSamePathInstances(frontendExe);
+            if (!WaitForFileUnlocked(frontendExe, TimeSpan.FromSeconds(15)))
+            {
+                Log("文件仍被占用，放弃安装：" + frontendExe);
+                return false;
+            }
+        }
+
         Log("安装文件已可写。");
         return true;
+    }
+
+    private static void WaitForProcessExit(int processId, string label)
+    {
+        if (processId <= 0) return;
+        try
+        {
+            using Process process = Process.GetProcessById(processId);
+            DateTime start = process.StartTime;
+            Log($"等待{label} pid={processId} 退出（启动于 {start:HH:mm:ss}）。");
+            if (process.WaitForExit(ParentExitTimeoutMs))
+            {
+                Log($"{label}已退出。");
+            }
+            else
+            {
+                Log($"等{label}退出超时，尝试温和关闭。");
+                TryCloseMainWindow(processId, start);
+            }
+        }
+        catch (ArgumentException)
+        {
+            Log($"{label}已经不在（pid 不存在）。");
+        }
+        catch (Exception ex)
+        {
+            Log($"等待{label}退出时出错（继续尝试）：" + ex.Message);
+        }
     }
 
     private static void TryCloseMainWindow(int processId, DateTime? expectedStart)
@@ -346,10 +369,10 @@ internal static class Program
     }
 
     /// <summary>按「可执行文件路径」核实身份，只结束后台残留的同路径实例。</summary>
-    private static void KillSamePathInstances(string installExe)
+    private static void KillSamePathInstances(string exePath)
     {
-        string full = Path.GetFullPath(installExe);
-        foreach (Process process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(AppExeName)))
+        string full = Path.GetFullPath(exePath);
+        foreach (Process process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exePath)))
         {
             try
             {
@@ -456,7 +479,7 @@ internal static class Program
     /// 装完验产物。三条都要过：主程序在、主界面资源在、版本没倒退。
     /// 版本比对「不低于要装的版本」即可 —— 修复安装允许版本不变，但不允许倒退。
     /// </summary>
-    private static bool VerifyInstall(string installDir, string expectedVersion, string versionBefore, out string problem)
+    private static bool VerifyInstall(string installDir, string expectedVersion, string versionBefore, bool flutterMode, out string problem)
     {
         problem = string.Empty;
 
@@ -467,11 +490,23 @@ internal static class Program
             return false;
         }
 
-        string shell = Path.Combine(installDir, "WebShell", "index.html");
-        if (!File.Exists(shell))
+        if (flutterMode)
         {
-            problem = "安装后主界面资源缺失：" + shell;
-            return false;
+            string frontendExe = Path.Combine(installDir, "celeste_ui.exe");
+            if (!File.Exists(frontendExe))
+            {
+                problem = "安装后没有找到 Flutter 前端：" + frontendExe;
+                return false;
+            }
+        }
+        else
+        {
+            string shell = Path.Combine(installDir, "WebShell", "index.html");
+            if (!File.Exists(shell))
+            {
+                problem = "安装后主界面资源缺失：" + shell;
+                return false;
+            }
         }
 
         string versionAfter = ReadFileVersion(exe);
@@ -538,9 +573,16 @@ internal static class Program
 
     private static bool RestartApp(string installDir, string restartPath)
     {
-        string appPath = !string.IsNullOrWhiteSpace(restartPath) && File.Exists(restartPath)
-            ? restartPath
-            : Path.Combine(installDir, AppExeName);
+        string appPath;
+        if (!string.IsNullOrWhiteSpace(restartPath) && File.Exists(restartPath))
+        {
+            appPath = restartPath;
+        }
+        else
+        {
+            string flutterExe = Path.Combine(installDir, "celeste_ui.exe");
+            appPath = File.Exists(flutterExe) ? flutterExe : Path.Combine(installDir, AppExeName);
+        }
 
         if (!File.Exists(appPath))
         {
@@ -751,6 +793,7 @@ internal static class Program
         public string PackageFileName { get; set; } = string.Empty;
         public string InstallDirectory { get; set; } = string.Empty;
         public string RestartPath { get; set; } = string.Empty;
+        public int FrontendProcessId { get; set; }
         public long BytesTotal { get; set; }
         public string Stage { get; set; } = string.Empty;
         public string CreatedUtc { get; set; } = string.Empty;
@@ -768,6 +811,7 @@ internal static class Program
     private sealed class UpdateRequest
     {
         public int ParentProcessId { get; private init; }
+        public int FrontendProcessId { get; private init; }
         public string InstallerPath { get; private init; } = string.Empty;
         public string AppPath { get; private init; } = string.Empty;
         public string TransactionPath { get; private init; } = string.Empty;
@@ -780,13 +824,14 @@ internal static class Program
         public string Describe()
         {
             return IsTransactionMode
-                ? $"transaction={TransactionPath} pid={ParentProcessId} ready={ReadyPath}"
+                ? $"transaction={TransactionPath} pid={ParentProcessId} frontendPid={FrontendProcessId} ready={ReadyPath}"
                 : $"installer={InstallerPath} app={AppPath} pid={ParentProcessId} silent={Silent} update={UpdateMode}";
         }
 
         public static UpdateRequest Parse(IReadOnlyList<string> args)
         {
             int parentProcessId = 0;
+            int frontendProcessId = 0;
             string installerPath = string.Empty;
             string appPath = string.Empty;
             string transactionPath = string.Empty;
@@ -820,6 +865,11 @@ internal static class Program
                 {
                     parentProcessId = parsedPid;
                 }
+                else if (string.Equals(arg, "--frontend-pid", StringComparison.OrdinalIgnoreCase) &&
+                    int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedFrontendPid))
+                {
+                    frontendProcessId = parsedFrontendPid;
+                }
                 else if (string.Equals(arg, "--installer", StringComparison.OrdinalIgnoreCase))
                 {
                     installerPath = value;
@@ -841,6 +891,7 @@ internal static class Program
             return new UpdateRequest
             {
                 ParentProcessId = parentProcessId,
+                FrontendProcessId = frontendProcessId,
                 InstallerPath = installerPath,
                 AppPath = appPath,
                 TransactionPath = transactionPath,

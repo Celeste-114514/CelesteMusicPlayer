@@ -156,7 +156,13 @@ class CelestePipeClient {
     }
 
     return completer.future.timeout(
-      Duration(seconds: command == 'opra' ? 75 : 15),
+      // GitHub 慢网下检查更新可能超过 15 秒：settings / update 放宽到 30 秒。
+      Duration(
+          seconds: command == 'opra'
+              ? 75
+              : (command == 'settings' || command == 'update')
+                  ? 30
+                  : 15),
       onTimeout: () {
         _pending.remove(reqId);
         return {'ok': false, 'error': '命令超时: $command'};

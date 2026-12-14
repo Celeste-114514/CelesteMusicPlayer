@@ -455,7 +455,9 @@ namespace CelesteMusicPlayer
                     // 源格式（尤其是 DSD 转出的高采样率 PCM，如 DSD128→705.6kHz）设备不认时，
                     // 做重采样回退以保证可播。ASIO 驱动常不支持 705.6kHz，直接降到 44.1k 损失过大；
                     // 改为按 44.1k 家族候选采样率从高到低尝试，尽量用最高受支持档位（如 352.8/176.4/88.2k）。
-                    if (_outputMode == HiFiOutputBackend.OutputMode.Asio)
+                    // 仅 DSD 转 PCM 源（如 DSD128→705.6kHz）设备不认时才走 352.8/176.4/88.2/44.1k 回退；
+                    // 普通 PCM（如 44.1kHz m4a/flac）在 ASIO 失败时不应误入 DSD 升频回退。
+                    if (_outputMode == HiFiOutputBackend.OutputMode.Asio && dsdSrc)
                     {
                         // 按源文件的实际采样家族与 DSD 级别生成候选（从高到低）：
                         // 既适配 48k 家族的 DSD，也不再对 DSD64 白试一次 352.8k 的无谓上采样。

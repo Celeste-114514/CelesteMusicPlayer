@@ -53,7 +53,7 @@ static const int kPollMaxMs = 15;
 static const int kStopJoinMs = 5000;        // 等渲染线程退出的上限
 static const int kProbeIntervalMs = 50;     // K 轮：设备侧探针旁路线程轮询间隔（滞后/游标是慢变量，20Hz 足够）
 static const int kProbeJoinMs = 1000;       // 等探针线程退出的上限（一圈 = 两次驱动 COM 调用 + 50ms 睡，留足余量）
-static const int kWasapiTimeoutMs = 3000;   // Activate/GetDevicePeriod/Initialize/Start 单步超时（驱动可能挂住）
+static const int kWasapiTimeoutMs = 8000;   // Activate/GetDevicePeriod/Initialize/Start 单步超时（USB DAC 冷唤醒可达 4~5s，放宽至 8s）
 static const int kFadeMs = 10;              // replace（seek/切歌）后淡入时长
 
 static const GUID kSubtypePcm = { 0x00000001, 0x0000, 0x0010, { 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71 } };
@@ -307,7 +307,10 @@ static HRESULT initialize_with_timeout(IAudioClient* client, DWORD flags,
                                        const WAVEFORMATEX* wave)
 {
     if (client == nullptr) return E_POINTER;
-    struct ctx_t { std::vector<unsigned char> wave; };
+    struct ctx_t {
+        std::vector<unsigned char> wave;
+        std::atomic<bool> timed_out{false};
+    };
     auto c = std::make_shared<ctx_t>();
     const size_t wave_size = sizeof(WAVEFORMATEX) + (size_t)wave->cbSize;
     c->wave.resize(wave_size);
@@ -316,16 +319,25 @@ static HRESULT initialize_with_timeout(IAudioClient* client, DWORD flags,
     auto fut = std::async(std::launch::async, [client, c, flags, buf_hns, per_hns]() -> HRESULT {
         com_scope com = com_enter();
         if (FAILED(com.hr)) {
+            if (c->timed_out.load(std::memory_order_acquire)) client->Release();
             client->Release();
             return com.hr;
         }
         const HRESULT hr = client->Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, flags, buf_hns, per_hns,
                                               reinterpret_cast<const WAVEFORMATEX*>(c->wave.data()), nullptr);
+        if (c->timed_out.load(std::memory_order_acquire)) {
+            // 调用方已因超时放弃所有权：在这里一并释放调用方持有的引用，避免独占句柄泄漏锁死 DAC。
+            client->Release();
+        }
         com_leave(&com);
         client->Release();
         return hr;
     });
-    return wait_future(fut, "Initialize");
+    const HRESULT hr = wait_future(fut, "Initialize");
+    if (hr == E_PENDING) {
+        c->timed_out.store(true, std::memory_order_release);
+    }
+    return hr;
 }
 
 static HRESULT start_with_timeout(IAudioClient* client)

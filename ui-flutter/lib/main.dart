@@ -122,7 +122,9 @@ class _GenreDetailRoute extends _NavPage {
 class _TrackSubsetRoute extends _NavPage {
   final String title;
   final List<TrackItem> tracks;
-  const _TrackSubsetRoute(this.title, this.tracks);
+  final IconData icon;
+  const _TrackSubsetRoute(this.title, this.tracks,
+      {this.icon = Icons.music_note_rounded});
 }
 
 class _AlbumSubsetRoute extends _NavPage {
@@ -168,6 +170,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
 
   bool _connecting = true;
   String _statusText = '正在连接 C# 无窗口后台…';
+  bool _hasAvailableUpdate = false;
+  String _availableUpdateVersion = '';
+  String _notifiedUpdateVersion = '';
 
   List<TrackItem> _tracks = const [];
   List<AlbumGroup> _albums = const [];
@@ -251,8 +256,20 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       _connecting = false;
       _statusText = '已连接 · ${_tracks.length} 首曲目 · ${_albums.length} 张专辑';
     });
+    if (UiProfileController.instance.profile.autoCheckUpdates) {
+      // 启动静默检查：延迟 3 秒避开开屏高峰，网络异常一律吞掉，绝不打扰播放。
+      _autoUpdateTimer?.cancel();
+      _autoUpdateTimer = Timer(const Duration(seconds: 3), () async {
+        if (!mounted || !_client.isConnected) return;
+        try {
+          await _client.sendCommand(
+              'settings', {'operation': 'update', 'action': 'check'});
+        } catch (_) {}
+      });
+    }
     if (_tracks.isEmpty) {
-      Future.delayed(const Duration(milliseconds: 1200), () {
+      _emptyReloadTimer?.cancel();
+      _emptyReloadTimer = Timer(const Duration(milliseconds: 1200), () {
         if (mounted && _tracks.isEmpty) {
           _reloadLibraryFromBridge();
         }
@@ -420,8 +437,33 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         _navigateToBridgeTarget(event['target']?.toString() ?? '');
       case 'library.updated':
         _reloadLibraryFromBridge();
+      case 'update.status':
+        final data = event['data'];
+        if (data is Map) {
+          _applyUpdateStatus(Map<String, dynamic>.from(data));
+        }
       case 'app.exit':
         CelesteWindowControls.close();
+    }
+  }
+
+  void _applyUpdateStatus(Map<String, dynamic> status) {
+    final hasUpdate = status['hasUpdate'] == true;
+    final version = (status['latest'] ?? status['latestTag'] ?? '').toString();
+    setState(() {
+      _hasAvailableUpdate = hasUpdate;
+      _availableUpdateVersion = hasUpdate ? version : '';
+    });
+    if (hasUpdate &&
+        version.isNotEmpty &&
+        version != _notifiedUpdateVersion &&
+        mounted) {
+      _notifiedUpdateVersion = version;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('发现新版本 $version'),
+          action: SnackBarAction(
+              label: '查看',
+              onPressed: () => _switchTab(3, settingsSub: 'about'))));
     }
   }
 
@@ -904,9 +946,14 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     await _playTracks(pool.take(150).toList());
   }
 
+  Timer? _autoUpdateTimer;
+  Timer? _emptyReloadTimer;
+
   @override
   void dispose() {
     AlbumViewState.instance.removeListener(_albumViewsChanged);
+    _autoUpdateTimer?.cancel();
+    _emptyReloadTimer?.cancel();
     _eventSub?.cancel();
     _sleepTimer?.cancel();
     _client.dispose();
@@ -1308,13 +1355,28 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           _pageStack.last is _TagEditorRoute;
       final selected = isTabSelected || isTagsSelected;
       final button = IconButton(
-          tooltip: navigationLabels[id],
+          tooltip: id == 'settings' && _hasAvailableUpdate
+              ? '设置 · 发现新版本 $_availableUpdateVersion'
+              : navigationLabels[id],
           style: IconButton.styleFrom(
               backgroundColor: selected && material == 'solid'
                   ? p.tonal
                   : Colors.transparent),
           onPressed: () => open(id),
           icon: Icon(icons[id], color: selected ? p.onBg : p.accent));
+      final Widget railButton = id == 'settings' && _hasAvailableUpdate
+          ? Stack(clipBehavior: Clip.none, children: [
+              button,
+              Positioned(
+                  right: 7,
+                  top: 7,
+                  child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                          color: Colors.redAccent, shape: BoxShape.circle))),
+            ])
+          : button;
       return Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: selected && material != 'solid'
@@ -1322,8 +1384,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                   color: p.tonal,
                   borderRadius: BorderRadius.circular(14),
                   interactive: true,
-                  child: button)
-              : button);
+                  child: railButton)
+              : railButton);
     }
 
     final topItems = UiProfileController.instance.profile.navItems
@@ -1464,6 +1526,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           palette: p,
           onOpenTags: () => _pushPage(const _TagEditorRoute([])),
           onSelectCategory: (cat) => _pushPage(_CategoryPage(cat)),
+          counts: UiProfileController.instance.profile.showItemCounts
+              ? _libraryCounts()
+              : const {},
         );
       case 2:
         return SymfoniumSearchPage(
@@ -1560,12 +1625,14 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           onBack: _popPage,
           onOpenArtist: (a) => _pushPage(_ArtistDetailRoute(a)),
           onPlayTracks: _playTracks),
-      _TrackSubsetRoute(:final title, :final tracks) => TracksListPage(
+      _TrackSubsetRoute(:final title, :final tracks, :final icon) =>
+        TracksListPage(
           preserveOrder: true,
           palette: p,
           client: _client,
           tracks: tracks,
           title: title,
+          icon: icon,
           currentTrackId: _playback.trackId,
           onBack: _popPage,
           onPlayTrack: _playTrack,
@@ -1574,6 +1641,127 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       _CategoryPage(:final category) => _buildCategoryPage(p, category),
     };
   }
+
+  String _bucketCoverId(List<TrackItem> tracks) => tracks
+      .firstWhere((t) => t.id.trim().isNotEmpty, orElse: () => tracks.first)
+      .id;
+
+  List<TrackBucketGroup> _trackBuckets(Map<String, List<TrackItem>> buckets,
+      {List<String>? order}) {
+    final keys = order ??
+        (buckets.keys.toList()
+          ..sort((a, b) => buckets[b]!.length.compareTo(buckets[a]!.length)));
+    return [
+      for (final key in keys)
+        if (buckets[key] != null && buckets[key]!.isNotEmpty)
+          TrackBucketGroup(
+            id: key,
+            name: key,
+            subtitle: '${buckets[key]!.length} 首曲目',
+            coverTrackId: _bucketCoverId(buckets[key]!),
+            tracks: buckets[key]!,
+          ),
+    ];
+  }
+
+  List<TrackBucketGroup> _decadeGroups() {
+    final map = <String, List<AlbumGroup>>{};
+    for (final album in _albums) {
+      final label = album.year > 0 ? '${album.year ~/ 10 * 10}s' : '更早';
+      map.putIfAbsent(label, () => []).add(album);
+    }
+    final keys = map.keys.toList()
+      ..sort((a, b) {
+        if (a == '更早') return 1;
+        if (b == '更早') return -1;
+        return b.compareTo(a);
+      });
+    return [
+      for (final key in keys)
+        TrackBucketGroup(
+          id: 'decade_$key',
+          name: key,
+          subtitle: '${map[key]!.length} 张专辑',
+          coverTrackId: map[key]!.first.coverTrackId,
+          tracks: [for (final album in map[key]!) ...album.tracks],
+          albums: map[key]!,
+        ),
+    ];
+  }
+
+  Map<LibraryCategory, int> _libraryCounts() {
+    final comp = _albums.where((a) {
+      final lower = a.artist.toLowerCase();
+      return lower.contains('various') ||
+          lower.contains('群星') ||
+          lower.contains('合辑');
+    }).length;
+    final multiArtist = _albums
+        .where((a) => a.tracks.map((t) => t.artist).toSet().length > 2)
+        .length;
+    return {
+      LibraryCategory.albums: _albums.length,
+      LibraryCategory.albumArtists: _albumArtists.length,
+      LibraryCategory.allArtists: _allArtists.length,
+      LibraryCategory.tracks: _tracks.length,
+      LibraryCategory.genres: _genres.length,
+      LibraryCategory.files: _mediaSourceCount ?? _folders.length,
+      LibraryCategory.favorites: _tracks.where((t) => t.isFavorite).length,
+      LibraryCategory.recentlyPlayed:
+          _tracks.where((t) => t.lastPlayedUtc.isNotEmpty).length,
+      LibraryCategory.mostPlayed: _tracks.where((t) => t.playCount > 0).length,
+      LibraryCategory.rated: _tracks.where((t) => t.rating > 0).length,
+      LibraryCategory.unplayed: _tracks.where((t) => t.playCount == 0).length,
+      LibraryCategory.hiRes: _tracks.where((t) => t.isLossless).length,
+      LibraryCategory.formats: _tracks
+          .map((t) => t.codec.toUpperCase())
+          .where((c) => c.isNotEmpty)
+          .toSet()
+          .length,
+      LibraryCategory.sampleRates:
+          _tracks.map((t) => t.sampleRateLabel).toSet().length,
+      LibraryCategory.years: _years.length,
+      LibraryCategory.decades: _decadeGroups().length,
+      LibraryCategory.compilations: comp > 0 ? comp : multiArtist,
+      LibraryCategory.sources: _tracks
+          .map((t) => t.sourceName.isEmpty ? '本地音乐' : t.sourceName)
+          .toSet()
+          .length,
+    };
+  }
+
+  Widget _trackSubsetPage(
+          SymfoniumPalette p, String title, List<TrackItem> tracks,
+          {IconData icon = Icons.music_note_rounded,
+          bool preserveOrder = false}) =>
+      TracksListPage(
+        palette: p,
+        client: _client,
+        tracks: tracks,
+        title: title,
+        icon: icon,
+        preserveOrder: preserveOrder,
+        currentTrackId: _playback.trackId,
+        onBack: _popPage,
+        onPlayTrack: _playTrack,
+        onPlayTracks: _playTracks,
+      );
+
+  Widget _trackBucketPage(SymfoniumPalette p, String title, IconData icon,
+          List<TrackBucketGroup> groups) =>
+      SimpleGroupGridPage<TrackBucketGroup>(
+        palette: p,
+        client: _client,
+        title: title,
+        icon: icon,
+        items: groups,
+        labelOf: (g) => g.name,
+        subLabelOf: (g) => g.subtitle,
+        coverIdOf: (g) => g.coverTrackId,
+        onBack: _popPage,
+        onOpenItem: (g) =>
+            _pushPage(_TrackSubsetRoute(g.name, g.tracks, icon: icon)),
+      );
 
   Widget _buildCategoryPage(SymfoniumPalette p, LibraryCategory cat) {
     switch (cat) {
@@ -1682,6 +1870,92 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       case LibraryCategory.playlists:
         return PlaylistsHubPage(
             palette: p, client: _client, tracks: _tracks, onBack: _popPage);
+      case LibraryCategory.favorites:
+        return _trackSubsetPage(
+            p, '我喜欢的', _tracks.where((t) => t.isFavorite).toList(),
+            icon: Icons.favorite_rounded);
+      case LibraryCategory.recentlyPlayed:
+        final recent = _tracks.where((t) => t.lastPlayedUtc.isNotEmpty).toList()
+          ..sort((a, b) => b.lastPlayedUtc.compareTo(a.lastPlayedUtc));
+        return _trackSubsetPage(p, '最近播放', recent,
+            icon: Icons.history_rounded, preserveOrder: true);
+      case LibraryCategory.mostPlayed:
+        final most = _tracks.where((t) => t.playCount > 0).toList()
+          ..sort((a, b) => b.playCount.compareTo(a.playCount));
+        return _trackSubsetPage(p, '最多播放', most,
+            icon: Icons.trending_up_rounded, preserveOrder: true);
+      case LibraryCategory.unplayed:
+        return _trackSubsetPage(
+            p, '从未播放', _tracks.where((t) => t.playCount == 0).toList(),
+            icon: Icons.do_not_disturb_on_outlined);
+      case LibraryCategory.rated:
+        final buckets = <String, List<TrackItem>>{};
+        for (final t in _tracks) {
+          if (t.rating >= 1 && t.rating <= 5) {
+            buckets.putIfAbsent('${t.rating} 星', () => []).add(t);
+          }
+        }
+        return _trackBucketPage(
+            p,
+            '高分评分',
+            Icons.star_rounded,
+            _trackBuckets(buckets,
+                order: const ['5 星', '4 星', '3 星', '2 星', '1 星']));
+      case LibraryCategory.hiRes:
+        final buckets = <String, List<TrackItem>>{};
+        for (final t in _tracks) {
+          buckets.putIfAbsent(t.qualityTier, () => []).add(t);
+        }
+        return _trackBucketPage(
+            p,
+            'Hi-Res / 无损',
+            Icons.high_quality_rounded,
+            _trackBuckets(buckets,
+                order: const ['DSD 母带', 'Hi-Res 无损', 'CD 无损', '有损音频', '其他规格']));
+      case LibraryCategory.formats:
+        final buckets = <String, List<TrackItem>>{};
+        for (final t in _tracks) {
+          final codec = t.codec.toUpperCase();
+          buckets.putIfAbsent(codec.isEmpty ? '未知格式' : codec, () => []).add(t);
+        }
+        return _trackBucketPage(
+            p, '音频格式', Icons.audiotrack_rounded, _trackBuckets(buckets));
+      case LibraryCategory.sampleRates:
+        final buckets = <String, List<TrackItem>>{};
+        for (final t in _tracks) {
+          buckets.putIfAbsent(t.sampleRateLabel, () => []).add(t);
+        }
+        double rateOf(String label) => label == 'DSD'
+            ? double.infinity
+            : double.tryParse(label.split(' ').first) ?? -1;
+        final order = buckets.keys.toList()
+          ..sort((a, b) => rateOf(b).compareTo(rateOf(a)));
+        return _trackBucketPage(p, '采样率', Icons.graphic_eq_rounded,
+            _trackBuckets(buckets, order: order));
+      case LibraryCategory.decades:
+        return SimpleGroupGridPage<TrackBucketGroup>(
+          palette: p,
+          client: _client,
+          title: '年代',
+          icon: Icons.date_range_outlined,
+          items: _decadeGroups(),
+          labelOf: (g) => g.name,
+          subLabelOf: (g) => g.subtitle,
+          coverIdOf: (g) => g.coverTrackId,
+          onBack: _popPage,
+          onOpenItem: (g) => _pushPage(_AlbumSubsetRoute(
+              g.name == '更早' ? '更早的专辑' : '${g.name} 专辑', g.albums)),
+        );
+      case LibraryCategory.sources:
+        final buckets = <String, List<TrackItem>>{};
+        for (final t in _tracks) {
+          buckets
+              .putIfAbsent(
+                  t.sourceName.isEmpty ? '本地音乐' : t.sourceName, () => [])
+              .add(t);
+        }
+        return _trackBucketPage(
+            p, '媒体来源', Icons.devices_outlined, _trackBuckets(buckets));
       case LibraryCategory.internetRadio:
       case LibraryCategory.composers:
       case LibraryCategory.labels:

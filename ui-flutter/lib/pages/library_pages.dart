@@ -27,6 +27,16 @@ enum LibraryCategory {
   compilations,
   years,
   labels,
+  favorites,
+  recentlyPlayed,
+  mostPlayed,
+  rated,
+  unplayed,
+  hiRes,
+  formats,
+  sampleRates,
+  decades,
+  sources,
 }
 
 const List<SortOption> _albumSortOptions = [
@@ -308,6 +318,8 @@ List<TrackItem> sortTracksByField(
       case 'album':
         return _compareText(a.album, b.album, asc, missingLast: true);
       case 'trackNumber':
+        final discCmp = _compareNumber(a.discNumber, b.discNumber, asc);
+        if (discCmp != 0) return discCmp;
         return _compareNumber(a.trackNumber, b.trackNumber, asc);
       case 'year':
         return _compareNumber(a.year, b.year, asc);
@@ -323,6 +335,8 @@ List<TrackItem> sortTracksByField(
       default:
         final albumCmp = _compareText(a.album, b.album, asc, missingLast: true);
         if (albumCmp != 0) return albumCmp;
+        final discCmp = _compareNumber(a.discNumber, b.discNumber, asc);
+        if (discCmp != 0) return discCmp;
         return _compareNumber(a.trackNumber, b.trackNumber, asc);
     }
   }
@@ -373,29 +387,112 @@ class LibraryHubPage extends StatelessWidget {
   final SymfoniumPalette palette;
   final ValueChanged<LibraryCategory> onSelectCategory;
   final VoidCallback? onOpenTags;
+  final Map<LibraryCategory, int> counts;
 
   const LibraryHubPage({
     super.key,
     required this.palette,
     required this.onSelectCategory,
     this.onOpenTags,
+    this.counts = const {},
   });
+
+  static const _core = <(LibraryCategory, IconData, String)>[
+    (LibraryCategory.albums, Icons.album_outlined, '专辑'),
+    (LibraryCategory.albumArtists, Icons.groups_outlined, '专辑艺术家'),
+    (LibraryCategory.allArtists, Icons.people_outline_rounded, '所有艺术家'),
+    (LibraryCategory.tracks, Icons.music_note_rounded, '曲目'),
+    (LibraryCategory.genres, Icons.style_outlined, '流派'),
+    (LibraryCategory.playlists, Icons.queue_music_rounded, '播放列表'),
+    (LibraryCategory.files, Icons.folder_outlined, '文件'),
+  ];
+  static const _habits = <(LibraryCategory, IconData, String)>[
+    (LibraryCategory.favorites, Icons.favorite_rounded, '我喜欢的'),
+    (LibraryCategory.recentlyPlayed, Icons.history_rounded, '最近播放'),
+    (LibraryCategory.mostPlayed, Icons.trending_up_rounded, '最多播放'),
+    (LibraryCategory.rated, Icons.star_rounded, '高分评分'),
+    (LibraryCategory.unplayed, Icons.do_not_disturb_on_outlined, '从未播放'),
+  ];
+  static const _hifi = <(LibraryCategory, IconData, String)>[
+    (LibraryCategory.hiRes, Icons.high_quality_rounded, 'Hi-Res / 无损'),
+    (LibraryCategory.formats, Icons.audiotrack_rounded, '音频格式'),
+    (LibraryCategory.sampleRates, Icons.graphic_eq_rounded, '采样率'),
+    (LibraryCategory.years, Icons.calendar_today_outlined, '年份'),
+    (LibraryCategory.decades, Icons.date_range_outlined, '年代'),
+    (LibraryCategory.compilations, Icons.library_music_outlined, '合辑'),
+    (LibraryCategory.sources, Icons.devices_outlined, '媒体来源'),
+  ];
+
+  static String _unitOf(LibraryCategory cat) => switch (cat) {
+        LibraryCategory.albums || LibraryCategory.compilations => '张',
+        LibraryCategory.albumArtists || LibraryCategory.allArtists => '位',
+        LibraryCategory.playlists ||
+        LibraryCategory.files ||
+        LibraryCategory.years =>
+          '个',
+        LibraryCategory.genres ||
+        LibraryCategory.formats ||
+        LibraryCategory.sampleRates ||
+        LibraryCategory.decades ||
+        LibraryCategory.sources =>
+          '类',
+        _ => '首',
+      };
 
   @override
   Widget build(BuildContext context) {
     final p = palette;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    const entries = <(LibraryCategory, IconData, String)>[
-      (LibraryCategory.albums, Icons.album_outlined, '专辑'),
-      (LibraryCategory.albumArtists, Icons.groups_outlined, '专辑艺术家'),
-      (LibraryCategory.genres, Icons.style_outlined, '流派'),
-      (LibraryCategory.tracks, Icons.music_note_rounded, '曲目'),
-      (LibraryCategory.playlists, Icons.queue_music_rounded, '播放列表'),
-      (LibraryCategory.files, Icons.folder_outlined, '文件'),
-      (LibraryCategory.allArtists, Icons.people_outline_rounded, '所有艺术家'),
-      (LibraryCategory.compilations, Icons.library_music_outlined, '合辑'),
-      (LibraryCategory.years, Icons.calendar_today_outlined, '年份'),
-    ];
+    final cardMaxWidth =
+        UiProfileController.instance.profile.libraryCardMaxWidth;
+
+    Widget card((LibraryCategory, IconData, String) entry) {
+      final (cat, icon, label) = entry;
+      final count = counts[cat];
+      return Material(
+        color: p.surfaceHigh.withValues(alpha: 0.58),
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => onSelectCategory(cat),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: p.accent, size: 30),
+              const SizedBox(height: 8),
+              Text(label,
+                  style: TextStyle(
+                      color: p.onBg,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500)),
+              if (count != null) ...[
+                const SizedBox(height: 3),
+                Text('$count ${_unitOf(cat)}',
+                    style: TextStyle(color: p.muted, fontSize: 11)),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    Widget sectionTitle(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(2, 14, 0, 10),
+        child: Text(text,
+            style: TextStyle(
+                color: p.accent, fontSize: 13, fontWeight: FontWeight.w600)));
+
+    // 精选 / HiFi 分区用 Wrap：分类总量一屏放不下时也全部构建，
+    // 搜索定位与测试都能直接命中，不受懒加载视口裁剪影响。
+    Widget wrapSection(List<(LibraryCategory, IconData, String)> entries) =>
+        LayoutBuilder(builder: (context, box) {
+          final columns = max(1, (box.maxWidth / cardMaxWidth).ceil());
+          final width = (box.maxWidth - 12 * (columns - 1)) / columns;
+          return Wrap(spacing: 12, runSpacing: 12, children: [
+            for (final e in entries)
+              SizedBox(width: width, height: 108, child: card(e)),
+          ]);
+        });
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -410,39 +507,31 @@ class LibraryHubPage extends StatelessWidget {
                   icon: const Icon(Icons.sell_outlined),
                   label: const Text('标签编辑'))),
         Expanded(
-          child: GridView.builder(
-            padding: EdgeInsets.fromLTRB(18, 6, 18, 20 + bottomInset),
-            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent:
-                  UiProfileController.instance.profile.libraryCardMaxWidth,
-              mainAxisExtent: 108,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-            ),
-            itemCount: entries.length,
-            itemBuilder: (context, index) {
-              final (cat, icon, label) = entries[index];
-              return Material(
-                color: p.surfaceHigh.withValues(alpha: 0.58),
-                borderRadius: BorderRadius.circular(10),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => onSelectCategory(cat),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(icon, color: p.accent, size: 33),
-                      const SizedBox(height: 12),
-                      Text(label,
-                          style: TextStyle(
-                              color: p.onBg,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w500)),
-                    ],
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(18, 0, 18, 20 + bottomInset),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                sectionTitle('核心曲库'),
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  padding: EdgeInsets.zero,
+                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: cardMaxWidth,
+                    mainAxisExtent: 108,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
                   ),
+                  itemCount: _core.length,
+                  itemBuilder: (context, index) => card(_core[index]),
                 ),
-              );
-            },
+                sectionTitle('精选与习惯'),
+                wrapSection(_habits),
+                sectionTitle('HiFi 与维度'),
+                wrapSection(_hifi),
+              ],
+            ),
           ),
         ),
       ],
@@ -1954,6 +2043,7 @@ class TracksListPage extends StatefulWidget {
   final CelestePipeClient client;
   final List<TrackItem> tracks;
   final String title;
+  final IconData icon;
   final bool preserveOrder;
   final String currentTrackId;
   final VoidCallback onBack;
@@ -1966,6 +2056,7 @@ class TracksListPage extends StatefulWidget {
     required this.client,
     required this.tracks,
     this.title = '曲目',
+    this.icon = Icons.music_note_rounded,
     required this.currentTrackId,
     this.preserveOrder = false,
     required this.onBack,
@@ -2044,7 +2135,7 @@ class _TracksListPageState extends State<TracksListPage> {
         SymfoniumSubHeader(
             palette: p,
             title: widget.title,
-            icon: Icons.music_note_rounded,
+            icon: widget.icon,
             onBack: widget.onBack),
         SymfoniumActionBar(
           palette: p,

@@ -186,6 +186,7 @@ class UiProfile {
       'surfaceMaterial': 'solid',
       'motionSpeed': 1.0,
       'reducedMotion': false,
+      'autoCheckUpdates': true,
       'navItems': ['home', 'library', 'search', 'settings'],
       'navOnRight': false,
       'homeSections': defaultHomeSections.map((s) => s.toJson()).toList(),
@@ -383,6 +384,7 @@ class UiProfile {
       'lyricCentered',
       'navOnRight',
       'reducedMotion',
+      'autoCheckUpdates',
       'showHero',
       'showStats',
       'centerGridText',
@@ -522,6 +524,7 @@ class UiProfile {
         ...changes
       });
   bool get dynamicNowPlayingColor => _data['dynamicNowPlayingColor'];
+  bool get autoCheckUpdates => _data['autoCheckUpdates'];
   bool get miniBarFloating => _data['miniBarFloating'];
   bool get nowPlayingCoverRotate => _data['nowPlayingCoverRotate'];
   bool get showAudioQualityBadge => _data['showAudioQualityBadge'];

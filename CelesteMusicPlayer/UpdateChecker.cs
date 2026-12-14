@@ -50,6 +50,10 @@ namespace CelesteMusicPlayer
         public const string GithubReleasesApi =
             "https://api.github.com/repos/Celeste-114514/CelesteMusicPlayer/releases/latest";
 
+        /// <summary>项目 GitHub 主页（UpdateService.OpenUrl 唯一放行的前缀），由 API 地址派生避免两处维护。</summary>
+        public static readonly string RepoHomeUrl =
+            GithubReleasesApi.Replace("api.github.com/repos/", "github.com/").Replace("/releases/latest", "");
+
         /// <summary>单次检查的总时间预算（含拉取哈希清单）。</summary>
         private static readonly TimeSpan CheckBudget = TimeSpan.FromSeconds(15);
 
@@ -69,7 +73,9 @@ namespace CelesteMusicPlayer
                 string? expectedSha256,
                 UpdateChecksumState checksumState,
                 string? releaseUrl,
-                bool isPrerelease)
+                bool isPrerelease,
+                string? releaseNotes = null,
+                string? publishedAt = null)
             {
                 Tag = tag;
                 SetupUrl = setupUrl;
@@ -78,6 +84,8 @@ namespace CelesteMusicPlayer
                 ChecksumState = checksumState;
                 ReleaseUrl = releaseUrl;
                 IsPrerelease = isPrerelease;
+                ReleaseNotes = releaseNotes ?? string.Empty;
+                PublishedAt = publishedAt ?? string.Empty;
             }
 
             /// <summary>版本 tag，如 "v26.9.14"。</summary>
@@ -100,6 +108,12 @@ namespace CelesteMusicPlayer
 
             /// <summary>这一版是否为预发布。</summary>
             public bool IsPrerelease { get; }
+
+            /// <summary>GitHub Release 正文（更新日志 Markdown 原文）；没有为空。</summary>
+            public string ReleaseNotes { get; }
+
+            /// <summary>GitHub Release 发布时间（ISO 8601 字符串）；没有为空。</summary>
+            public string PublishedAt { get; }
 
             /// <summary>供 UI 展示的包型中文名。</summary>
             public string PackageKindText => PackageKind == UpdateVariants.SelfContained ? "自包含版" : "框架依赖版";
@@ -234,6 +248,8 @@ namespace CelesteMusicPlayer
             public string? ReleaseUrl;
             public bool Prerelease;
             public string? SumsUrl;
+            public string? ReleaseNotes;
+            public string? PublishedAt;
             public List<UpdateAsset> Assets = new();
         }
 
@@ -317,6 +333,16 @@ namespace CelesteMusicPlayer
                         && (preEl.ValueKind == JsonValueKind.True || preEl.ValueKind == JsonValueKind.False))
                     {
                         envelope.Prerelease = preEl.ValueKind == JsonValueKind.True;
+                    }
+
+                    if (root.TryGetProperty("body", out JsonElement bodyEl) && bodyEl.ValueKind == JsonValueKind.String)
+                    {
+                        envelope.ReleaseNotes = bodyEl.GetString();
+                    }
+
+                    if (root.TryGetProperty("published_at", out JsonElement publishedEl) && publishedEl.ValueKind == JsonValueKind.String)
+                    {
+                        envelope.PublishedAt = publishedEl.GetString();
                     }
 
                     if (root.TryGetProperty("assets", out JsonElement assets) && assets.ValueKind == JsonValueKind.Array)
@@ -467,7 +493,7 @@ namespace CelesteMusicPlayer
                     }
                 }
 
-                var info = new UpdateInfo(release.Tag, setup.Url, InstalledVariant(), expected, checksum, release.ReleaseUrl, isPrerelease);
+                var info = new UpdateInfo(release.Tag, setup.Url, InstalledVariant(), expected, checksum, release.ReleaseUrl, isPrerelease, release.ReleaseNotes, release.PublishedAt);
                 LatestAvailable = info;
                 var available = new UpdateCheckResult(UpdateCheckStatus.Available, current, now)
                 {
@@ -535,7 +561,7 @@ namespace CelesteMusicPlayer
                     }
                 }
 
-                return new UpdateInfo(release.Tag, setup?.Url, InstalledVariant(), expected, checksum, release.ReleaseUrl, isPrerelease);
+                return new UpdateInfo(release.Tag, setup?.Url, InstalledVariant(), expected, checksum, release.ReleaseUrl, isPrerelease, release.ReleaseNotes, release.PublishedAt);
             }
             catch (Exception caught)
             {

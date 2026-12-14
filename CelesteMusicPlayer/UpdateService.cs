@@ -44,6 +44,7 @@ namespace CelesteMusicPlayer
         public string PackageFileName { get; set; } = string.Empty;
         public string InstallDirectory { get; set; } = string.Empty;
         public string RestartPath { get; set; } = string.Empty;
+        public int FrontendProcessId { get; set; }
         public long BytesTotal { get; set; }
         public string Stage { get; set; } = "idle";
         public string CreatedUtc { get; set; } = string.Empty;
@@ -82,6 +83,11 @@ namespace CelesteMusicPlayer
         public string TransactionId { get; set; } = string.Empty;
         public string InstallDirectory { get; set; } = string.Empty;
         public string CheckedAt { get; set; } = string.Empty;
+        public string ReleaseNotes { get; set; } = string.Empty;
+        public string PublishedAt { get; set; } = string.Empty;
+        public string LastInstallSummary { get; set; } = string.Empty;
+        public bool LastInstallSucceeded { get; set; }
+        public string Architecture { get; set; } = string.Empty;
 
         public bool CanDownload => Stage == UpdateStage.Available && !string.IsNullOrEmpty(DownloadUrl) && ChecksumState == "verified";
         public bool CanCancel => Stage == UpdateStage.Downloading || Stage == UpdateStage.Verifying;
@@ -118,6 +124,9 @@ namespace CelesteMusicPlayer
     {
         public static UpdateService Shared { get; } = new UpdateService();
 
+        /// <summary>Flutter 前端进程 PID（App.xaml.cs 解析 --parent-pid= 时写入），安装交接时告知助手一并等待。</summary>
+        public static int FrontendProcessId { get; set; }
+
         /// <summary>状态变了。可能在后台线程触发，界面自己负责切回 UI 线程。</summary>
         public event Action<UpdateStatus>? Changed;
 
@@ -134,6 +143,8 @@ namespace CelesteMusicPlayer
             try
             {
                 _status.CurrentVersion = UpdateChecker.CurrentVersionText();
+                _status.Architecture = UpdateChecker.CurrentArchitecture();
+                _status.PackageKind = UpdateChecker.InstalledVariant() == UpdateChecker.VariantSelfContained ? "自包含版" : "框架依赖版";
                 LogLastInstallResult();
                 RestorePendingTransaction();
             }
@@ -180,6 +191,10 @@ namespace CelesteMusicPlayer
             {
                 _candidate = result.Update;
                 _status.CurrentVersion = result.CurrentVersion;
+                _status.ReleaseNotes = result.Update?.ReleaseNotes ?? string.Empty;
+                _status.PublishedAt = result.Update?.PublishedAt ?? string.Empty;
+                if (string.IsNullOrEmpty(_status.Architecture))
+                    _status.Architecture = UpdateChecker.CurrentArchitecture();
                 _status.LatestTag = result.LatestTag ?? string.Empty;
                 _status.PrereleaseIgnored = result.PrereleaseIgnored;
                 _status.CheckedAt = result.CheckedAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
@@ -458,6 +473,11 @@ namespace CelesteMusicPlayer
                 psi.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
                 psi.ArgumentList.Add("--ready");
                 psi.ArgumentList.Add(readyFile);
+                if (transaction.FrontendProcessId > 0)
+                {
+                    psi.ArgumentList.Add("--frontend-pid");
+                    psi.ArgumentList.Add(transaction.FrontendProcessId.ToString(CultureInfo.InvariantCulture));
+                }
                 System.Diagnostics.Process.Start(psi);
             }
             catch (Exception caught)
@@ -504,7 +524,11 @@ namespace CelesteMusicPlayer
                 _status = new UpdateStatus
                 {
                     Stage = UpdateStage.Idle,
-                    CurrentVersion = UpdateChecker.CurrentVersionText()
+                    CurrentVersion = UpdateChecker.CurrentVersionText(),
+                    Architecture = UpdateChecker.CurrentArchitecture(),
+                    PackageKind = UpdateChecker.InstalledVariant() == UpdateChecker.VariantSelfContained ? "自包含版" : "框架依赖版",
+                    LastInstallSummary = _status.LastInstallSummary,
+                    LastInstallSucceeded = _status.LastInstallSucceeded
                 };
             }
 
@@ -513,6 +537,28 @@ namespace CelesteMusicPlayer
 
         /// <summary>把当前状态推送出去（外壳重新连上时补一次）。</summary>
         public void Push() => Raise(Current, force: true);
+
+        /// <summary>
+        /// 用系统浏览器打开更新相关网页。只放行本项目 GitHub 地址开头的 URL，
+        /// 防止远端 JSON 或管道消息把用户带去任意站点。
+        /// </summary>
+        public static bool OpenUrl(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url) ||
+                !url.StartsWith(UpdateChecker.RepoHomeUrl, StringComparison.OrdinalIgnoreCase))
+                return false;
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true };
+                System.Diagnostics.Process.Start(psi);
+                return true;
+            }
+            catch (Exception caught)
+            {
+                StartupLog.WriteException("UpdateService.OpenUrl", caught);
+                return false;
+            }
+        }
 
         // —— 内部 ——
 
@@ -554,13 +600,22 @@ namespace CelesteMusicPlayer
                 DownloadUrl = info.SetupUrl ?? string.Empty,
                 PackageFileName = fileName,
                 InstallDirectory = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
-                RestartPath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "CelesteMusicPlayer.exe"),
+                RestartPath = ResolveRestartPath(),
+                FrontendProcessId = FrontendProcessId,
                 CreatedUtc = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
                 DirectoryPath = dir
             };
 
             Save(transaction);
             return transaction;
+        }
+
+        /// <summary>Flutter 模式下重启目标是前端 celeste_ui.exe（它会自己拉起 C# 后台）；纯网页模式回退主程序。</summary>
+        private static string ResolveRestartPath()
+        {
+            string flutterExe = Path.Combine(AppContext.BaseDirectory, "celeste_ui.exe");
+            if (File.Exists(flutterExe)) return flutterExe;
+            return Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "CelesteMusicPlayer.exe");
         }
 
         private void Save(UpdateTransaction transaction)
@@ -582,7 +637,7 @@ namespace CelesteMusicPlayer
         /// 更新助手装完会留一份结果文件。启动时读走并记日志 —— 用户报「更新完没反应」时，
         /// 这是唯一能证明「安装包跑了没 / 装到哪一步崩的」的证据。读完就删，只报一次。
         /// </summary>
-        private static void LogLastInstallResult()
+        private void LogLastInstallResult()
         {
             try
             {
@@ -602,6 +657,11 @@ namespace CelesteMusicPlayer
                 string errorCode = root.TryGetProperty("ErrorCode", out JsonElement c) ? c.GetString() ?? string.Empty : string.Empty;
                 string errorMessage = root.TryGetProperty("ErrorMessage", out JsonElement m) ? m.GetString() ?? string.Empty : string.Empty;
                 bool restarted = root.TryGetProperty("Restarted", out JsonElement r) && r.ValueKind == JsonValueKind.True;
+
+                _status.LastInstallSucceeded = succeeded;
+                _status.LastInstallSummary = succeeded
+                    ? $"上次已成功更新至 {version}"
+                    : $"上次更新至 {version} 失败：{errorCode} {errorMessage}".TrimEnd('：', ' ');
 
                 if (succeeded)
                 {

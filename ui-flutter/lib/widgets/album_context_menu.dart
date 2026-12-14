@@ -2,6 +2,7 @@ import 'artwork_generator.dart';
 import 'symfonium_widgets.dart';
 import 'track_context_menu.dart';
 import 'cascading_context_menu.dart';
+import 'genius_search_dialog.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -138,7 +139,14 @@ Future<void> showAlbumContextMenu(
         (onOpenArtist ?? TrackMenuScope.of(context)?.onArtist)
             ?.call(album.artist);
       case 'genius':
-        await openMusicSearch('${album.artist} ${album.name}', genius: true);
+        if (context.mounted) {
+          await showGeniusSearchDialog(
+            context,
+            client: client,
+            palette: palette,
+            initialQuery: '${album.artist} ${album.name}'.trim(),
+          );
+        }
       case 'refreshCover':
         client.clearCoverCache(ids);
         PaintingBinding.instance.imageCache.clear();

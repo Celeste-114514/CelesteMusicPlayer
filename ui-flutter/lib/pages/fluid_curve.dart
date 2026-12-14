@@ -123,20 +123,49 @@ extension _Curve on _Studio {
             }
             c.clipRect(Rect.fromLTWH(30, 14, w, h));
             if (style != 2 && spectrum.isNotEmpty) {
-              final step = w / spectrum.length,
-                  fill = Paint()..color = p.accent.withValues(alpha: .25);
+              final step = w / spectrum.length;
+              final barWidth = m.max(2.0, step * .74);
+              final fill = Paint()
+                ..shader = LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    p.accent.withValues(alpha: .46),
+                    p.accent.withValues(alpha: .16),
+                  ],
+                ).createShader(Rect.fromLTWH(30, 14, w, h));
+              final peakPaint = Paint()..color = p.accent.withValues(alpha: .72);
               final wave = Path()..moveTo(30, h + 14);
               for (final (i, a) in spectrum.indexed) {
-                final left = 30 + step * i, top = 14 + (1 - a) * h;
+                final left = 30 + step * i + (step - barWidth) * 0.5;
+                final top = 14 + (1 - a) * h;
+                final barH = (h + 14) - top;
                 if (style == 0) {
-                  for (double v = h + 14; v > top; v -= 5) {
-                    c.drawRect(Rect.fromLTWH(left, v - 4, step * .76, 3), fill);
+                  if (barH > 0.5) {
+                    c.drawRRect(
+                      RRect.fromRectAndCorners(
+                        Rect.fromLTWH(left, top, barWidth, barH),
+                        topLeft: const Radius.circular(2),
+                        topRight: const Radius.circular(2),
+                      ),
+                      fill,
+                    );
+                  }
+                  if (i < peaks.length && peaks[i] > 0.01) {
+                    final py = 14 + h * (1 - peaks[i]);
+                    c.drawRRect(
+                      RRect.fromRectAndRadius(
+                        Rect.fromLTWH(left, py - 1.5, barWidth, 2.2),
+                        const Radius.circular(1),
+                      ),
+                      peakPaint,
+                    );
                   }
                 } else {
                   wave.quadraticBezierTo(
-                      left,
+                      30 + step * i,
                       top,
-                      left + step / 2,
+                      30 + step * i + step / 2,
                       14 +
                           h *
                               (1 -
@@ -144,9 +173,13 @@ extension _Curve on _Studio {
                                           spectrum[m.min(
                                               i + 1, spectrum.length - 1)]) /
                                       2));
+                  if (i < peaks.length) {
+                    c.drawCircle(
+                        Offset(30 + step * i + step / 2, 14 + h * (1 - peaks[i])),
+                        1.2,
+                        Paint()..color = p.muted);
+                  }
                 }
-                c.drawCircle(Offset(left + step / 2, 14 + h * (1 - peaks[i])),
-                    1, Paint()..color = p.muted);
               }
               if (style == 1)
                 c.drawPath(

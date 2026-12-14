@@ -6,6 +6,7 @@ import 'dart:ui' show PointMode;
 import 'dart:async';
 import 'dart:math' as m;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import '../bridge/pipe_client.dart';
 import '../theme/symfonium_theme.dart';
 import '../widgets/artwork_generator.dart';
@@ -50,7 +51,8 @@ class FluidEqWorkbench extends StatefulWidget {
   State<FluidEqWorkbench> createState() => _Studio();
 }
 
-class _Studio extends State<FluidEqWorkbench> {
+class _Studio extends State<FluidEqWorkbench>
+    with SingleTickerProviderStateMixin {
   SymfoniumPalette get p => widget.palette;
   _Json data = {}, chain = {};
   List<_Json> get bands => (data['bands'] as List).cast<_Json>();
@@ -63,11 +65,14 @@ class _Studio extends State<FluidEqWorkbench> {
   bool inspector = true, polling = false, sending = false;
   final name = TextEditingController();
   Timer? timer;
+  Ticker? _ticker;
+  Duration _lastTick = Duration.zero;
   final pulse = ValueNotifier(0);
   final history = <double>[],
       levels = [-120.0, -120.0],
+      _targetLevels = [-120.0, -120.0],
       holds = [-120.0, -120.0];
-  List<double> spectrum = [], peaks = [], impulse = [];
+  List<double> spectrum = [], _targetSpectrum = [], peaks = [], impulse = [];
   double lufs = -120;
   _Json confirmed = {};
   void restore() {
@@ -93,9 +98,69 @@ class _Studio extends State<FluidEqWorkbench> {
   @override
   void dispose() {
     timer?.cancel();
+    _ticker?.dispose();
     pulse.dispose();
     name.dispose();
     super.dispose();
+  }
+
+  void _onTick(Duration elapsed) {
+    final dt = _lastTick == Duration.zero
+        ? (1.0 / 60.0)
+        : ((elapsed - _lastTick).inMicroseconds / 1e6).clamp(0.001, 0.05);
+    _lastTick = elapsed;
+
+    final attack = 1.0 - m.exp(-dt * 28.0);
+    final release = 1.0 - m.exp(-dt * 11.0);
+    final peakFall = dt * 0.28;
+    var changed = false;
+
+    for (int i = 0; i < 2; i++) {
+      final target = _targetLevels[i];
+      final k = target > levels[i] ? attack : release;
+      final next = levels[i] + (target - levels[i]) * k;
+      if ((next - levels[i]).abs() > 0.02) {
+        levels[i] = next;
+        changed = true;
+      }
+      final nextHold = m.max(levels[i], holds[i] - dt * 12.0);
+      if ((nextHold - holds[i]).abs() > 0.02) {
+        holds[i] = nextHold;
+        changed = true;
+      }
+    }
+
+    if (_targetSpectrum.isNotEmpty) {
+      if (spectrum.length != _targetSpectrum.length) {
+        spectrum = List<double>.from(_targetSpectrum);
+        peaks = List<double>.from(_targetSpectrum);
+        changed = true;
+      } else {
+        for (int i = 0; i < _targetSpectrum.length; i++) {
+          final target = _targetSpectrum[i];
+          final cur = spectrum[i];
+          final k = target > cur ? attack : release;
+          final next = cur + (target - cur) * k;
+          if ((next - cur).abs() > 0.0005) {
+            spectrum[i] = next;
+            changed = true;
+          }
+          final nextPeak = m.max(spectrum[i], peaks[i] - peakFall);
+          if ((nextPeak - peaks[i]).abs() > 0.0005) {
+            peaks[i] = nextPeak;
+            changed = true;
+          }
+        }
+      }
+    }
+
+    if (changed) {
+      pulse.value++;
+    } else {
+      // 柱状图与电平已平滑落位，自动暂停 Ticker（零空闲 CPU 占用且兼容 pumpAndSettle）
+      _ticker?.stop();
+      _lastTick = Duration.zero;
+    }
   }
 
   Future<_Json> request(_Json msg) => audioRequest(
@@ -135,7 +200,7 @@ class _Studio extends State<FluidEqWorkbench> {
           if (timer == null) {
             meter(result['meters'] ?? {});
             timer = Timer.periodic(
-                const Duration(milliseconds: 100), (_) => poll());
+                const Duration(milliseconds: 33), (_) => poll());
           }
         }
         switch (msg['operation']) {
@@ -211,20 +276,28 @@ class _Studio extends State<FluidEqWorkbench> {
 
   void meter(Map r) {
     for (int i = 0; i < 2; i++) {
-      levels[i] = studioDb(audioNumber(r[i == 0 ? 'peakL' : 'peakR']));
-      holds[i] = m.max(levels[i], holds[i] - .6);
+      _targetLevels[i] = studioDb(audioNumber(r[i == 0 ? 'peakL' : 'peakR']));
+      if (levels[i] <= -119.5) levels[i] = _targetLevels[i];
+      holds[i] = m.max(holds[i], _targetLevels[i]);
     }
-    history.add(m.pow(10, levels.reduce(m.max) / 20).toDouble());
+    history.add(m.pow(10, _targetLevels.reduce(m.max) / 20).toDouble());
     if (history.length > 30) history.removeAt(0);
     lufs = audioNumber(r['lufs'], -120);
-    spectrum = [
+    final incoming = <double>[
       for (final x in r['spectrum'] ?? [])
         ((studioDb(audioNumber(x)) + 80) / 80).clamp(0.0, 1.0)
     ];
-    peaks = [
-      for (int i = 0; i < spectrum.length; i++)
-        m.max(spectrum[i], i < peaks.length ? peaks[i] - .025 : 0.0)
-    ];
+    _targetSpectrum = incoming;
+    if (spectrum.length != incoming.length) {
+      spectrum = List<double>.from(incoming);
+      peaks = List<double>.from(incoming);
+    }
+    _ticker ??= createTicker(_onTick);
+    if (!_ticker!.isActive &&
+        (incoming.isNotEmpty || _targetLevels.any((v) => v > -119.5))) {
+      _lastTick = Duration.zero;
+      _ticker!.start();
+    }
     pulse.value++;
   }
 
@@ -308,12 +381,13 @@ class _Studio extends State<FluidEqWorkbench> {
                       button('重试', () => send('get')),
                       button('返回', () => widget.back?.call())
                     ])));
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Material(
         color: p.bg,
         child: DefaultTextStyle.merge(
             style: TextStyle(color: p.onBg, fontSize: 13),
             child: Padding(
-                padding: const EdgeInsets.all(8),
+                padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + bottomInset),
                 child: Column(spacing: 8, children: [
                   Row(children: [
                     if (widget.back != null)

@@ -6,6 +6,7 @@ import 'dsp_page.dart';
 import '../widgets/track_context_menu.dart';
 import '../widgets/artist_context_menu.dart';
 import '../widgets/album_context_menu.dart';
+import '../widgets/genius_search_dialog.dart';
 import 'package:flutter/material.dart';
 
 import '../bridge/pipe_client.dart';
@@ -202,32 +203,62 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
-                controller: _controller,
-                onChanged: (v) => setState(() => _query = v),
-                style: TextStyle(color: p.onBg, fontSize: 14),
-                decoration: InputDecoration(
-                  hintText: '搜索一下',
-                  hintStyle: TextStyle(color: p.muted, fontSize: 14),
-                  filled: true,
-                  fillColor: p.surfaceHigh,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                  suffixIcon: _query.isNotEmpty
-                      ? IconButton(
-                          onPressed: () {
-                            _controller.clear();
-                            setState(() => _query = '');
-                          },
-                          icon: Icon(Icons.close_rounded,
-                              color: p.muted, size: 18),
-                        )
-                      : null,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide.none,
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      onChanged: (v) => setState(() => _query = v),
+                      style: TextStyle(color: p.onBg, fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: '搜索一下',
+                        hintStyle: TextStyle(color: p.muted, fontSize: 14),
+                        filled: true,
+                        fillColor: p.surfaceHigh,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 12),
+                        suffixIcon: _query.isNotEmpty
+                            ? IconButton(
+                                onPressed: () {
+                                  _controller.clear();
+                                  setState(() => _query = '');
+                                },
+                                icon: Icon(Icons.close_rounded,
+                                    color: p.muted, size: 18),
+                              )
+                            : null,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      final q = _controller.text.trim();
+                      if (widget.client != null) {
+                        showGeniusSearchDialog(
+                          context,
+                          client: widget.client!,
+                          palette: p,
+                          initialQuery: q,
+                        );
+                      } else if (q.isNotEmpty) {
+                        openMusicSearch(q, genius: true);
+                      }
+                    },
+                    icon: const Icon(Icons.travel_explore_rounded, size: 18),
+                    label: const Text('Genius 搜索'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(22)),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               Wrap(

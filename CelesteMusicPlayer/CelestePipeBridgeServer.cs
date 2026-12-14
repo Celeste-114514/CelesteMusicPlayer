@@ -69,6 +69,13 @@ namespace CelesteMusicPlayer
             SendEnvelope(new { kind = "celeste.event", version = 1, @event = name, target });
         }
 
+        /// <summary>带数据载荷的事件推送（更新状态等）：信封与 PushEvent 一致，多一个 data 字段。</summary>
+        internal void PushEventData(string name, object data)
+        {
+            if (_disposed) return;
+            SendEnvelope(new { kind = "celeste.event", version = 1, @event = name, data });
+        }
+
         internal void Start()
         {
             if (_acceptLoop != null) return;
@@ -401,6 +408,18 @@ namespace CelesteMusicPlayer
                 case "settings":
                     return await RunOnUiAsync(() => _owner.WebSettingsAsync(msg, this)).ConfigureAwait(false);
 
+                case "update":
+                {
+                    // 直达命令：与 settings(operation:'update') 复用同一条 WebUpdateService 链路。
+                    var updateArgs = new Dictionary<string, object?>(StringComparer.Ordinal) { ["operation"] = "update" };
+                    if (msg.ValueKind == JsonValueKind.Object)
+                        foreach (JsonProperty prop in msg.EnumerateObject())
+                            if (prop.Name is not ("operation" or "kind" or "version" or "requestId" or "command"))
+                                updateArgs[prop.Name] = prop.Value;
+                    using JsonDocument updateDoc = JsonDocument.Parse(JsonSerializer.Serialize(updateArgs, JsonOptions));
+                    return await RunOnUiAsync(() => _owner.WebSettingsAsync(updateDoc.RootElement, this)).ConfigureAwait(false);
+                }
+
                 case "sources":
                     return await RunOnUiAsync(() => _owner.WebSourcesAsync(msg)).ConfigureAwait(false);
 
@@ -461,6 +480,9 @@ namespace CelesteMusicPlayer
 
                 case "diagnostics":
                     return await RunOnUiAsync(() => _owner.WebDiagnosticsAsync(msg)).ConfigureAwait(false);
+
+                case "genius":
+                    return await GeniusSearchService.HandleAsync(msg).ConfigureAwait(false);
 
                 case "shutdown":
                     return new { shuttingDown = true };
@@ -544,6 +566,7 @@ namespace CelesteMusicPlayer
                 var t = tracks[i];
                 string id = WebTrackIdentity.Of(t);
                 metaBatch.TryGetValue(t.FilePath ?? string.Empty, out var meta);
+                var stats = TryGetTrackStats(statsBatch, t);
                 trackDtos[i] = new
                 {
                     id,
@@ -561,7 +584,11 @@ namespace CelesteMusicPlayer
                     bits = meta?.BitsPerSample ?? 0,
                     sampleRate = meta?.SampleRate ?? 0,
                     bitrate = meta?.BitrateKbps ?? 0,
-                    isFavorite = IsTrackFavorite(statsBatch, t)
+                    isFavorite = stats?.IsFavorite ?? false,
+                    rating = stats != null && stats.Rating > 0 ? stats.Rating : t.Rating,
+                    playCount = stats?.PlayCount ?? 0,
+                    lastPlayedUtc = stats?.LastPlayedUtc?.ToString("O") ?? string.Empty,
+                    sourceName = t.SourceName ?? string.Empty
                 };
             }
 
@@ -575,16 +602,19 @@ namespace CelesteMusicPlayer
         }
 
         private static bool IsTrackFavorite(Dictionary<string, TrackStatsEntry> stats, PlaylistItem track)
+            => TryGetTrackStats(stats, track)?.IsFavorite ?? false;
+
+        private static TrackStatsEntry? TryGetTrackStats(Dictionary<string, TrackStatsEntry> stats, PlaylistItem track)
         {
             string key = track.PersistenceKey;
-            if (string.IsNullOrWhiteSpace(key)) return false;
+            if (string.IsNullOrWhiteSpace(key)) return null;
             try
             {
-                return stats.TryGetValue(Path.GetFullPath(key), out var entry) && entry.IsFavorite;
+                return stats.TryGetValue(Path.GetFullPath(key), out var entry) ? entry : null;
             }
             catch (ArgumentException)
             {
-                return false;
+                return null;
             }
         }
 

@@ -283,6 +283,13 @@ internal sealed class FluidEqService : IDisposable
                 Patch(effect,msg);
                 break;
             case "reset": next["current"] = s = Defaults(); break;
+            case "importConfig":
+                if (msg["config"] is not JsonObject config || config["format"]?.GetValue<string>() != "celeste-fluideq-v1"
+                    || config["settings"] is not JsonObject settings)
+                    throw new ArgumentException("无效的 FluidEQ 方案文件。");
+                next["current"] = s = settings.DeepClone().AsObject();
+                next.Remove("selectedPreset");
+                break;
             case "savePreset": presets[Name()] = s.DeepClone(); break;
             case "deletePreset":
                 if (!presets.Remove(Name())) throw new ArgumentException("预设不存在");
@@ -355,7 +362,7 @@ internal sealed class FluidEqService : IDisposable
         var bands = c.Curve.Bands.Where(b => b.Enabled)
             .Select(b => new { frequency = b.FrequencyHz, gainDb = b.GainDb, q = b.Q, enabled = true }).ToArray();
         if (op == "opraPreview")
-            return new { c.EqId, title, c.Author, c.Details, c.Curve.PreampDb, count = bands.Length, c.Warnings };
+            return new { c.EqId, title, c.Author, c.Details, c.Curve.PreampDb, count = bands.Length, c.Warnings, bands };
         if (op != "opraApply") throw new ArgumentException("未知 OPRA 操作");
         if (bands.Length == 0) throw new ArgumentException("曲线没有启用的频段");
         var result = (JsonObject)Execute(JsonSerializer.SerializeToElement(new {
@@ -372,6 +379,13 @@ internal sealed class FluidEqService : IDisposable
         {
             var msg = JsonNode.Parse(message.GetRawText())!.AsObject();
             string op = msg["operation"]?.GetValue<string>() ?? "get";
+            if (op == "exportConfig")
+            {
+                string? name = msg["name"]?.GetValue<string>();
+                var exported = name == null ? Current : state["presets"]![name]
+                    ?? throw new ArgumentException("预设不存在。");
+                return new { format = "celeste-fluideq-v1", settings = exported.DeepClone() };
+            }
             var sessions = new List<FluidEqService>();
             foreach (var w in Sessions) if (w.TryGetTarget(out var session)) sessions.Add(session);
             float[]? preview = null;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../bridge/pipe_client.dart';
 import '../models/library_models.dart';
 import 'celeste_dialog.dart';
 
@@ -213,13 +214,55 @@ class AudioStatusDialog extends StatelessWidget {
 }
 
 /// 关于 Celeste：标识、版本、桌面引擎简介与开源许可声明。
-class AboutCelesteDialog extends StatelessWidget {
+class AboutCelesteDialog extends StatefulWidget {
   final String? version;
-  const AboutCelesteDialog({super.key, this.version});
+  final CelestePipeClient? client;
+  final VoidCallback? onOpenUpdate;
+  const AboutCelesteDialog(
+      {super.key, this.version, this.client, this.onOpenUpdate});
+
+  @override
+  State<AboutCelesteDialog> createState() => _AboutCelesteDialogState();
+}
+
+class _AboutCelesteDialogState extends State<AboutCelesteDialog> {
+  bool _checking = false;
+  String? _summary;
+
+  Future<void> _check() async {
+    final client = widget.client;
+    if (client == null || _checking) return;
+    setState(() {
+      _checking = true;
+      _summary = null;
+    });
+    try {
+      final r = await client
+          .sendCommand('settings', {'operation': 'update', 'action': 'check'});
+      if (!mounted) return;
+      if (r['ok'] == true && r['data'] is Map) {
+        final d = Map<String, dynamic>.from(r['data'] as Map);
+        final latest = (d['latest'] ?? d['latestTag'] ?? '').toString();
+        final failed = d['stage'] == 'failed' || d['status'] == 'failed';
+        setState(() => _summary = failed
+            ? '检查失败：${d['error'] ?? '网络异常'}'
+            : d['hasUpdate'] == true && latest.isNotEmpty
+                ? '发现新版本 $latest，可到设置 → 关于与更新页下载安装。'
+                : '当前已是最新版本。');
+      } else {
+        setState(() => _summary = '检查失败：${r['error'] ?? '后台未连接'}');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _summary = '检查失败：$e');
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final version = widget.version;
     return CelesteDialog(
         title: '关于 Celeste',
         subtitle: 'Windows 桌面 HiFi 音乐播放器',
@@ -275,9 +318,32 @@ class AboutCelesteDialog extends StatelessWidget {
               '.NET（MIT）与 SQLite（公有领域）。'
               '界面设计参考 Symfonium 的 Material 3 布局思路，'
               '不包含其任何代码或资源。曲目版权归各自权利人所有。',
-              style: theme.textTheme.bodyMedium?.copyWith(height: 1.6))
+              style: theme.textTheme.bodyMedium?.copyWith(height: 1.6)),
+          if (_checking) ...[
+            const SizedBox(height: 14),
+            const LinearProgressIndicator(),
+          ],
+          if (_summary != null) ...[
+            const SizedBox(height: 12),
+            Text(_summary!,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.primary))
+          ]
         ]),
         actions: [
+          if (widget.onOpenUpdate != null)
+            TextButton.icon(
+                onPressed: () {
+                  Navigator.pop(context);
+                  widget.onOpenUpdate!();
+                },
+                icon: const Icon(Icons.system_update_alt_rounded, size: 17),
+                label: const Text('检查更新'))
+          else if (widget.client != null)
+            TextButton.icon(
+                onPressed: _checking ? null : _check,
+                icon: const Icon(Icons.system_update_alt_rounded, size: 17),
+                label: const Text('检查更新')),
           FilledButton(
               onPressed: () => Navigator.pop(context), child: const Text('关闭'))
         ]);

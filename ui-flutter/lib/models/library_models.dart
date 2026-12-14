@@ -15,6 +15,10 @@ class TrackItem {
   final int sampleRate;
   final int bitrate;
   final bool isFavorite;
+  final int rating;
+  final int playCount;
+  final String lastPlayedUtc;
+  final String sourceName;
 
   const TrackItem({
     required this.id,
@@ -33,6 +37,10 @@ class TrackItem {
     required this.sampleRate,
     required this.bitrate,
     this.isFavorite = false,
+    this.rating = 0,
+    this.playCount = 0,
+    this.lastPlayedUtc = '',
+    this.sourceName = '',
   });
 
   factory TrackItem.fromJson(Map<String, dynamic> j) {
@@ -44,8 +52,9 @@ class TrackItem {
       albumArtist: (j['albumArtist'] ?? '').toString(),
       duration: (j['duration'] as num?)?.toDouble() ?? 0.0,
       trackNumber: (j['trackNumber'] as num?)?.toInt() ?? 0,
-      discNumber:
-          (j['discNumber'] as num?)?.toInt() ?? (j['disc'] as num?)?.toInt() ?? 0,
+      discNumber: (j['discNumber'] as num?)?.toInt() ??
+          (j['disc'] as num?)?.toInt() ??
+          0,
       year: (j['year'] as num?)?.toInt() ?? 0,
       genre: (j['genre'] ?? '').toString(),
       filePath: (j['filePath'] ?? '').toString(),
@@ -54,10 +63,68 @@ class TrackItem {
       sampleRate: (j['sampleRate'] as num?)?.toInt() ?? 0,
       bitrate: (j['bitrate'] as num?)?.toInt() ?? 0,
       isFavorite: j['isFavorite'] == true || j['favorite'] == true,
+      rating: (j['rating'] as num?)?.toInt() ?? 0,
+      playCount: (j['playCount'] as num?)?.toInt() ?? 0,
+      lastPlayedUtc: (j['lastPlayedUtc'] ?? '').toString(),
+      sourceName: (j['sourceName'] ?? '').toString(),
     );
   }
 
   String get displayArtist => albumArtist.isNotEmpty ? albumArtist : artist;
+
+  static const _losslessCodecs = {
+    'FLAC',
+    'WAV',
+    'ALAC',
+    'APE',
+    'TTA',
+    'WV',
+    'WAVPACK',
+    'AIFF',
+    'AIF',
+    'PCM'
+  };
+  static const _lossyCodecs = {
+    'MP3',
+    'AAC',
+    'OGG',
+    'VORBIS',
+    'OPUS',
+    'M4A',
+    'WMA',
+    'MPC',
+    'MP4'
+  };
+
+  bool get isDsd {
+    final upper = codec.toUpperCase();
+    return upper.contains('DSD') ||
+        upper.contains('DSF') ||
+        upper.contains('DFF') ||
+        sampleRate >= 2822400;
+  }
+
+  bool get isLossless => isDsd || _losslessCodecs.contains(codec.toUpperCase());
+
+  bool get isHiRes =>
+      isDsd || (isLossless && (bits >= 24 || sampleRate > 48000));
+
+  String get qualityTier {
+    if (isDsd) return 'DSD 母带';
+    if (isHiRes) return 'Hi-Res 无损';
+    if (isLossless) return 'CD 无损';
+    if (_lossyCodecs.contains(codec.toUpperCase())) return '有损音频';
+    return '其他规格';
+  }
+
+  String get sampleRateLabel {
+    if (isDsd) return 'DSD';
+    if (sampleRate < 1000) return '未知采样率';
+    final khz = sampleRate / 1000.0;
+    final khzStr =
+        khz == khz.roundToDouble() ? '${khz.toInt()}' : khz.toStringAsFixed(1);
+    return '$khzStr kHz';
+  }
 
   String get qualityBadge {
     final parts = <String>[];
@@ -79,7 +146,9 @@ class TrackItem {
     if (codec.isNotEmpty) parts.add(codec.toUpperCase());
     if (bits > 0 && sampleRate > 0) {
       final khz = sampleRate / 1000.0;
-      final khzStr = khz == khz.roundToDouble() ? '${khz.toInt()}' : khz.toStringAsFixed(1);
+      final khzStr = khz == khz.roundToDouble()
+          ? '${khz.toInt()}'
+          : khz.toStringAsFixed(1);
       parts.add('$bits/$khzStr');
     }
     return parts.join(' · ');
@@ -128,6 +197,25 @@ class AlbumGroup {
     }
     return parts.join(' · ');
   }
+}
+
+/// 通用曲目/专辑子集分组：评分、音质、格式、采样率、年代、来源等多维分类共用。
+class TrackBucketGroup {
+  final String id;
+  final String name;
+  final String subtitle;
+  final String coverTrackId;
+  final List<TrackItem> tracks;
+  final List<AlbumGroup> albums;
+
+  const TrackBucketGroup({
+    required this.id,
+    required this.name,
+    this.subtitle = '',
+    required this.coverTrackId,
+    required this.tracks,
+    this.albums = const [],
+  });
 }
 
 /// 专辑内曲目统一排序：先碟号、再音轨号、最后标题，彻底解决多碟套装交错。
@@ -329,7 +417,9 @@ class LivePlaybackState {
   });
 
   factory LivePlaybackState.fromSnapshot(Map<String, dynamic> s) {
-    final track = s['track'] is Map ? Map<String, dynamic>.from(s['track'] as Map) : const <String, dynamic>{};
+    final track = s['track'] is Map
+        ? Map<String, dynamic>.from(s['track'] as Map)
+        : const <String, dynamic>{};
     final order = (s['playbackOrder'] ?? 'Sequential').toString();
     return LivePlaybackState(
       isPlaying: s['isPlaying'] == true || s['playing'] == true,
@@ -337,8 +427,10 @@ class LivePlaybackState {
       artist: (s['artist'] ?? track['artist'] ?? '').toString(),
       album: (s['album'] ?? track['album'] ?? '').toString(),
       trackId: (s['trackId'] ?? track['id'] ?? '').toString(),
-      positionSeconds: ((s['positionSeconds'] ?? s['position'] ?? 0) as num).toDouble(),
-      durationSeconds: ((s['durationSeconds'] ?? s['duration'] ?? 0) as num).toDouble(),
+      positionSeconds:
+          ((s['positionSeconds'] ?? s['position'] ?? 0) as num).toDouble(),
+      durationSeconds:
+          ((s['durationSeconds'] ?? s['duration'] ?? 0) as num).toDouble(),
       volume: ((s['volume'] ?? 100) as num).toDouble(),
       isFavorite: s['isFavorite'] == true || s['favorite'] == true,
       playbackOrder: order,
