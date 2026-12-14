@@ -1,4 +1,4 @@
-﻿<img src="CelesteMusicPlayer/Assets/AppIcon.png" alt="Celeste" width="84" />
+﻿<img src="CelesteMusicPlayer/Assets/AppIcon.ico" alt="Celeste" width="84" />
 
 # CelesteMusicPlayer
 
@@ -41,7 +41,7 @@
 - **全域详尽排序（直选下拉菜单 + 自动记忆）**：专辑（7 维）、艺术家（5 维）、全部曲目（9 维）、专辑详情（5 维）、艺术家详情（专辑/曲目双区独立排序）、流派（4 维）、搜索结果（7 维）全部支持点击直选排序维度与独立升降序翻转，自动持久化记忆。
 - **艺术家头像自定义**：满幅高清裁切（无内嵌方框），支持 **圆形 / 圆角方形 / 超椭圆 / 方形** 四种头像形状自由切换，支持自定义图片与四宫格/唱片叠层生成。
 - **Mp3tag 式双栏标签工作台**：批量编辑、文件名↔标签互填、正则替换、批量重命名、内嵌封面编辑与改动快照回滚。
-- **多协议网络曲库**：支持 WebDAV（PikPak / 群晖 / 坚果云等）及多源媒体库接入。
+- **多协议网络曲库**：多协议网络曲库：支持 WebDAV/百度网盘/Jellyfin/Emby/SMB/SSHFS/Subsonic多协议网络媒体来源
 
 ---
 
@@ -133,6 +133,19 @@ powershell -ExecutionPolicy Bypass -File tools\package-installers.ps1
 第三方组件（`native/echo-core/` 的 LGPL-3.0 内核、TagLibSharp 的 LGPL-2.1 等）各自保留原有许可，详见 [LICENSE](LICENSE)「第三方组件」小节。
 
 ---
+
+## 软件截图<img width="2560" height="1392" alt="QQ20261215-024702" src="https://github.com/user-attachments/assets/9f24d8ac-bd8f-4e5a-a002-31ba1d3fd9b9" />
+<img width="1983" height="1055" alt="QQ20261215-024213" src="https://github.com/user-attachments/assets/229fe1d5-32cf-4a10-acf6-523bd2c38aff" />
+<img width="1983" height="1055" alt="QQ20261215-024027" src="https://github.com/user-attachments/assets/d6675079-7cdc-4bfd-a66e-53640f5747c6" />
+<img width="1983" height="1055" alt="QQ20261215-024007" src="https://github.com/user-attachments/assets/ea194a9a-a634-4ba5-9de9-e14e8dae0e0f" />
+<img width="2245" height="1109" alt="QQ20261215-023816" src="https://github.com/user-attachments/assets/e5a1c3d0-838e-4182-abb3-bf9d3afe2f78" />
+<img width="2245" height="1109" alt="QQ20261215-023739" src="https://github.com/user-attachments/assets/9e20308e-0f05-4caf-983c-7ec627a8a6d5" />
+<img width="2245" height="1109" alt="QQ20261215-023717" src="https://github.com/user-attachments/assets/e8ba7925-2100-4bac-871f-1f2f5461f62f" />
+<img width="1280" height="720" alt="QQ20261215-022644" src="https://github.com/user-attachments/assets/0722ad68-75d8-4643-83b7-a43fca6579d3" />
+<img width="1280" height="720" alt="QQ20261215-022618" src="https://github.com/user-attachments/assets/3671058e-27cb-472f-808a-2f86e8aae47b" />
+<img width="1280" height="720" alt="QQ20261215-022509" src="https://github.com/user-attachments/assets/3397e0f8-c724-4470-8054-94acfc7c7323" />
+<img width="1280" height="720" alt="QQ20261215-022501" src="https://github.com/user-attachments/assets/ab32f20e-60ec-425d-ac9e-ed77448b6234" />
+
 
 ## 🙏 参考项目与致谢
 
