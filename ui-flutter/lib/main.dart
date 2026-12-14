@@ -422,6 +422,8 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       if (next.trackId.isNotEmpty && next.trackId != _lastColorTrackId) {
         _lastColorTrackId = next.trackId;
         _extractDynamicBarColor(next.trackId);
+        // 后台预热 1024px 高清封面，点开正在播放页时零等待直接显示。
+        _client.resolveCoverPath(next.trackId, size: 1024);
       }
       return;
     }
@@ -1431,13 +1433,13 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   Widget _buildBody(SymfoniumPalette p) {
     if (_connecting) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(color: p.accent),
-            const SizedBox(height: 16),
-            Text(_statusText, style: TextStyle(color: p.muted, fontSize: 13)),
-          ],
+        child: SizedBox(
+          width: 36,
+          height: 36,
+          child: CircularProgressIndicator(
+            color: p.accent,
+            strokeWidth: 3,
+          ),
         ),
       );
     }

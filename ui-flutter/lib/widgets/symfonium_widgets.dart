@@ -49,6 +49,8 @@ class _CoverImageState extends State<CoverImage> {
   @override
   void initState() {
     super.initState();
+    _path = widget.client
+        .peekCachedCoverPath(widget.trackId, preferredSize: widget.decodeSize);
     widget.client.coverChanges.addListener(_reloadCover);
     _load();
     UiProfileController.instance.addListener(_profileChanged);
@@ -81,6 +83,9 @@ class _CoverImageState extends State<CoverImage> {
         oldWidget.decodeSize != widget.decodeSize ||
         oldWidget.client != widget.client) {
       _loadedId = '';
+      final cached = widget.client.peekCachedCoverPath(widget.trackId,
+          preferredSize: widget.decodeSize);
+      if (cached != null) _path = cached;
       _load();
     }
   }
@@ -129,10 +134,10 @@ class _CoverImageState extends State<CoverImage> {
     if (_path != null && File(_path!).existsSync()) {
       content = Image.file(
         File(_path!),
-        key: ValueKey<String>('$_path|$_loadRevision'),
         width: widget.size ?? double.infinity,
         height: widget.size ?? double.infinity,
         fit: BoxFit.cover,
+        gaplessPlayback: true,
         cacheWidth: widget.decodeSize,
         filterQuality: FilterQuality.medium,
         errorBuilder: (_, __, ___) => _placeholder(),

@@ -170,6 +170,19 @@ class CelestePipeClient {
     );
   }
 
+  /// 同步读取已缓存的封面路径：优先精确尺寸，未命中时回退至任意已缓存尺寸，
+  /// 让正在播放页等高分辨率封面在首帧即可零闪烁展示，后台再无缝升级高清档。
+  String? peekCachedCoverPath(String trackId, {int preferredSize = 240}) {
+    if (trackId.isEmpty) return null;
+    final exact = _coverCache['$trackId|$preferredSize'];
+    if (exact != null && exact.isNotEmpty) return exact;
+    for (final s in const [1024, 480, 240]) {
+      final hit = _coverCache['$trackId|$s'];
+      if (hit != null && hit.isNotEmpty) return hit;
+    }
+    return null;
+  }
+
   Future<String?> resolveCoverPath(String trackId, {int size = 240}) {
     if (trackId.isEmpty) return Future.value(null);
     final key = '$trackId|$size';
