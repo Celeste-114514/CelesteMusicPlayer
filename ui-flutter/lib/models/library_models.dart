@@ -90,10 +90,8 @@ class TrackItem {
     'OGG',
     'VORBIS',
     'OPUS',
-    'M4A',
     'WMA',
     'MPC',
-    'MP4'
   };
 
   String get effectiveCodec {
@@ -118,15 +116,18 @@ class TrackItem {
 
   bool get isLossless => isDsd || _losslessCodecs.contains(effectiveCodec);
 
+  /// 严格 JAS Hi-Res Audio 行业标准：DSD，或无损编码且位深 ≥ 24-bit 且采样率 ≥ 96 kHz。
   bool get isHiRes =>
-      isDsd || (isLossless && (bits >= 24 || sampleRate > 48000));
+      isDsd || (isLossless && bits >= 24 && sampleRate >= 96000);
 
   String get qualityTier {
     if (isDsd) return 'DSD 母带';
     if (isHiRes) return 'Hi-Res 无损';
-    if (isLossless) return 'CD 无损';
+    if (isLossless && bits >= 24) return '24-bit 无损';
+    if (isLossless && bits > 0 && bits <= 16) return 'CD 无损';
+    if (isLossless) return '无损（待读取规格）';
     if (_lossyCodecs.contains(effectiveCodec)) return '有损音频';
-    return '其他规格';
+    return '待读取规格';
   }
 
   String get sampleRateLabel {

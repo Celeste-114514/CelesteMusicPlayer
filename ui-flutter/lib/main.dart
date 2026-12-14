@@ -1704,18 +1704,23 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     ];
   }
 
+  bool _isCompilationAlbum(AlbumGroup a) {
+    final lower = a.artist.trim().toLowerCase();
+    return lower == 'va' ||
+        lower == 'v.a.' ||
+        lower.contains('various') ||
+        lower.contains('群星') ||
+        lower.contains('合辑');
+  }
+
   List<TrackBucketGroup> _decadeGroups() {
     final map = <String, List<AlbumGroup>>{};
     for (final album in _albums) {
-      final label = album.year > 0 ? '${album.year ~/ 10 * 10}s' : '更早';
+      if (album.year <= 0) continue;
+      final label = '${album.year ~/ 10 * 10}s';
       map.putIfAbsent(label, () => []).add(album);
     }
-    final keys = map.keys.toList()
-      ..sort((a, b) {
-        if (a == '更早') return 1;
-        if (b == '更早') return -1;
-        return b.compareTo(a);
-      });
+    final keys = map.keys.toList()..sort((a, b) => b.compareTo(a));
     return [
       for (final key in keys)
         TrackBucketGroup(
@@ -1730,15 +1735,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   }
 
   Map<LibraryCategory, int> _libraryCounts() {
-    final comp = _albums.where((a) {
-      final lower = a.artist.toLowerCase();
-      return lower.contains('various') ||
-          lower.contains('群星') ||
-          lower.contains('合辑');
-    }).length;
-    final multiArtist = _albums
-        .where((a) => a.tracks.map((t) => t.artist).toSet().length > 2)
-        .length;
+    final comp = _albums.where(_isCompilationAlbum).length;
     return {
       LibraryCategory.albums: _albums.length,
       LibraryCategory.albumArtists: _albumArtists.length,
@@ -1758,11 +1755,14 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           .where((c) => c.isNotEmpty)
           .toSet()
           .length,
-      LibraryCategory.sampleRates:
-          _tracks.map((t) => t.sampleRateLabel).toSet().length,
+      LibraryCategory.sampleRates: _tracks
+          .where((t) => t.isDsd || t.sampleRate >= 1000)
+          .map((t) => t.sampleRateLabel)
+          .toSet()
+          .length,
       LibraryCategory.years: _years.length,
       LibraryCategory.decades: _decadeGroups().length,
-      LibraryCategory.compilations: comp > 0 ? comp : multiArtist,
+      LibraryCategory.compilations: comp,
       LibraryCategory.sources: _tracks
           .map((t) => t.sourceName.isEmpty ? '本地音乐' : t.sourceName)
           .toSet()
@@ -1888,21 +1888,11 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           },
         );
       case LibraryCategory.compilations:
-        final comp = _albums.where((a) {
-          final lower = a.artist.toLowerCase();
-          return lower.contains('various') ||
-              lower.contains('群星') ||
-              lower.contains('合辑');
-        }).toList();
+        final comp = _albums.where(_isCompilationAlbum).toList();
         return AlbumsGridPage(
           palette: p,
           client: _client,
-          albums: comp.isNotEmpty
-              ? comp
-              : _albums
-                  .where(
-                      (a) => a.tracks.map((t) => t.artist).toSet().length > 2)
-                  .toList(),
+          albums: comp,
           title: '合辑',
           onBack: _popPage,
           onOpenAlbum: (al) => _pushPage(_AlbumDetailRoute(al)),
@@ -1948,14 +1938,20 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       case LibraryCategory.hiRes:
         final buckets = <String, List<TrackItem>>{};
         for (final t in _tracks) {
+          if (!t.isLossless) continue;
           buckets.putIfAbsent(t.qualityTier, () => []).add(t);
         }
         return _trackBucketPage(
             p,
             'Hi-Res / 无损',
             Icons.high_quality_rounded,
-            _trackBuckets(buckets,
-                order: const ['DSD 母带', 'Hi-Res 无损', 'CD 无损', '有损音频', '其他规格']));
+            _trackBuckets(buckets, order: const [
+              'DSD 母带',
+              'Hi-Res 无损',
+              '24-bit 无损',
+              'CD 无损',
+              '无损（待读取规格）',
+            ]));
       case LibraryCategory.formats:
         final buckets = <String, List<TrackItem>>{};
         for (final t in _tracks) {
