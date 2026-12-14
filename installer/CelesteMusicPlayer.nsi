@@ -5,7 +5,9 @@
 ; APP_VERSION / PUBLISH_DIR / OUTFILE / VARIANT 由 tools\package-installers.ps1
 ; 通过 makensis -D 传入（脚本内不再硬编码路径与版本号，换机器/换版本无需改脚本）。
 !define APP_NAME "CelesteMusicPlayer"
-!define APP_EXE "CelesteMusicPlayer.exe"
+!define APP_EXE "celeste_ui.exe"
+!define APP_BACKEND_EXE "CelesteMusicPlayer.exe"
+!define APP_ICON_REL "Assets\AppIcon.ico"
 !define APP_GUID "{F0C207C6-BD8C-4D7A-9127-F1B67F17E65B}"
 !define REG_UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
 !define REG_RUN "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -81,8 +83,9 @@ FunctionEnd
 Section "播放器主程序（必需）" SEC_APP
   SectionIn RO
 
-  ; 更新场景：先关闭正在运行的旧版本，释放 CelesteMusicPlayer.exe 文件锁，否则覆盖更新会失败
-  ExecWait 'taskkill /F /IM CelesteMusicPlayer.exe'
+  ; 更新场景：先关闭正在运行的旧版本（Flutter 前端与 C# 后台），释放文件锁，否则覆盖更新会失败
+  ExecWait 'taskkill /F /IM ${APP_EXE}'
+  ExecWait 'taskkill /F /IM ${APP_BACKEND_EXE}'
   Sleep 1000
 
   ; 从自包含版转为框架依赖版时，NSIS 的覆盖安装不会删除旧文件。
@@ -107,7 +110,7 @@ Section "播放器主程序（必需）" SEC_APP
   WriteRegStr HKCU "${REG_UNINST}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKCU "${REG_UNINST}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "${REG_UNINST}" "Publisher" "${APP_NAME}"
-  WriteRegStr HKCU "${REG_UNINST}" "DisplayIcon" "$INSTDIR\${APP_EXE}"
+  WriteRegStr HKCU "${REG_UNINST}" "DisplayIcon" "$INSTDIR\${APP_ICON_REL}"
   WriteRegStr HKCU "${REG_UNINST}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKCU "${REG_UNINST}" "InstallLocation" "$INSTDIR"
   WriteRegDWORD HKCU "${REG_UNINST}" "NoModify" 1
@@ -116,12 +119,12 @@ Section "播放器主程序（必需）" SEC_APP
 SectionEnd
 
 Section "创建桌面快捷方式" SEC_DESKTOP
-  CreateShortCut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  CreateShortCut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_ICON_REL}" 0
 SectionEnd
 
 Section "创建开始菜单快捷方式" SEC_STARTMENU
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
-  CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_ICON_REL}" 0
   CreateShortCut "$SMPROGRAMS\${APP_NAME}\卸载 ${APP_NAME}.lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0
 SectionEnd
 
@@ -140,7 +143,8 @@ SectionEnd
 ; ---------- Uninstall ----------
 Section "Uninstall"
   ; 卸载前先关闭可能仍在运行的程序，避免文件占用导致残留
-  ExecWait 'taskkill /F /IM CelesteMusicPlayer.exe'
+  ExecWait 'taskkill /F /IM ${APP_EXE}'
+  ExecWait 'taskkill /F /IM ${APP_BACKEND_EXE}'
   Sleep 500
 
   ; 询问是否删除用户数据（仅在 GUI 交互模式弹出；静默 /S 卸载自动保留数据）

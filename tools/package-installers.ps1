@@ -33,6 +33,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $mainCsproj = Join-Path $repo 'CelesteMusicPlayer\CelesteMusicPlayer.csproj'
 $nsi = Join-Path $repo 'installer\CelesteMusicPlayer.nsi'
+$flutterReleaseDir = Join-Path $repo 'ui-flutter\build\windows\x64\runner\Release'
 $outDir = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $repo $OutDir }
 
 function Get-Makensis {
@@ -45,6 +46,16 @@ function Get-Makensis {
     )
     foreach ($c in $candidates) { if (Test-Path $c) { return $c } }
     throw '找不到 makensis.exe，请先安装 NSIS 3：https://nsis.sourceforge.io/'
+}
+
+function Merge-FlutterFrontend {
+    param([string] $Dir)
+    if (-not (Test-Path -LiteralPath (Join-Path $flutterReleaseDir 'celeste_ui.exe'))) {
+        Write-Host '  [提示] 未找到 ui-flutter Release 产物，跳过合并 Flutter 前端（CI 纯 .NET 环境兼容）'
+        return
+    }
+    Copy-Item -Path (Join-Path $flutterReleaseDir '*') -Destination $Dir -Recurse -Force
+    Write-Host "  [合并] 已将 Flutter Windows Release 前端并入 $Dir"
 }
 
 function Remove-PublishNoise {
@@ -107,6 +118,7 @@ if (-not $SkipFrameworkDep) {
             '-p:EnableSourceControlManagerQueries=false',
             '-o', $publishFd)
     }
+    Merge-FlutterFrontend $publishFd
     Remove-PublishNoise $publishFd
     $fdOut = Join-Path $outDir "CelesteMusicPlayer-Setup-$Version.exe"
     Invoke-Step 'makensis 框架依赖安装包' $makensis @(
@@ -128,6 +140,7 @@ if (-not $SkipSelfContained) {
             '-p:EnableSourceControlManagerQueries=false',
             '-o', $publishSc)
     }
+    Merge-FlutterFrontend $publishSc
     Remove-PublishNoise $publishSc
     $scOut = Join-Path $outDir "CelesteMusicPlayer-Setup-SC-$Version.exe"
     Invoke-Step 'makensis 自包含安装包' $makensis @(
