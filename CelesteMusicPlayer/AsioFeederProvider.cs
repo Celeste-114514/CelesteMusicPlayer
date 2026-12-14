@@ -34,11 +34,11 @@ namespace CelesteMusicPlayer
         private const int MaxRingBytes = 64 << 20;         // ring 至多 64MB（防御高采样率爆内存）
         private const int RingDefaultSeconds = 4;          // 库存容量（秒）
         private const int TargetDefaultSeconds = 1;        // 目标水位（秒）：低于它 feeder 就补货
-        private const int StagingBytes = 1 << 18;          // feeder 单次从源索取的字节（256KB）
+        private const int StagingBytes = 1 << 14;          // feeder 单次从源索取的字节上限（16KB，动态按 ~20ms 块喂料，保证实时频谱 ~50Hz 流畅刷新且维持 4 秒大缓存）
         private const int FeederJoinTimeoutMs = 800;       // 停/重置 feeder 的等待上限
         private const int PrefillWaitMaxMs = 2000;         // 起播预填等待上限
         private const int ResetPrefillMaxMs = 250;         // seek 后预填等待上限（不能卡 UI）
-        private const int IdlePollMs = 40;                 // feeder 空闲轮询（事件以外的保险丝）
+        private const int IdlePollMs = 15;                 // feeder 空闲轮询（15ms 保险丝，实时跟进水位）
 
         private IWaveProvider _source;
         private readonly byte[] _ring;
@@ -112,7 +112,10 @@ namespace CelesteMusicPlayer
             target = (target + _blockAlign - 1) / _blockAlign * _blockAlign;
             _targetBytes = (int)target;
             _ring = new byte[_capacity];
-            _staging = new byte[Math.Min(StagingBytes, _capacity)];
+            // 动态按 ~20ms 粒度分块喂料（保持 4s ring 安全库存的同时，让下游 DSP / 实时频谱以 ~50Hz 持续刷新而非 1s 一跳）
+            int chunk = (int)Math.Clamp(bps / 50, 4096, Math.Max(StagingBytes, 32768));
+            chunk = Math.Max(_blockAlign, chunk - (chunk % _blockAlign));
+            _staging = new byte[Math.Min(chunk, _capacity)];
         }
 
         public WaveFormat WaveFormat { get; }

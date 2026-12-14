@@ -24,9 +24,9 @@ namespace CelesteMusicPlayer
     /// </summary>
     internal sealed class NativeCoreOutput : IExclusiveOutput
     {
-        // feeder 每次灌入的帧数。与 ECHO 核心同口径（4096 帧/块：44.1k ≈93ms，96k ≈43ms）；
+        // feeder 每次灌入的帧数（1024 帧/块：44.1k ≈23ms、96k ≈11ms，保证实时频谱 ~45-50Hz 顺滑刷新）；
         // ring 常备 1.5s 存货，块越小背压越平滑、P/Invoke 次数略多（开销可忽略）。
-        private const int ChunkFrames = 4096;
+        private const int ChunkFrames = 1024;
 
         // 起播预填周期数：prime 用掉 1 个，其余留给 feeder 启动/JIT 窗口（I 轮实机：
         // 1 周期裕量下开播瞬间 ring 见底 4096 帧）。硬顶 1.2s 防超 ring 容量卡死 Init。
