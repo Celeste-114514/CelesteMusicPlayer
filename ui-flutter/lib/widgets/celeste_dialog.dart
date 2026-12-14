@@ -23,6 +23,7 @@ class CelesteDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final profile = UiProfileController.instance.profile;
+    final solid = profile.surfaceMaterial == 'solid';
     final p = SymfoniumPalette.fromProfile(profile, theme.brightness,
         dynamicCoverSeed: theme.colorScheme.primary);
     final radius = BorderRadius.circular(profile.cornerRadius);
@@ -34,10 +35,12 @@ class CelesteDialog extends StatelessWidget {
         child: ProfileMaterial(
             color: p.surfaceHigh,
             borderRadius: radius,
+            elevated: !solid,
             child: DecoratedBox(
                 position: DecorationPosition.foreground,
                 decoration: BoxDecoration(
-                    borderRadius: radius, border: Border.all(color: p.border)),
+                    borderRadius: radius,
+                    border: solid ? Border.all(color: p.border) : null),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Padding(
                       padding: const EdgeInsets.fromLTRB(20, 14, 12, 14),

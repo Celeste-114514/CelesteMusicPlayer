@@ -25,6 +25,7 @@ import 'theme/smooth_scroll.dart';
 import 'theme/symfonium_theme.dart';
 import 'widgets/symfonium_widgets.dart';
 import 'widgets/auxiliary_dialogs.dart';
+import 'widgets/profile_material.dart';
 import 'window/window_controls.dart';
 
 Future<void> main() async {
@@ -747,7 +748,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       p.scheme!.onPrimary, p.tonal, p.tonalText
     ].map((c) => c.toARGB32() & 0xffffff).toList();
     final fontName = switch (profile.fontFamilyChoice) {
-      'sans' => 'Segoe UI Variable',
+      'sans' => 'Segoe UI',
       'geometric' => 'Bahnschrift',
       'mono' => 'Consolas',
       _ => 'Microsoft YaHei UI',
@@ -849,73 +850,108 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                               ],
                             ),
                             Expanded(
-                              child: CelestePageSwitcher(
-                                kind: _transitionKind,
-                                child: KeyedSubtree(
-                                  key: ValueKey<String>(_currentRouteKey()),
-                                  child: TrackMenuScope(
-                                      tracks: _tracks,
-                                      onTags: (tracks) =>
-                                          _pushPage(_TagEditorRoute(tracks)),
-                                      onArtist: _openArtistByName,
-                                      onAlbum: (a) =>
-                                          _pushPage(_AlbumDetailRoute(a)),
-                                      child: _buildBody(p)),
-                                ),
+                              child: Stack(
+                                children: [
+                                  Positioned.fill(
+                                    child: MediaQuery(
+                                      data: MediaQuery.of(context).copyWith(
+                                        padding: MediaQuery.of(context)
+                                            .padding
+                                            .copyWith(
+                                              bottom: MediaQuery.of(context)
+                                                      .padding
+                                                      .bottom +
+                                                  (profile.miniBarLayout ==
+                                                          'symfoniumCompact'
+                                                      ? 76.0
+                                                      : 94.0),
+                                            ),
+                                      ),
+                                      child: CelestePageSwitcher(
+                                        kind: _transitionKind,
+                                        child: KeyedSubtree(
+                                          key: ValueKey<String>(
+                                              _currentRouteKey()),
+                                          child: TrackMenuScope(
+                                              tracks: _tracks,
+                                              onTags: (tracks) => _pushPage(
+                                                  _TagEditorRoute(tracks)),
+                                              onArtist: _openArtistByName,
+                                              onAlbum: (a) => _pushPage(
+                                                  _AlbumDetailRoute(a)),
+                                              child: _buildBody(p)),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    child: SymfoniumFloatingBar(
+                                      floating: profile.miniBarFloating,
+                                      cornerRadius: profile.miniBarCornerRadius,
+                                      layout: profile.miniBarLayout,
+                                      marginH: profile.miniBarMarginH,
+                                      progressStyle:
+                                          profile.miniBarProgressStyle,
+                                      palette: p,
+                                      client: _client,
+                                      playback: _playback,
+                                      dynamicBarFill: _dynamicBarFill,
+                                      dynamicBarAccent: _dynamicBarAccent,
+                                      onTogglePlay: () =>
+                                          _client.sendCommand('togglePlay'),
+                                      onPrevious: () =>
+                                          _client.sendCommand('previous'),
+                                      onNext: () => _client.sendCommand('next'),
+                                      onToggleFavorite: () =>
+                                          _client.sendCommand('favorite'),
+                                      onOpenQueue: () => setState(() =>
+                                          _showQueueDrawer =
+                                              !_showQueueDrawer),
+                                      onOpenNowPlaying: () => setState(
+                                          () => _showNowPlaying = true),
+                                      onCycleOrder: (order) => _client
+                                          .sendCommand('setPlaybackOrder',
+                                              {'order': order}),
+                                      onOpenDsp: () => _switchTab(4),
+                                      qualityLabel:
+                                          profile.showAudioQualityBadge
+                                              ? _tracks
+                                                  .where((t) =>
+                                                      t.id ==
+                                                      _playback.trackId)
+                                                  .firstOrNull
+                                                  ?.qualityBadge
+                                              : null,
+                                      onOpenAudioStatus: _showAudioStatus,
+                                      onSeekSeconds: (sec) => _client
+                                          .sendCommand(
+                                              'seek', {'seconds': sec}),
+                                      onVolumeChanged: (v) {
+                                        setState(() {
+                                          _playback = LivePlaybackState(
+                                            isPlaying: _playback.isPlaying,
+                                            title: _playback.title,
+                                            artist: _playback.artist,
+                                            album: _playback.album,
+                                            trackId: _playback.trackId,
+                                            positionSeconds:
+                                                _playback.positionSeconds,
+                                            durationSeconds:
+                                                _playback.durationSeconds,
+                                            volume: v,
+                                            isFavorite: _playback.isFavorite,
+                                          );
+                                        });
+                                        _client.sendCommand('setVolume',
+                                            {'volume': v.round()});
+                                      },
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                            SymfoniumFloatingBar(
-                              floating: profile.miniBarFloating,
-                              cornerRadius: profile.miniBarCornerRadius,
-                              layout: profile.miniBarLayout,
-                              marginH: profile.miniBarMarginH,
-                              progressStyle: profile.miniBarProgressStyle,
-                              palette: p,
-                              client: _client,
-                              playback: _playback,
-                              dynamicBarFill: _dynamicBarFill,
-                              dynamicBarAccent: _dynamicBarAccent,
-                              onTogglePlay: () =>
-                                  _client.sendCommand('togglePlay'),
-                              onPrevious: () => _client.sendCommand('previous'),
-                              onNext: () => _client.sendCommand('next'),
-                              onToggleFavorite: () =>
-                                  _client.sendCommand('favorite'),
-                              onOpenQueue: () => setState(
-                                  () => _showQueueDrawer = !_showQueueDrawer),
-                              onOpenNowPlaying: () =>
-                                  setState(() => _showNowPlaying = true),
-                              onCycleOrder: (order) => _client
-                                  .sendCommand('setPlaybackOrder',
-                                      {'order': order}),
-                              onOpenDsp: () => _switchTab(4),
-                              qualityLabel: profile.showAudioQualityBadge
-                                  ? _tracks
-                                      .where(
-                                          (t) => t.id == _playback.trackId)
-                                      .firstOrNull
-                                      ?.qualityBadge
-                                  : null,
-                              onOpenAudioStatus: _showAudioStatus,
-                              onSeekSeconds: (sec) =>
-                                  _client.sendCommand('seek', {'seconds': sec}),
-                              onVolumeChanged: (v) {
-                                setState(() {
-                                  _playback = LivePlaybackState(
-                                    isPlaying: _playback.isPlaying,
-                                    title: _playback.title,
-                                    artist: _playback.artist,
-                                    album: _playback.album,
-                                    trackId: _playback.trackId,
-                                    positionSeconds: _playback.positionSeconds,
-                                    durationSeconds: _playback.durationSeconds,
-                                    volume: v,
-                                    isFavorite: _playback.isFavorite,
-                                  );
-                                });
-                                _client.sendCommand(
-                                    'setVolume', {'volume': v.round()});
-                              },
                             ),
                           ],
                         ),
@@ -1019,9 +1055,11 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                     curve: _showQueueDrawer
                         ? CelesteMotion.emphasizedDecel
                         : CelesteMotion.emphasizedAccel,
-                    top: 34,
-                    bottom: 0,
-                    right: _showQueueDrawer ? 0 : -410,
+                    top: profile.surfaceMaterial == 'solid' ? 34 : 42,
+                    bottom: profile.surfaceMaterial == 'solid' ? 0 : 96,
+                    right: _showQueueDrawer
+                        ? (profile.surfaceMaterial == 'solid' ? 0 : 12)
+                        : -410,
                     child: _showQueueDrawer
                         ? QueueDrawerPanel(
                             palette: p,
@@ -1060,6 +1098,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   }
 
   Widget _buildLeftRail(SymfoniumPalette p) {
+    final material = UiProfileController.instance.profile.surfaceMaterial;
     final icons = {
       'home': Icons.home_outlined,
       'library': Icons.library_music_outlined,
@@ -1101,27 +1140,31 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       final isTagsSelected =
           id == 'tags' && _pageStack.isNotEmpty && _pageStack.last is _TagEditorRoute;
       final selected = isTabSelected || isTagsSelected;
+      final button = IconButton(
+          tooltip: navigationLabels[id],
+          style: IconButton.styleFrom(
+              backgroundColor: selected && material == 'solid'
+                  ? p.tonal
+                  : Colors.transparent),
+          onPressed: () => open(id),
+          icon: Icon(icons[id],
+              color: selected ? p.onBg : p.accent));
       return Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
-          child: IconButton(
-              tooltip: navigationLabels[id],
-              style: IconButton.styleFrom(
-                  backgroundColor: selected ? p.tonal : Colors.transparent),
-              onPressed: () => open(id),
-              icon: Icon(icons[id],
-                  color: selected ? p.onBg : p.accent)));
+          child: selected && material != 'solid'
+              ? ProfileMaterial(
+                  color: p.tonal,
+                  borderRadius: BorderRadius.circular(14),
+                  interactive: true,
+                  child: button)
+              : button);
     }
 
     final topItems = UiProfileController.instance.profile.navItems
         .where((id) => id != 'settings' && id != 'tags')
         .toList();
 
-    return Container(
-        width: 64,
-        height: double.infinity,
-        color: p.rail,
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Column(children: [
+    final rail = Column(children: [
           GestureDetector(
             behavior: HitTestBehavior.translucent,
             onPanStart: (_) => CelesteWindowControls.startDrag(),
@@ -1138,7 +1181,23 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
               p, _navIndex == 4 && _pageStack.isEmpty, () => _switchTab(4)),
           railIcon('tags'),
           railIcon('settings'),
-        ]));
+        ]);
+    if (material != 'solid') {
+      return SizedBox(
+          width: 64,
+          height: double.infinity,
+          child: ProfileMaterial(
+              color: p.rail,
+              borderRadius: BorderRadius.zero,
+              child: Padding(
+                  padding: const EdgeInsets.only(bottom: 12), child: rail)));
+    }
+    return Container(
+        width: 64,
+        height: double.infinity,
+        color: p.rail,
+        padding: const EdgeInsets.only(bottom: 12),
+        child: rail);
   }
 
   Widget _buildBody(SymfoniumPalette p) {

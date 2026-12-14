@@ -6,15 +6,16 @@ import '../models/ui_profile.dart';
 
 /// 参照 BiliPai 液态玻璃 / 磨砂光学模型构建的统一材质容器：
 /// - solid：纯净高对比 Material 3 实心表面
-/// - frosted：高模糊度（16~26px）+ 柔和磨砂底色 + 细腻顶部柔光边
-/// - liquidGlass：低模糊高透（3~10px，保留背景内容清晰折射感）+ 背景饱和度提振（Vibrancy）
-///   + 顶部/左上高光镜面折射边 + 极细棱镜色散光晕 + 内阴影纵深感 + 自适应可读性保护底色
+/// - frosted：高模糊度柔焦 + 柔和磨砂底色 + 细腻顶部柔光边
+/// - liquidGlass：BiliPai 级晶莹柔焦（10~34px）+ 高明度通透底 + 饱和度提振（Vibrancy）
+///   + 锐利银白镜面折射边 + 克制冷银蓝内光晕 + 可选悬浮阴影（elevated）
 class ProfileMaterial extends StatelessWidget {
   final Widget child;
   final Color color;
   final BorderRadius borderRadius;
   final String? surfaceModeOverride;
   final bool interactive;
+  final bool elevated;
 
   const ProfileMaterial({
     super.key,
@@ -23,17 +24,19 @@ class ProfileMaterial extends StatelessWidget {
     this.borderRadius = const BorderRadius.all(Radius.circular(16)),
     this.surfaceModeOverride,
     this.interactive = false,
+    this.elevated = false,
   });
 
-  static List<double> _saturationMatrix(double sat) {
+  static List<double> _saturationMatrix(double sat, [double brightnessLift = 0]) {
     final inv = 1.0 - sat;
     final r = 0.2126 * inv;
     final g = 0.7152 * inv;
     final b = 0.0722 * inv;
+    final lift = brightnessLift * 255.0;
     return <double>[
-      r + sat, g, b, 0, 0,
-      r, g + sat, b, 0, 0,
-      r, g, b + sat, 0, 0,
+      r + sat, g, b, 0, lift,
+      r, g + sat, b, 0, lift,
+      r, g, b + sat, 0, lift,
       0, 0, 0, 1, 0,
     ];
   }
@@ -56,30 +59,34 @@ class ProfileMaterial extends StatelessWidget {
     final highlightNorm = (profile.glassHighlight / 100.0).clamp(0.0, 1.0);
     final glassPreset = profile.glassStyle; // clear | balanced | frosted
 
-    // BiliPai 光学核心：液态玻璃保持较低模糊让背后画面产生晶莹透射，磨砂采用大半径柔焦
+    // BiliPai 光学核心：液态玻璃用中大半径柔焦产生晶莹水彩虚化，背景色块与封面轮廓依然灵动可见
     final double sigma = glass
         ? switch (glassPreset) {
-            'clear' => 3.5 + blurNorm * 4.5,
-            'frosted' => 11.0 + blurNorm * 10.0,
-            _ => 5.5 + blurNorm * 7.5,
+            'clear' => 10.0 + blurNorm * 8.0,
+            'frosted' => 20.0 + blurNorm * 14.0,
+            _ => 14.0 + blurNorm * 12.0,
           }
         : 12.0 + blurNorm * 14.0;
 
-    // 浅色模式文字为深色，需要更高白色可读性保护底色；深色模式保留轻遮透明度防变死板黑块
-    final double baseAlpha = glass
+    // 通透感核心：深色模式大幅降低遮罩不透明度，让封面与页面内容真正透过玻璃折射；
+    // 浅色模式文字为深色，保留更高白色可读性保护底色
+    final double surfaceAlpha = glass
         ? (isDark
-            ? (interactive ? 0.24 : 0.36) + tintNorm * 0.30
-            : 0.56 + tintNorm * 0.28)
-        : (isDark ? 0.52 + tintNorm * 0.34 : 0.66 + tintNorm * 0.24);
-    final surfaceAlpha = baseAlpha.clamp(0.18, 0.92);
+            ? ((interactive ? 0.16 : 0.22) + tintNorm * 0.20).clamp(0.14, 0.46)
+            : (0.46 + tintNorm * 0.24).clamp(0.42, 0.78))
+        : (isDark
+            ? ((interactive ? 0.36 : 0.44) + tintNorm * 0.26).clamp(0.32, 0.76)
+            : (0.58 + tintNorm * 0.22).clamp(0.18, 0.92));
 
     final double saturation = glass
-        ? (glassPreset == 'clear' ? 1.32 : 1.22)
-        : 1.12;
+        ? (isDark ? 1.42 : (glassPreset == 'clear' ? 1.32 : 1.22))
+        : (isDark ? 1.18 : 1.12);
+    // 深色模式微量提亮，避免暗色封面透过玻璃后变死黑
+    final double brightnessLift = isDark ? (glass ? 0.045 : 0.02) : 0.0;
 
     final filter = ImageFilter.compose(
       outer: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-      inner: ColorFilter.matrix(_saturationMatrix(saturation)),
+      inner: ColorFilter.matrix(_saturationMatrix(saturation, brightnessLift)),
     );
 
     final accent = Theme.of(context).colorScheme.primary;
@@ -87,7 +94,7 @@ class ProfileMaterial extends StatelessWidget {
         ? Color.lerp(color, Colors.white, glass ? 0.05 : 0.03)!
         : Color.lerp(color, Colors.white, glass ? 0.42 : 0.25)!;
 
-    return ClipRRect(
+    final Widget surface = ClipRRect(
       borderRadius: borderRadius,
       child: BackdropFilter(
         filter: filter,
@@ -129,10 +136,25 @@ class ProfileMaterial extends StatelessWidget {
         ),
       ),
     );
+    if (!elevated) return surface;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.34 : 0.14),
+            blurRadius: glass ? 28 : 20,
+            spreadRadius: -2,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: surface,
+    );
   }
 }
 
-/// BiliPai 液态玻璃双层镜面折射边 + 极细棱镜色散光晕 + 柔和内阴影描边。
+/// BiliPai 液态玻璃锐利银白镜面折射边 + 克制冷银蓝内光晕 + 顶部柔和内光弧。
 class _BiliPaiGlassRimPainter extends CustomPainter {
   final BorderRadius borderRadius;
   final bool isLiquidGlass;
@@ -156,23 +178,21 @@ class _BiliPaiGlassRimPainter extends CustomPainter {
     final rect = Offset.zero & size;
     final outerRRect = borderRadius.toRRect(rect).deflate(0.6);
 
-    // 1. 顶部-左上镜面高光渐变描边（模拟玻璃倒角受光）
+    // 1. 左上锐利清亮的银白镜面折射边：左上高光 -> 侧面收敛 -> 底部微反光
     final rimPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = isLiquidGlass ? 1.25 : 0.9
+      ..strokeWidth = isLiquidGlass ? 1.15 : 0.9
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: isLiquidGlass
             ? [
                 Colors.white.withValues(
-                    alpha: (isDark ? 0.52 : 0.85) * highlightStrength),
+                    alpha: (isDark ? 0.62 : 0.85) * highlightStrength),
                 Colors.white.withValues(
-                    alpha: (isDark ? 0.14 : 0.28) * highlightStrength),
-                accentColor.withValues(
-                    alpha: (isDark ? 0.24 : 0.18) * highlightStrength),
+                    alpha: (isDark ? 0.18 : 0.28) * highlightStrength),
                 Colors.white.withValues(
-                    alpha: (isDark ? 0.30 : 0.55) * highlightStrength),
+                    alpha: (isDark ? 0.32 : 0.55) * highlightStrength),
               ]
             : [
                 Colors.white.withValues(
@@ -180,11 +200,11 @@ class _BiliPaiGlassRimPainter extends CustomPainter {
                 Colors.white.withValues(
                     alpha: (isDark ? 0.06 : 0.16) * highlightStrength),
               ],
-        stops: isLiquidGlass ? const [0.0, 0.38, 0.72, 1.0] : const [0.0, 1.0],
+        stops: isLiquidGlass ? const [0.0, 0.5, 1.0] : const [0.0, 1.0],
       ).createShader(rect);
     canvas.drawRRect(outerRRect, rimPaint);
 
-    // 2. 液态玻璃专属：内侧微弱棱镜色散光边与顶部晶莹高光线
+    // 2. 液态玻璃专属：克制的冷银蓝内光晕与顶部晶莹高光线
     if (isLiquidGlass) {
       final innerRRect = borderRadius.toRRect(rect).deflate(1.7);
       final chromaPaint = Paint()
@@ -194,18 +214,18 @@ class _BiliPaiGlassRimPainter extends CustomPainter {
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
           colors: [
-            const Color(0xFF7DD3FC)
-                .withValues(alpha: (isDark ? 0.22 : 0.18) * highlightStrength),
+            const Color(0xFFBFD9F2)
+                .withValues(alpha: 0.14 * highlightStrength),
             Colors.transparent,
-            const Color(0xFFF9A8D4)
-                .withValues(alpha: (isDark ? 0.18 : 0.14) * highlightStrength),
+            const Color(0xFFBFD9F2)
+                .withValues(alpha: 0.10 * highlightStrength),
           ],
           stops: const [0.0, 0.52, 1.0],
         ).createShader(rect);
       canvas.drawRRect(innerRRect, chromaPaint);
 
       // 顶部柔和内光弧（模拟透镜厚度感）
-      final sheenH = math.min(24.0, size.height * 0.28);
+      final sheenH = math.min(28.0, size.height * 0.32);
       final sheenRect = Rect.fromLTWH(0, 0, size.width, sheenH);
       canvas.save();
       canvas.clipRRect(outerRRect);

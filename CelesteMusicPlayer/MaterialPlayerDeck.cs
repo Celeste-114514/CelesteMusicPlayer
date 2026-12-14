@@ -59,6 +59,12 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
         if (IsDisposed) return;
         if (InvokeRequired) { BeginInvoke((Action)ApplyTheme); return; }
         Opacity = Math.Clamp(DesktopMaterial.Current.AuxOpacity, 0.65, 1.0);
+        if (!_moreMenu.IsDisposed)
+        {
+            _moreMenu.Font = DesktopPopupDrawing.CreateFont(13f);
+            foreach (ToolStripItem command in _moreMenu.Items)
+                command.Font = _moreMenu.Font;
+        }
         UpdateWindowRegion();
         Invalidate();
     }

@@ -1,32 +1,70 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Linq;
 
 namespace CelesteMusicPlayer
 {
     internal static class DesktopPopupDrawing
     {
-        internal static Font CreateFont(float size, bool bold = false)
+        private static readonly string[] CjkFontPriority =
+        {
+            "Microsoft YaHei UI", "Microsoft YaHei", "DengXian", "HarmonyOS Sans SC",
+            "MiSans", "Noto Sans SC", "PingFang SC", "Sarasa UI SC"
+        };
+
+        private static HashSet<string>? _installedFamilies;
+        private static HashSet<string> InstalledFamilies => _installedFamilies ??=
+            new HashSet<string>(FontFamily.Families.Select(f => f.Name), StringComparer.OrdinalIgnoreCase);
+
+        private static string PreferredCjkFamily
+        {
+            get
+            {
+                foreach (string name in CjkFontPriority)
+                    if (InstalledFamilies.Contains(name)) return name;
+                return "Microsoft YaHei UI";
+            }
+        }
+
+        internal static string ResolveFontFamily(string? requested, string? sampleText = null)
+        {
+            bool usable = !string.IsNullOrWhiteSpace(requested)
+                && !string.Equals(requested, "Segoe UI Variable", StringComparison.OrdinalIgnoreCase)
+                && InstalledFamilies.Contains(requested!);
+            bool cjkSafe = usable && CjkFontPriority.Contains(requested!, StringComparer.OrdinalIgnoreCase);
+            if (sampleText == null)
+                return cjkSafe ? requested! : PreferredCjkFamily;
+            bool hasCjk = sampleText.Any(c => c > 0x024F);
+            if (hasCjk)
+                return cjkSafe ? requested! : PreferredCjkFamily;
+            return usable ? requested! : PreferredCjkFamily;
+        }
+
+        internal static Font CreateFont(float size, bool bold = false, string? sampleText = null)
         {
             var m = DesktopMaterial.Current;
             float scaled = Math.Clamp(size * m.AuxFontScale, 8f, 42f);
-            string family = string.IsNullOrWhiteSpace(m.FontFamily) ? "Microsoft YaHei UI" : m.FontFamily;
+            string family = ResolveFontFamily(m.FontFamily, sampleText);
             try
             {
                 return new Font(family, scaled, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
             }
             catch
             {
-                return new Font("Microsoft YaHei UI", scaled, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+                return new Font(PreferredCjkFamily, scaled, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
             }
         }
 
         internal static void Text(Graphics g, string text, float size, Color color, RectangleF rect, bool bold = false, StringAlignment align = StringAlignment.Near)
         {
             var prevHint = g.TextRenderingHint;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            using var font = CreateFont(size, bold);
+            var prevInterpolation = g.InterpolationMode;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            using var font = CreateFont(size, bold, text);
             using var brush = new SolidBrush(color);
             using var format = new StringFormat
             {
@@ -37,6 +75,7 @@ namespace CelesteMusicPlayer
             };
             g.DrawString(text, font, brush, rect, format);
             g.TextRenderingHint = prevHint;
+            g.InterpolationMode = prevInterpolation;
         }
 
         internal static void Fill(Graphics g, Color color, RectangleF rect)

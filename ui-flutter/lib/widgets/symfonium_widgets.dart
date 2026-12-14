@@ -677,7 +677,9 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
         edgeTrack: edgeTrack,
         progress: (_dragRatio ?? widget.playback.progress).clamp(0.0, 1.0),
         activeColor: accentColor,
-        inactiveColor: Colors.white.withValues(alpha: 0.24),
+        inactiveColor: Theme.of(context).brightness == Brightness.dark
+            ? Colors.white.withValues(alpha: 0.18)
+            : Colors.black.withValues(alpha: 0.14),
         height: height,
         onSeekRatioPreview: (ratio) => setState(() => _dragRatio = ratio),
         onSeekRatioCommit: (ratio) {
@@ -687,14 +689,6 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
           }
         },
       );
-
-  Border? get _materialBorder {
-    final material = UiProfileController.instance.profile.surfaceMaterial;
-    if (material == 'solid') return null;
-    return Border.all(
-        color: Colors.white
-            .withValues(alpha: material == 'liquidGlass' ? 0.28 : 0.12));
-  }
 
   Widget _barInsets(Widget child) {
     if (!widget.floating) return child;
@@ -726,9 +720,10 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
       return _barInsets(SizedBox(
         height: height,
         child: ProfileMaterial(
-          color: widget.palette.barBg,
+          color: widget.palette.surfaceHigh,
           borderRadius: radius,
           interactive: true,
+          elevated: true,
           child: child,
         ),
       ));
@@ -753,6 +748,20 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
         child: child,
       ),
     ));
+  }
+
+  /// symfoniumCompact 布局的玻璃外壳：非 solid 模式下让整条胶囊真正悬浮透视在页面内容上方。
+  Widget _compactShell(Widget child) {
+    final material = UiProfileController.instance.profile.surfaceMaterial;
+    if (material == 'solid') return child;
+    return ProfileMaterial(
+      color: widget.palette.surfaceHigh,
+      borderRadius: BorderRadius.circular(
+          widget.floating ? widget.cornerRadius : 0),
+      interactive: true,
+      elevated: true,
+      child: child,
+    );
   }
 
   Widget _barTrackInfo(CoverImage cover, {bool showTime = false}) =>
@@ -873,7 +882,12 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                       color: Colors.white.withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.18))),
+                          color: Colors.white.withValues(alpha: 0.18),
+                          width: UiProfileController.instance.profile
+                                      .surfaceMaterial ==
+                                  'solid'
+                              ? 1.0
+                              : 0.7)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(Icons.high_quality_rounded,
                         color: Colors.white.withValues(alpha: 0.8), size: 13),
@@ -1066,10 +1080,10 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final fillColor = widget.dynamicBarFill ?? p.defaultBarFill;
     final accentColor = widget.dynamicBarAccent ?? p.defaultBarAccent;
     final hasTrack = widget.playback.title.isNotEmpty;
     final progress = _dragRatio ?? widget.playback.progress;
+    final material = UiProfileController.instance.profile.surfaceMaterial;
 
     if (widget.layout == 'pcStandard' || widget.layout == 'topProgress') {
       return MouseRegion(
@@ -1129,7 +1143,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                           ),
                         ),
                       ),
-                    ClipRRect(
+                    _compactShell(ClipRRect(
                       borderRadius: BorderRadius.circular(
                           widget.floating ? widget.cornerRadius : 0),
                       child: AnimatedContainer(
@@ -1137,9 +1151,10 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                         curve: CelesteMotion.standardCurve,
                         height: 58,
                         decoration: BoxDecoration(
-                          color: p.barBg,
-                          border: _materialBorder,
-                          boxShadow: _hovered
+                          color: material == 'solid'
+                              ? p.barBg
+                              : Colors.transparent,
+                          boxShadow: material == 'solid' && _hovered
                               ? [
                                   BoxShadow(
                                       color:
@@ -1166,7 +1181,10 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                                   duration: CelesteMotion.emphasized,
                                   curve: CelesteMotion.standardCurve,
                                   decoration: BoxDecoration(
-                                    color: fillColor,
+                                    color: accentColor.withValues(
+                                        alpha: material == 'solid'
+                                            ? 0.24
+                                            : 0.16),
                                     borderRadius:
                                         const BorderRadius.horizontal(
                                             right: Radius.circular(10)),
@@ -1432,7 +1450,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                                         duration: CelesteMotion.micro,
                                         height:
                                             (_seekHovered || _dragRatio != null)
-                                                ? 5.0
+                                                ? 4.0
                                                 : 2.5,
                                         width: double.infinity,
                                         color:
@@ -1456,6 +1474,18 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                                                   const BorderRadius.horizontal(
                                                       right:
                                                           Radius.circular(3)),
+                                              boxShadow: widget.progressStyle ==
+                                                          'fill' ||
+                                                      widget.progressStyle ==
+                                                          'topLine'
+                                                  ? [
+                                                      BoxShadow(
+                                                          color: accentColor
+                                                              .withValues(
+                                                                  alpha: 0.55),
+                                                          blurRadius: 6)
+                                                    ]
+                                                  : null,
                                             ),
                                           ),
                                         ),
@@ -1467,7 +1497,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                           ],
                         ),
                       ),
-                    ),
+                    )),
                   ],
                 );
               },

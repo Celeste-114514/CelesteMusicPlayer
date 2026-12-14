@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../bridge/pipe_client.dart';
 import '../models/library_models.dart';
+import '../models/ui_profile.dart';
 import '../theme/motion_system.dart';
 import '../theme/symfonium_theme.dart';
+import '../widgets/profile_material.dart';
 import '../widgets/symfonium_widgets.dart';
 
 class _QueueTrackRow {
@@ -164,14 +166,10 @@ class _QueueDrawerPanelState extends State<QueueDrawerPanel> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    return Material(
-      color: p.rail,
-      elevation: 18,
-      borderRadius: const BorderRadius.horizontal(left: Radius.circular(18)),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: 390,
-        child: Column(
+    final material = UiProfileController.instance.profile.surfaceMaterial;
+    final body = SizedBox(
+      width: 390,
+      child: Column(
           children: [
             // 顶部标题栏
             Padding(
@@ -292,7 +290,21 @@ class _QueueDrawerPanelState extends State<QueueDrawerPanel> {
             ),
           ],
         ),
-      ),
+    );
+    if (material != 'solid') {
+      return ProfileMaterial(
+        color: p.rail,
+        borderRadius: BorderRadius.circular(18),
+        elevated: true,
+        child: body,
+      );
+    }
+    return Material(
+      color: p.rail,
+      elevation: 18,
+      borderRadius: const BorderRadius.horizontal(left: Radius.circular(18)),
+      clipBehavior: Clip.antiAlias,
+      child: body,
     );
   }
 }

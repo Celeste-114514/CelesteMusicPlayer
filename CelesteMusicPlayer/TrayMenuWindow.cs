@@ -177,7 +177,7 @@ namespace CelesteMusicPlayer
             var m = DesktopMaterial.Current;
             var saved = g.Save();
             g.ScaleTransform(height / _height, height / _height);
-            g.Clear(m.Surface);
+            m.PaintLayeredBackground(g, new RectangleF(0, 0, 282, _height));
             DesktopMaterial.Pill(g, m.High, new(9, 9, 264, 108), 18);
             m.Cover(g, Cover, new(20, 19, 46, 46));
             DesktopPopupDrawing.Text(g, Track?.title ?? "Celeste", 14, m.Ink, new(75, 20, 148, 22), true);
@@ -210,6 +210,7 @@ namespace CelesteMusicPlayer
                     DesktopMaterial.Pill(g,on ? m.OnPrimary : m.Surface,new(on ? 246 : 233,b.Y+12,12,12));
                 }
             }
+            m.PaintSurfaceChrome(g, new RectangleF(0.5f, 0.5f, 281f, _height - 1f), Math.Clamp(m.CornerRadius, 8f, 20f));
             g.Restore(saved);
         }
 

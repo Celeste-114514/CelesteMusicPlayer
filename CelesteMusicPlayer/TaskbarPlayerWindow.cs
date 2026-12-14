@@ -65,7 +65,7 @@ namespace CelesteMusicPlayer
             if (_owner.IsPipeBridgeHeadless)
             {
                 var m = DesktopMaterial.Current;
-                g.Clear(m.Surface);
+                m.PaintLayeredBackground(g, new RectangleF(0, 0, width, height));
                 float side = Math.Clamp(height - 6, 14, 38), artTop = (height - side) / 2;
                 m.Cover(g, _cover, new(6,artTop,side,side));
                 float left = 14 + side;
@@ -77,6 +77,7 @@ namespace CelesteMusicPlayer
                 for (int i = 0; i < 3; i++)
                     m.Transport(g,i == 0 ? "previous" : i == 1 ? "togglePlay" : "next",
                         new(width-90+i*27,(height-size)/2,27,size),_state.playing,false,_state.busy);
+                m.PaintSurfaceChrome(g, new RectangleF(0.5f, 0.5f, width - 1f, height - 1f), Math.Clamp(m.CornerRadius, 4f, 10f));
                 return;
             }
             Color background; try { background = ColorTranslator.FromHtml(_background); } catch { background = Color.FromArgb(37, 37, 37); }

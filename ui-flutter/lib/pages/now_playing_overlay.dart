@@ -1129,6 +1129,24 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                 ? Colors.white.withValues(alpha: 0.07)
                 : (isUpper ? p.tonal : accent)
                     .withValues(alpha: isUpper ? 0.22 : 0.16);
+            if (prefs.surfaceMaterial != 'solid') {
+              return ProfileMaterial(
+                color: deckStyle == 'doubleCapsule'
+                    ? p.surfaceHigh
+                    : (isUpper ? p.tonal : accent),
+                borderRadius: capsuleRadius,
+                interactive: true,
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: children,
+                  ),
+                ),
+              );
+            }
             final card = Container(
               width: double.infinity,
               padding: const EdgeInsets.all(20),
@@ -1209,23 +1227,36 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             compact ? SingleChildScrollView(child: column) : column;
         if (deckStyle == 'frostedCard') {
           final cardRadius = BorderRadius.circular(24);
-          content = ClipRRect(
-            borderRadius: cardRadius,
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          if (prefs.surfaceMaterial != 'solid') {
+            content = ProfileMaterial(
+              color: p.surfaceHigh,
+              borderRadius: cardRadius,
+              interactive: true,
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(22),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.07),
-                  borderRadius: cardRadius,
-                  border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.14)),
-                ),
                 child: content,
               ),
-            ),
-          );
+            );
+          } else {
+            content = ClipRRect(
+              borderRadius: cardRadius,
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.07),
+                    borderRadius: cardRadius,
+                    border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.14)),
+                  ),
+                  child: content,
+                ),
+              ),
+            );
+          }
         }
         return content;
       },
@@ -1438,17 +1469,15 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
       if (audio['kbps'] is num) '${audio['kbps']}kbps',
     ].join(' · ');
     final pill = prefs.qualityCapsulePill;
-    return TactilePress(
-      onTap: () => setState(() => _qualityExpanded = !_qualityExpanded),
-      pressedScale: 0.97,
-      child: AnimatedContainer(
+    final glass = prefs.surfaceMaterial != 'solid';
+    final capsule = AnimatedContainer(
         duration: CelesteMotion.fast,
         padding: EdgeInsets.symmetric(
             horizontal: pill ? 12 : 2, vertical: pill ? 5 : 3),
         decoration: BoxDecoration(
-          color: pill ? Colors.white.withValues(alpha: 0.10) : null,
+          color: pill && !glass ? Colors.white.withValues(alpha: 0.10) : null,
           borderRadius: BorderRadius.circular(999),
-          border: pill
+          border: pill && !glass
               ? Border.all(color: Colors.white.withValues(alpha: 0.18))
               : null,
         ),
@@ -1477,7 +1506,18 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
               ),
           ],
         ),
-      ),
+    );
+    return TactilePress(
+      onTap: () => setState(() => _qualityExpanded = !_qualityExpanded),
+      pressedScale: 0.97,
+      child: glass && pill
+          ? ProfileMaterial(
+              color: widget.palette.surfaceHigh,
+              borderRadius: BorderRadius.circular(999),
+              interactive: true,
+              child: capsule,
+            )
+          : capsule,
     );
   }
 
@@ -1851,28 +1891,46 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     ];
     Widget iconRow;
     if (capsule) {
-      iconRow = Center(
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+      if (prefs.surfaceMaterial != 'solid') {
+        iconRow = Center(
+          child: ProfileMaterial(
+            color: widget.palette.surfaceHigh,
+            borderRadius: BorderRadius.circular(999),
+            interactive: true,
             child: Container(
               padding:
                   const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(999),
-                border:
-                    Border.all(color: Colors.white.withValues(alpha: 0.12)),
-              ),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Row(mainAxisSize: MainAxisSize.min, children: icons),
               ),
             ),
           ),
-        ),
-      );
+        );
+      } else {
+        iconRow = Center(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(999),
+                  border:
+                      Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: icons),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
     } else {
       iconRow = LayoutBuilder(builder: (context, constraints) {
         final natural = icons.length * 48.0;

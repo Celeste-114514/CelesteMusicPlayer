@@ -3,7 +3,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../models/ui_profile.dart';
+import '../theme/motion_system.dart';
 import '../theme/symfonium_theme.dart';
+import 'profile_material.dart';
 
 sealed class ContextMenuEntry<T> {
   const ContextMenuEntry();
@@ -54,7 +57,9 @@ Future<T?> showCascadingContextMenu<T>(
       palette: palette,
       items: items,
       minWidth: minWidth,
-      maxWidth: maxWidth));
+      maxWidth: maxWidth,
+      reduceMotion:
+          CelesteMotion.reduced || MediaQuery.disableAnimationsOf(context)));
 }
 
 class _MenuRoute<T> extends PopupRoute<T> {
@@ -62,12 +67,14 @@ class _MenuRoute<T> extends PopupRoute<T> {
   final SymfoniumPalette palette;
   final List<ContextMenuEntry<T>> items;
   final double minWidth, maxWidth;
+  final bool reduceMotion;
   _MenuRoute(
       {required this.position,
       required this.palette,
       required this.items,
       required this.minWidth,
-      required this.maxWidth});
+      required this.maxWidth,
+      required this.reduceMotion});
   @override
   Color? get barrierColor => null;
   @override
@@ -75,11 +82,15 @@ class _MenuRoute<T> extends PopupRoute<T> {
   @override
   String get barrierLabel => '关闭菜单';
   @override
-  Duration get transitionDuration => Duration.zero;
+  Duration get transitionDuration =>
+      reduceMotion ? Duration.zero : CelesteMotion.scale(160);
+  @override
+  Duration get reverseTransitionDuration =>
+      reduceMotion ? Duration.zero : CelesteMotion.scale(110);
   @override
   Widget buildPage(BuildContext context, Animation<double> animation,
           Animation<double> secondaryAnimation) =>
-      _Cascade<T>(route: this);
+      _Cascade<T>(route: this, animation: animation);
 }
 
 class _Panel<T> {
@@ -91,7 +102,8 @@ class _Panel<T> {
 
 class _Cascade<T> extends StatefulWidget {
   final _MenuRoute<T> route;
-  const _Cascade({required this.route});
+  final Animation<double> animation;
+  const _Cascade({required this.route, required this.animation});
   @override
   State<_Cascade<T>> createState() => _CascadeState<T>();
 }
@@ -102,6 +114,7 @@ class _CascadeState<T> extends State<_Cascade<T>> {
   final _panels = <_Panel<T>>[];
   Timer? _switchTimer;
   int _generation = 0;
+  int _panelSlots = 1;
   @override
   void initState() {
     super.initState();
@@ -132,7 +145,7 @@ class _CascadeState<T> extends State<_Cascade<T>> {
         identical(_panels[depth + 1].owner, entry)) return;
     if (entry is! ContextMenuSubmenu<T> && _panels.length <= depth + 1) return;
     void change() {
-      if (!mounted || !rowContext.mounted) return;
+      if (!mounted || !rowContext.mounted || !widget.route.isCurrent) return;
       final row = rowContext.findRenderObject()! as RenderBox;
       final stack = _stackKey.currentContext!.findRenderObject()! as RenderBox;
       final anchor = row.localToGlobal(Offset.zero, ancestor: stack) & row.size;
@@ -145,17 +158,18 @@ class _CascadeState<T> extends State<_Cascade<T>> {
                   : [ContextMenuAction<T>(label: '正在加载...', enabled: false)],
               anchor,
               entry));
+          _panelSlots = math.max(_panelSlots, _panels.length);
         }
       });
       if (entry is ContextMenuSubmenu<T> && entry.loadItems != null) {
         final generation = _generation;
         Future.sync(entry.loadItems!).then((items) {
-          if (mounted && generation == _generation)
+          if (mounted && widget.route.isCurrent && generation == _generation)
             setState(() {
               _panels[depth + 1] = _Panel(items, anchor, entry);
             });
         }, onError: (Object error, StackTrace trace) {
-          if (mounted && generation == _generation)
+          if (mounted && widget.route.isCurrent && generation == _generation)
             setState(() {
               _panels[depth + 1] = _Panel(
                   [ContextMenuAction<T>(label: '加载失败，请重试', enabled: false)],
@@ -178,119 +192,179 @@ class _CascadeState<T> extends State<_Cascade<T>> {
   Widget build(BuildContext context) {
     final r = widget.route;
     final p = r.palette;
+    final material = UiProfileController.instance.profile.surfaceMaterial;
+    Widget panelShell(Widget child) {
+      if (material != 'solid') {
+        return ProfileMaterial(
+            color: p.surfaceHigh,
+            borderRadius: BorderRadius.circular(14),
+            elevated: true,
+            child: child);
+      }
+      return Material(
+        color: p.surfaceHigh,
+        elevation: 8,
+        shadowColor: Colors.black.withValues(alpha: .25),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: p.border)),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      );
+    }
+
+    Widget panel(int depth) {
+      final panel = _panels[depth];
+      return CustomSingleChildLayout(
+        key: ObjectKey(panel.owner),
+        delegate: _PanelLayout(panel.anchor, depth == 0, r.minWidth, r.maxWidth,
+            MediaQuery.paddingOf(context)),
+        child: _MenuMotion(
+            animation: widget.animation,
+            child: MouseRegion(
+              onEnter: (_) => _switchTimer?.cancel(),
+              child: panelShell(NotificationListener<ScrollNotification>(
+                  onNotification: (_) {
+                    if (_panels.length > depth + 1) {
+                      _switchTimer?.cancel();
+                      setState(() => _trim(depth));
+                    }
+                    return false;
+                  },
+                  child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        for (final entry in panel.items)
+                          if (entry is ContextMenuDivider<T>)
+                            Divider(height: 9, color: p.border)
+                          else
+                            Builder(builder: (rowContext) {
+                              final sub =
+                                  entry is ContextMenuSubmenu<T> ? entry : null;
+                              final action =
+                                  entry is ContextMenuAction<T> ? entry : null;
+                              final color = action?.destructive == true
+                                  ? Colors.red
+                                  : p.onBg;
+                              final active = _panels.length > depth + 1 &&
+                                  identical(_panels[depth + 1].owner, entry);
+                              return MouseRegion(
+                                  onEnter: (_) =>
+                                      _hover(depth, entry, rowContext),
+                                  child: InkWell(
+                                    onTap: action?.enabled == false
+                                        ? null
+                                        : () {
+                                            if (sub != null) {
+                                              _hover(depth, entry, rowContext,
+                                                  tapped: true);
+                                            } else {
+                                              Navigator.pop(
+                                                  context, action?.value);
+                                            }
+                                          },
+                                    hoverColor: (action?.destructive == true
+                                            ? Colors.red
+                                            : p.accent)
+                                        .withValues(alpha: .12),
+                                    child: Container(
+                                        color: active
+                                            ? p.accent.withValues(alpha: .12)
+                                            : null,
+                                        constraints:
+                                            const BoxConstraints(minHeight: 38),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 14, vertical: 8),
+                                        child: Row(children: [
+                                          Icon(sub?.icon ?? action?.icon,
+                                              size: 19,
+                                              color: action?.destructive == true
+                                                  ? Colors.red
+                                                  : p.accent),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                              child: Text(
+                                                  sub?.label ?? action!.label,
+                                                  style: TextStyle(
+                                                      fontSize: 14,
+                                                      color: action?.enabled ==
+                                                              false
+                                                          ? p.muted
+                                                          : color))),
+                                          if (sub != null)
+                                            Icon(Icons.chevron_right,
+                                                size: 18, color: p.muted),
+                                        ])),
+                                  ));
+                            }),
+                      ])),
+              )),
+            )),
+      );
+    }
+
     return Focus(
         autofocus: true,
         focusNode: _focus,
         onKeyEvent: (_, event) {
           if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.escape) {
-            Navigator.pop(context);
+            if (r.isCurrent) Navigator.pop(context);
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
         },
         child: Stack(key: _stackKey, children: [
-          for (var depth = 0; depth < _panels.length; depth++)
+          Positioned.fill(child: panel(0)),
+          for (var depth = 1; depth < _panelSlots; depth++)
             Positioned.fill(
-                child: CustomSingleChildLayout(
-              delegate: _PanelLayout(_panels[depth].anchor, depth == 0,
-                  r.minWidth, r.maxWidth, MediaQuery.paddingOf(context)),
-              child: MouseRegion(
-                onEnter: (_) => _switchTimer?.cancel(),
-                child: Material(
-                  color: p.surfaceHigh,
-                  elevation: 8,
-                  shadowColor: Colors.black.withValues(alpha: .25),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      side: BorderSide(color: p.border)),
-                  clipBehavior: Clip.antiAlias,
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: (_) {
-                      if (_panels.length > depth + 1) {
-                        _switchTimer?.cancel();
-                        setState(() => _trim(depth));
-                      }
-                      return false;
-                    },
-                    child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child:
-                            Column(mainAxisSize: MainAxisSize.min, children: [
-                          for (final entry in _panels[depth].items)
-                            if (entry is ContextMenuDivider<T>)
-                              Divider(height: 9, color: p.border)
-                            else
-                              Builder(builder: (rowContext) {
-                                final sub = entry is ContextMenuSubmenu<T>
-                                    ? entry
-                                    : null;
-                                final action = entry is ContextMenuAction<T>
-                                    ? entry
-                                    : null;
-                                final color = action?.destructive == true
-                                    ? Colors.red
-                                    : p.onBg;
-                                final active = _panels.length > depth + 1 &&
-                                    identical(_panels[depth + 1].owner, entry);
-                                return MouseRegion(
-                                    onEnter: (_) =>
-                                        _hover(depth, entry, rowContext),
-                                    child: InkWell(
-                                      onTap: action?.enabled == false
-                                          ? null
-                                          : () {
-                                              if (sub != null) {
-                                                _hover(depth, entry, rowContext,
-                                                    tapped: true);
-                                              } else {
-                                                Navigator.pop(
-                                                    context, action?.value);
-                                              }
-                                            },
-                                      hoverColor: (action?.destructive == true
-                                              ? Colors.red
-                                              : p.accent)
-                                          .withValues(alpha: .12),
-                                      child: Container(
-                                          color: active
-                                              ? p.accent.withValues(alpha: .12)
-                                              : null,
-                                          constraints: const BoxConstraints(
-                                              minHeight: 38),
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 14, vertical: 8),
-                                          child: Row(children: [
-                                            Icon(sub?.icon ?? action?.icon,
-                                                size: 19,
-                                                color:
-                                                    action?.destructive == true
-                                                        ? Colors.red
-                                                        : p.accent),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                                child: Text(
-                                                    sub?.label ?? action!.label,
-                                                    style: TextStyle(
-                                                        fontSize: 14,
-                                                        color:
-                                                            action?.enabled ==
-                                                                    false
-                                                                ? p.muted
-                                                                : color))),
-                                            if (sub != null)
-                                              Icon(Icons.chevron_right,
-                                                  size: 18, color: p.muted),
-                                          ])),
-                                    ));
-                              }),
-                        ])),
-                  ),
+              child: AnimatedSwitcher(
+                duration:
+                    r.reduceMotion ? Duration.zero : CelesteMotion.scale(130),
+                reverseDuration:
+                    r.reduceMotion ? Duration.zero : CelesteMotion.scale(90),
+                switchInCurve: Curves.easeOutCubic,
+                layoutBuilder: (current, previous) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    for (final child in previous)
+                      IgnorePointer(key: child.key, child: child),
+                    if (current != null) current,
+                  ],
                 ),
+                child: depth < _panels.length ? panel(depth) : null,
               ),
-            )),
+            ),
         ]));
   }
+}
+
+class _MenuMotion extends StatelessWidget {
+  final Animation<double> animation;
+  final Widget child;
+
+  const _MenuMotion({required this.animation, required this.child});
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (context, child) {
+          final progress = Curves.easeOutCubic.transform(animation.value);
+          return IgnorePointer(
+            ignoring: !animation.isCompleted,
+            child: Opacity(
+              opacity: progress,
+              child: Transform.scale(
+                scale: .96 + .04 * progress,
+                alignment: Alignment.topLeft,
+                transformHitTests: false,
+                child: child,
+              ),
+            ),
+          );
+        },
+      );
 }
 
 class _PanelLayout extends SingleChildLayoutDelegate {
