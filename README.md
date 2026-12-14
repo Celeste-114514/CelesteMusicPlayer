@@ -134,6 +134,19 @@ powershell -ExecutionPolicy Bypass -File tools\package-installers.ps1
 
 ---
 
+## 软件截图<img width="2560" height="1392" alt="QQ20261215-024702" src="https://github.com/user-attachments/assets/9f24d8ac-bd8f-4e5a-a002-31ba1d3fd9b9" />
+<img width="1983" height="1055" alt="QQ20261215-024213" src="https://github.com/user-attachments/assets/229fe1d5-32cf-4a10-acf6-523bd2c38aff" />
+<img width="1983" height="1055" alt="QQ20261215-024027" src="https://github.com/user-attachments/assets/d6675079-7cdc-4bfd-a66e-53640f5747c6" />
+<img width="1983" height="1055" alt="QQ20261215-024007" src="https://github.com/user-attachments/assets/ea194a9a-a634-4ba5-9de9-e14e8dae0e0f" />
+<img width="2245" height="1109" alt="QQ20261215-023816" src="https://github.com/user-attachments/assets/e5a1c3d0-838e-4182-abb3-bf9d3afe2f78" />
+<img width="2245" height="1109" alt="QQ20261215-023739" src="https://github.com/user-attachments/assets/9e20308e-0f05-4caf-983c-7ec627a8a6d5" />
+<img width="2245" height="1109" alt="QQ20261215-023717" src="https://github.com/user-attachments/assets/e8ba7925-2100-4bac-871f-1f2f5461f62f" />
+<img width="1280" height="720" alt="QQ20261215-022644" src="https://github.com/user-attachments/assets/0722ad68-75d8-4643-83b7-a43fca6579d3" />
+<img width="1280" height="720" alt="QQ20261215-022618" src="https://github.com/user-attachments/assets/3671058e-27cb-472f-808a-2f86e8aae47b" />
+<img width="1280" height="720" alt="QQ20261215-022509" src="https://github.com/user-attachments/assets/3397e0f8-c724-4470-8054-94acfc7c7323" />
+<img width="1280" height="720" alt="QQ20261215-022501" src="https://github.com/user-attachments/assets/ab32f20e-60ec-425d-ac9e-ed77448b6234" />
+
+
 ## 🙏 参考项目与致谢
 
 - [Symfonium](https://symfonium.app/) —— 平板端五层高度自定义外观体系与界面布局灵感
