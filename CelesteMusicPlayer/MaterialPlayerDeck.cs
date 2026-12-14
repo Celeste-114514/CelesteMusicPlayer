@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -48,12 +49,25 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
     private int _queueMaxScroll;
     private double _volumeBeforeMute = 80;
 
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    private bool _dwmRounded;
+
     internal void ApplyTheme()
     {
         if (IsDisposed) return;
         if (InvokeRequired) { BeginInvoke((Action)ApplyTheme); return; }
+        Opacity = Math.Clamp(DesktopMaterial.Current.AuxOpacity, 0.65, 1.0);
         UpdateWindowRegion();
         Invalidate();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Opacity = Math.Clamp(DesktopMaterial.Current.AuxOpacity, 0.65, 1.0);
+        UpdateWindowRegion();
     }
 
     private readonly Dictionary<string, RectangleF> _hitRects = new(StringComparer.Ordinal);
@@ -171,6 +185,29 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
             return;
         }
 
+        // 优先启用 Windows 11 DWM 原生抗锯齿圆角与柔和投影，彻底消除 GDI Region 锯齿边。
+        if (IsHandleCreated)
+        {
+            int cornerPref = 2; // DWMWCP_ROUND
+            if (DwmSetWindowAttribute(Handle, 33, ref cornerPref, sizeof(int)) == 0)
+            {
+                _dwmRounded = true;
+                var m = DesktopMaterial.Current;
+                int borderColor = m.SurfaceMaterial == "liquidGlass"
+                    ? (m.Primary.B << 16) | (m.Primary.G << 8) | m.Primary.R
+                    : (m.High.B << 16) | (m.High.G << 8) | m.High.R;
+                DwmSetWindowAttribute(Handle, 34, ref borderColor, sizeof(int));
+                if (Region != null)
+                {
+                    Region oldRegion = Region;
+                    Region = null;
+                    oldRegion.Dispose();
+                }
+                return;
+            }
+        }
+
+        _dwmRounded = false;
         float baseCorner = Math.Clamp(DesktopMaterial.Current.CornerRadius, 4f, 24f);
         float radius = S(_quick ? Math.Min(24f, baseCorner + 4f) : Math.Min(20f, baseCorner + 2f));
         using GraphicsPath path = DesktopMaterial.Shape(
@@ -372,7 +409,9 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
     {
         ContextMenuStrip menu = new()
         {
-            ShowImageMargin = false
+            ShowImageMargin = false,
+            Renderer = new CelesteMenuRenderer(),
+            Padding = new Padding(4, 5, 4, 5)
         };
 
         ToolStripMenuItem itemProperties = new("属性...");
@@ -433,11 +472,13 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
         {
             var theme = DesktopMaterial.Current;
             menu.BackColor = theme.Surface;
+            menu.Font = DesktopPopupDrawing.CreateFont(13f);
             foreach (ToolStripItem command in menu.Items)
             {
                 command.ForeColor = theme.Ink;
                 command.BackColor = theme.Surface;
-                command.Padding = new Padding(8, 6, 8, 6);
+                command.Font = menu.Font;
+                command.Padding = new Padding(10, 6, 10, 6);
             }
             PlaylistItem? current = _session?.Current;
             bool hasCurrent = current is not null && !string.IsNullOrWhiteSpace(current.FilePath);
@@ -494,7 +535,14 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
         if (_session is null || index < 0 || index >= _session.Queue.Count) return;
         var item = _session.Queue[index];
         var theme = DesktopMaterial.Current;
-        ContextMenuStrip menu = new() { ShowImageMargin = false, BackColor = theme.Surface };
+        ContextMenuStrip menu = new()
+        {
+            ShowImageMargin = false,
+            BackColor = theme.Surface,
+            Renderer = new CelesteMenuRenderer(),
+            Padding = new Padding(4, 5, 4, 5),
+            Font = DesktopPopupDrawing.CreateFont(13f)
+        };
 
         ToolStripMenuItem playItem = new("立即播放");
         playItem.Click += (_, _) => _ = PlayQueueIndexAsync(index);
@@ -554,7 +602,14 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
     private void ShowMiniContextMenu(Point pt)
     {
         var theme = DesktopMaterial.Current;
-        ContextMenuStrip menu = new() { ShowImageMargin = false, BackColor = theme.Surface };
+        ContextMenuStrip menu = new()
+        {
+            ShowImageMargin = false,
+            BackColor = theme.Surface,
+            Renderer = new CelesteMenuRenderer(),
+            Padding = new Padding(4, 5, 4, 5),
+            Font = DesktopPopupDrawing.CreateFont(13f)
+        };
         bool fav = _miniSnapshot?.favorite == true;
         ToolStripMenuItem favItem = new(fav ? "取消收藏" : "收藏当前歌曲");
         favItem.Click += (_, _) => _owner.ExecutePlaybackCommand("favorite");
@@ -708,7 +763,7 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
 
         _hitRects.Clear();
         DesktopMaterial m = DesktopMaterial.Current;
-        g.Clear(m.Background);
+        m.PaintLayeredBackground(g, new RectangleF(0, 0, ClientSize.Width, ClientSize.Height));
 
         if (_quick)
         {
@@ -720,10 +775,13 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
         }
 
         float baseCorner = Math.Clamp(m.CornerRadius, 4f, 24f);
+        float chromeRadius = _dwmRounded
+            ? S(8f)
+            : S(_quick ? Math.Min(24f, baseCorner + 4f) : Math.Min(20f, baseCorner + 2f));
         m.PaintSurfaceChrome(
             g,
             new RectangleF(0.5f, 0.5f, ClientSize.Width - 1f, ClientSize.Height - 1f),
-            S(_quick ? Math.Min(24f, baseCorner + 4f) : Math.Min(20f, baseCorner + 2f)));
+            chromeRadius);
     }
 
     private void PaintQuickDeck(Graphics g, DesktopMaterial m)
@@ -1670,6 +1728,54 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
         return ts.TotalHours >= 1
             ? $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}"
             : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+    }
+
+    private sealed class CelesteMenuRenderer : ToolStripProfessionalRenderer
+    {
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            var m = DesktopMaterial.Current;
+            using var b = new SolidBrush(m.Surface);
+            e.Graphics.FillRectangle(b, e.AffectedBounds);
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            var m = DesktopMaterial.Current;
+            var r = new Rectangle(0, 0, e.AffectedBounds.Width - 1, e.AffectedBounds.Height - 1);
+            using var pen = new Pen(Color.FromArgb(m.SurfaceMaterial == "liquidGlass" ? 90 : 48, m.Ink), 1f);
+            e.Graphics.DrawRectangle(pen, r);
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            var m = DesktopMaterial.Current;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new RectangleF(4, 1, e.Item.Bounds.Width - 8, e.Item.Bounds.Height - 2);
+            if (e.Item.Selected && e.Item.Enabled)
+            {
+                DesktopMaterial.Pill(e.Graphics, m.Tonal, r, 7f);
+            }
+            else if (e.Item is ToolStripMenuItem mi && mi.Checked)
+            {
+                DesktopMaterial.Pill(e.Graphics, Color.FromArgb(46, m.Primary), r, 7f);
+            }
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            var m = DesktopMaterial.Current;
+            e.TextColor = !e.Item.Enabled ? m.Muted : (e.Item.Selected ? m.OnTonal : m.Ink);
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            var m = DesktopMaterial.Current;
+            int y = e.Item.Height / 2;
+            using var pen = new Pen(Color.FromArgb(30, m.Ink), 1f);
+            e.Graphics.DrawLine(pen, 10, y, e.Item.Width - 10, y);
+        }
     }
 
     private sealed class TrackPropertiesDialog : System.Windows.Forms.Form

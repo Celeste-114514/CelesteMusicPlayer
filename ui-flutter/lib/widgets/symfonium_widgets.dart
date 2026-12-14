@@ -719,28 +719,41 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
     return math.min(widget.cornerRadius, maxRadius);
   }
 
-  Widget _barShell({required double height, required Widget child}) =>
-      _barInsets(ClipRRect(
-        borderRadius: BorderRadius.circular(_shellRadius),
-        child: AnimatedContainer(
-          duration: CelesteMotion.standard,
-          curve: CelesteMotion.standardCurve,
-          height: height,
-          decoration: BoxDecoration(
-            color: widget.palette.barBg,
-            border: _materialBorder,
-            boxShadow: _hovered
-                ? [
-                    BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.28),
-                        blurRadius: 16,
-                        offset: const Offset(0, 4))
-                  ]
-                : const [],
-          ),
+  Widget _barShell({required double height, required Widget child}) {
+    final radius = BorderRadius.circular(_shellRadius);
+    final material = UiProfileController.instance.profile.surfaceMaterial;
+    if (material != 'solid') {
+      return _barInsets(SizedBox(
+        height: height,
+        child: ProfileMaterial(
+          color: widget.palette.barBg,
+          borderRadius: radius,
+          interactive: true,
           child: child,
         ),
       ));
+    }
+    return _barInsets(ClipRRect(
+      borderRadius: radius,
+      child: AnimatedContainer(
+        duration: CelesteMotion.standard,
+        curve: CelesteMotion.standardCurve,
+        height: height,
+        decoration: BoxDecoration(
+          color: widget.palette.barBg,
+          boxShadow: _hovered
+              ? [
+                  BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.28),
+                      blurRadius: 16,
+                      offset: const Offset(0, 4))
+                ]
+              : const [],
+        ),
+        child: child,
+      ),
+    ));
+  }
 
   Widget _barTrackInfo(CoverImage cover, {bool showTime = false}) =>
       GestureDetector(

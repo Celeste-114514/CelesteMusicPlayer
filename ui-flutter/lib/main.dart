@@ -752,8 +752,9 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       'mono' => 'Consolas',
       _ => 'Microsoft YaHei UI',
     };
+    final auxMat = profile.resolvedAuxSurfaceMaterial;
     final key =
-        '${colors.join(",")}|${profile.cornerRadius}|${profile.surfaceMaterial}|${profile.seekBarStyle}|${profile.nowPlayingCoverRadius}|$fontName';
+        '${colors.join(",")}|${profile.cornerRadius}|$auxMat|${profile.seekBarStyle}|${profile.nowPlayingCoverRadius}|$fontName|${profile.auxOpacity}|${profile.auxFontScale}|${profile.auxAmbientCoverTint}|${profile.glassHighlight}';
     if (key == _sentDesktopThemeKey) return;
     _sentDesktopThemeKey = key;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -762,10 +763,14 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
           'action': 'theme',
           'colors': colors,
           'cornerRadius': profile.cornerRadius,
-          'surfaceMaterial': profile.surfaceMaterial,
+          'surfaceMaterial': auxMat,
           'seekBarStyle': profile.seekBarStyle,
           'coverRadiusPercent': profile.nowPlayingCoverRadius,
           'fontFamily': fontName,
+          'auxOpacity': profile.auxOpacity,
+          'auxFontScale': profile.auxFontScale,
+          'auxAmbientCoverTint': profile.auxAmbientCoverTint,
+          'glassHighlight': profile.glassHighlight,
         }));
       }
     });

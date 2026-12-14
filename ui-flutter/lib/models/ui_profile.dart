@@ -197,6 +197,14 @@ class UiProfile {
       'nowPlayingSeekReflection': false,
       'nowPlayingTimeInline': false,
       'nowPlayingBottomBarCapsule': false,
+      'glassStyle': 'balanced',
+      'glassBlurIntensity': 55,
+      'glassTintOpacity': 45,
+      'glassHighlight': 75,
+      'auxSurfaceMaterial': 'follow',
+      'auxOpacity': 94,
+      'auxFontScale': 100,
+      'auxAmbientCoverTint': true,
       if (json['nowPlayingDiscStyle'] == 'square') ...{
         if (!json.containsKey('nowPlayingCoverRotate'))
           'nowPlayingCoverRotate': false,
@@ -222,6 +230,11 @@ class UiProfile {
     choice('seekBarStyle', ['basic', 'thickCapsule', 'wave', 'waveform']);
     choice('miniBarLayout', ['pcStandard', 'topProgress', 'symfoniumCompact']);
     choice('libraryCardDensity', ['compact', 'standard', 'comfortable']);
+    choice('glassStyle', ['clear', 'balanced', 'frosted']);
+    choice('auxSurfaceMaterial', ['follow', 'solid', 'frosted', 'liquidGlass']);
+    if (d['auxAmbientCoverTint'] is! bool) {
+      throw const FormatException('无效开关：auxAmbientCoverTint');
+    }
     for (final e in {
       'cornerRadius': (4, 20),
       'miniBarCornerRadius': (4, 64),
@@ -234,7 +247,12 @@ class UiProfile {
       'lyricMainSize': (18, 38),
       'lyricTranslationSize': (12, 24),
       'lyricLineSpacing': (8, 40),
-      'nowPlayingTitleScale': (0.85, 1.35)
+      'nowPlayingTitleScale': (0.85, 1.35),
+      'glassBlurIntensity': (0, 100),
+      'glassTintOpacity': (10, 90),
+      'glassHighlight': (0, 100),
+      'auxOpacity': (65, 100),
+      'auxFontScale': (85, 125)
     }.entries) {
       final v = d[e.key];
       if (v is! num || !v.isFinite) throw FormatException(e.key);
@@ -466,6 +484,17 @@ class UiProfile {
   bool get nowPlayingSeekReflection => _data['nowPlayingSeekReflection'];
   bool get nowPlayingTimeInline => _data['nowPlayingTimeInline'];
   bool get nowPlayingBottomBarCapsule => _data['nowPlayingBottomBarCapsule'];
+  String get glassStyle => _data['glassStyle'];
+  double get glassBlurIntensity =>
+      (_data['glassBlurIntensity'] as num).toDouble();
+  double get glassTintOpacity => (_data['glassTintOpacity'] as num).toDouble();
+  double get glassHighlight => (_data['glassHighlight'] as num).toDouble();
+  String get auxSurfaceMaterial => _data['auxSurfaceMaterial'];
+  double get auxOpacity => (_data['auxOpacity'] as num).toDouble();
+  double get auxFontScale => (_data['auxFontScale'] as num).toDouble();
+  bool get auxAmbientCoverTint => _data['auxAmbientCoverTint'];
+  String get resolvedAuxSurfaceMaterial =>
+      auxSurfaceMaterial == 'follow' ? surfaceMaterial : auxSurfaceMaterial;
   ThemeLayerView get themeLayer => ThemeLayerView(this);
   MaterialLayerView get materialLayer => MaterialLayerView(this);
   ShellLayerView get shellLayer => ShellLayerView(this);

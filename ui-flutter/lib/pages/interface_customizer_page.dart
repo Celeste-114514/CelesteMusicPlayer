@@ -378,6 +378,17 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                           'surfaceMaterial',
                           ['solid', 'frosted', 'liquidGlass'],
                           ['纯色 Material 3', '柔和磨砂', '液态玻璃']),
+                      if (p.surfaceMaterial != 'solid') ...[
+                        if (p.surfaceMaterial == 'liquidGlass')
+                          select(
+                              '液态玻璃通透档',
+                              'glassStyle',
+                              ['clear', 'balanced', 'frosted'],
+                              ['澄澈高透', '均衡液态', '重度磨砂']),
+                        range('模糊强度 %', 'glassBlurIntensity', 0, 100),
+                        range('可读性底色浓度 %', 'glassTintOpacity', 10, 90),
+                        range('高光与棱镜边 %', 'glassHighlight', 0, 100),
+                      ],
                       select('全局字体风格', 'fontFamilyChoice',
                           ['system', 'sans', 'geometric', 'mono'],
                           ['系统雅黑', '现代无衬线', '几何硬朗', '录音室等宽']),
@@ -389,6 +400,16 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                           divisions: 10,
                           onChanged: (v) => c.patch({'motionSpeed': v})),
                       toggle('减弱动态效果', 'reducedMotion')
+                    ]),
+                    card('零散窗口与托盘皮肤', [
+                      select(
+                          '零散窗口材质',
+                          'auxSurfaceMaterial',
+                          ['follow', 'solid', 'frosted', 'liquidGlass'],
+                          ['跟随主界面', '纯色 Material 3', '柔和磨砂', '液态玻璃']),
+                      toggle('封面氛围渐层底色（替代纯黑平底）', 'auxAmbientCoverTint'),
+                      range('零散窗口不透明度 %', 'auxOpacity', 65, 100),
+                      range('托盘菜单与任务栏字号 %', 'auxFontScale', 85, 125),
                     ]),
                   ],
                   if (tab == 1) ...[

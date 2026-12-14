@@ -6,11 +6,13 @@ using System.Text.Json;
 
 namespace CelesteMusicPlayer;
 
-// Flutter sends the resolved ColorScheme + 5-layer appearance tokens (cornerRadius, surfaceMaterial, seekBarStyle, coverRadiusPercent, fontFamily).
+// Flutter sends the resolved ColorScheme + 5-layer appearance & BiliPai glass tokens.
 internal sealed record DesktopMaterial(Color Background, Color Surface, Color High, Color Ink,
     Color Muted, Color Primary, Color OnPrimary, Color Tonal, Color OnTonal,
     float CornerRadius = 12f, string SurfaceMaterial = "solid", string SeekBarStyle = "waveform",
-    float CoverRadiusPercent = 12f, string FontFamily = "Microsoft YaHei UI")
+    float CoverRadiusPercent = 12f, string FontFamily = "Microsoft YaHei UI",
+    float AuxOpacity = 0.96f, float AuxFontScale = 1.0f, bool AuxAmbientCoverTint = true,
+    float GlassHighlight = 0.75f)
 {
     internal static DesktopMaterial Current { get; set; } = Parse(new[]
     {
@@ -38,13 +40,29 @@ internal sealed record DesktopMaterial(Color Background, Color Surface, Color Hi
             coverPct = Math.Clamp(cpVal, 0f, 50f);
         string font = msg.TryGetProperty("fontFamily", out var ff) && !string.IsNullOrWhiteSpace(ff.GetString())
             ? ff.GetString()! : m.FontFamily;
+        float auxOpacity = m.AuxOpacity;
+        if (msg.TryGetProperty("auxOpacity", out var ao) && ao.TryGetSingle(out var aoVal) && float.IsFinite(aoVal))
+            auxOpacity = Math.Clamp(aoVal / 100f, 0.65f, 1.0f);
+        float auxFontScale = m.AuxFontScale;
+        if (msg.TryGetProperty("auxFontScale", out var af) && af.TryGetSingle(out var afVal) && float.IsFinite(afVal))
+            auxFontScale = Math.Clamp(afVal / 100f, 0.85f, 1.25f);
+        bool ambient = m.AuxAmbientCoverTint;
+        if (msg.TryGetProperty("auxAmbientCoverTint", out var ac) && ac.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            ambient = ac.GetBoolean();
+        float highlight = m.GlassHighlight;
+        if (msg.TryGetProperty("glassHighlight", out var gh) && gh.TryGetSingle(out var ghVal) && float.IsFinite(ghVal))
+            highlight = Math.Clamp(ghVal / 100f, 0f, 1f);
         return m with
         {
             CornerRadius = corner,
             SurfaceMaterial = material,
             SeekBarStyle = seek,
             CoverRadiusPercent = coverPct,
-            FontFamily = font
+            FontFamily = font,
+            AuxOpacity = auxOpacity,
+            AuxFontScale = auxFontScale,
+            AuxAmbientCoverTint = ambient,
+            GlassHighlight = highlight
         };
     }
 
@@ -54,35 +72,69 @@ internal sealed record DesktopMaterial(Color Background, Color Surface, Color Hi
         return new(At(0), At(1), At(2), At(3), At(4), At(5), At(6), At(7), At(8));
     }
 
+    internal void PaintLayeredBackground(Graphics g, RectangleF bounds)
+    {
+        // 用柔和的表面色（而非死黑纯底）打底，按设置叠加封面/主题色氛围渐层
+        g.Clear(Surface);
+        if (!AuxAmbientCoverTint || bounds.Width <= 4 || bounds.Height <= 4) return;
+        using var ambient = new LinearGradientBrush(
+            new PointF(bounds.Left, bounds.Top),
+            new PointF(bounds.Right, bounds.Bottom),
+            Color.FromArgb(SurfaceMaterial == "liquidGlass" ? 48 : 34, Primary),
+            Color.FromArgb(14, Tonal));
+        g.FillRectangle(ambient, bounds);
+    }
+
     internal void PaintSurfaceChrome(Graphics g, RectangleF bounds, float radius)
     {
         if (bounds.Width <= 2 || bounds.Height <= 2) return;
+        float hl = Math.Clamp(GlassHighlight, 0.1f, 1f);
         using var path = Shape(bounds, radius);
         if (SurfaceMaterial == "liquidGlass")
         {
-            using var glassGrad = new LinearGradientBrush(
+            // BiliPai 液态玻璃质感：顶部镜面柔光弧 + 斜向透射光泽 + 双层棱镜高光描边
+            var sheenRect = new RectangleF(bounds.Left, bounds.Top, bounds.Width, Math.Min(26f, bounds.Height * 0.34f));
+            using (var sheen = new LinearGradientBrush(sheenRect, Color.FromArgb((int)(34 * hl), Color.White), Color.FromArgb(0, Color.White), LinearGradientMode.Vertical))
+            {
+                var saved = g.Save();
+                g.SetClip(path, CombineMode.Intersect);
+                g.FillRectangle(sheen, sheenRect);
+                g.Restore(saved);
+            }
+            using var rimBrush = new LinearGradientBrush(
                 new PointF(bounds.Left, bounds.Top),
                 new PointF(bounds.Right, bounds.Bottom),
-                Color.FromArgb(32, Color.White),
-                Color.FromArgb(6, Primary));
-            g.FillPath(glassGrad, path);
-            using var rim = new Pen(Color.FromArgb(95, Color.White), 1.3f);
+                Color.FromArgb((int)(135 * hl), Color.White),
+                Color.FromArgb((int)(62 * hl), Primary));
+            using var rim = new Pen(rimBrush, 1.35f);
             g.DrawPath(rim, path);
+
+            var inner = RectangleF.Inflate(bounds, -1.2f, -1.2f);
+            using var innerPath = Shape(inner, Math.Max(1f, radius - 1.2f));
+            using var chromaBrush = new LinearGradientBrush(
+                new PointF(bounds.Right, bounds.Top),
+                new PointF(bounds.Left, bounds.Bottom),
+                Color.FromArgb((int)(52 * hl), 125, 211, 252),
+                Color.FromArgb((int)(42 * hl), 249, 168, 212));
+            using var chroma = new Pen(chromaBrush, 0.85f);
+            g.DrawPath(chroma, innerPath);
         }
         else if (SurfaceMaterial == "frosted")
         {
-            using var frostGrad = new LinearGradientBrush(
-                new PointF(bounds.Left, bounds.Top),
-                new PointF(bounds.Left, bounds.Bottom),
-                Color.FromArgb(20, Color.White),
-                Color.FromArgb(0, Color.White));
-            g.FillPath(frostGrad, path);
-            using var rim = new Pen(Color.FromArgb(52, Color.White), 1.1f);
+            var sheenRect = new RectangleF(bounds.Left, bounds.Top, bounds.Width, Math.Min(22f, bounds.Height * 0.3f));
+            using (var frostGrad = new LinearGradientBrush(sheenRect, Color.FromArgb((int)(22 * hl), Color.White), Color.FromArgb(0, Color.White), LinearGradientMode.Vertical))
+            {
+                var saved = g.Save();
+                g.SetClip(path, CombineMode.Intersect);
+                g.FillRectangle(frostGrad, sheenRect);
+                g.Restore(saved);
+            }
+            using var rim = new Pen(Color.FromArgb((int)(64 * hl), Color.White), 1.1f);
             g.DrawPath(rim, path);
         }
         else
         {
-            using var rim = new Pen(Color.FromArgb(40, Ink), 1f);
+            using var rim = new Pen(Color.FromArgb(36, Ink), 1f);
             g.DrawPath(rim, path);
         }
     }
