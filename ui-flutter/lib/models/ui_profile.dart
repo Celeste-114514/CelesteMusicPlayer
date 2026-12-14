@@ -27,7 +27,8 @@ const nowPlayingBlocks = [
   'seekBar',
   'mainControls',
   'volumeBar',
-  'bottomBar'
+  'bottomBar',
+  'extraText'
 ];
 const nowPlayingBlockLabels = {
   'topBar': '顶栏来源信息',
@@ -36,7 +37,25 @@ const nowPlayingBlockLabels = {
   'seekBar': '进度波形与时间',
   'mainControls': '五键主播控排',
   'volumeBar': '常驻音量滑块',
-  'bottomBar': '快捷功能工具栏'
+  'bottomBar': '快捷功能工具栏',
+  'extraText': '自定义副文本公式行'
+};
+const nowPlayingDeckStyles = [
+  'none',
+  'frostedCard',
+  'doubleCapsule',
+  'expressiveBlocks'
+];
+const nowPlayingCoverStyles = ['standard', 'vinylRecord', 'floating3D'];
+const nowPlayingCoverOverlayPool = [
+  'lyricsBtn',
+  'qualityCorner',
+  'favoriteCorner'
+];
+const nowPlayingCoverOverlayLabels = {
+  'lyricsBtn': '左下歌词钮',
+  'qualityCorner': '右上音质胶囊',
+  'favoriteCorner': '右下收藏红心'
 };
 const nowPlayingActionPool = [
   'sleep',
@@ -58,7 +77,12 @@ const nowPlayingActionLabels = {
   'volume': '音量控制',
   'favorite': '红心收藏'
 };
-const defaultNowPlayingHiddenBlocks = ['topBar', 'qualityCapsule', 'volumeBar'];
+const defaultNowPlayingHiddenBlocks = [
+  'topBar',
+  'qualityCapsule',
+  'extraText',
+  'volumeBar'
+];
 const defaultNowPlayingBottomSlots = [
   'sleep',
   'output',
@@ -163,6 +187,16 @@ class UiProfile {
       'qualityBadgeTemplate': '',
       'topBarTitleTemplate': '正在播放 · %album%',
       'nowPlayingBottomSlots': [...defaultNowPlayingBottomSlots],
+      'nowPlayingDeckStyle': 'none',
+      'nowPlayingCoverStyle': 'standard',
+      'nowPlayingCoverOverlays': ['lyricsBtn'],
+      'nowPlayingTextAlign': 'start',
+      'nowPlayingTitleScale': 1.0,
+      'nowPlayingShowTitlePrefixBadge': true,
+      'nowPlayingExtraTextTemplate': '%album%{ • %year%}',
+      'nowPlayingSeekReflection': false,
+      'nowPlayingTimeInline': false,
+      'nowPlayingBottomBarCapsule': false,
       if (json['nowPlayingDiscStyle'] == 'square') ...{
         if (!json.containsKey('nowPlayingCoverRotate'))
           'nowPlayingCoverRotate': false,
@@ -185,7 +219,7 @@ class UiProfile {
     d.remove('darkMode');
     d.remove('accentSeed');
     d.remove('highContrast');
-    choice('seekBarStyle', ['basic', 'wave', 'waveform']);
+    choice('seekBarStyle', ['basic', 'thickCapsule', 'wave', 'waveform']);
     choice('miniBarLayout', ['pcStandard', 'topProgress', 'symfoniumCompact']);
     choice('libraryCardDensity', ['compact', 'standard', 'comfortable']);
     for (final e in {
@@ -199,7 +233,8 @@ class UiProfile {
       'detailTwoPaneHeaderPercent': (30, 48),
       'lyricMainSize': (18, 38),
       'lyricTranslationSize': (12, 24),
-      'lyricLineSpacing': (8, 40)
+      'lyricLineSpacing': (8, 40),
+      'nowPlayingTitleScale': (0.85, 1.35)
     }.entries) {
       final v = d[e.key];
       if (v is! num || !v.isFinite) throw FormatException(e.key);
@@ -216,15 +251,28 @@ class UiProfile {
     choice('nowPlayingDiscStyle', ['disc', 'square']);
     choice('generatedArtStyle', generatedArtStyles);
     choice('fontFamilyChoice', ['system', 'sans', 'geometric', 'mono']);
-    choice('nowPlayingBgStyle', ['aurora', 'flatAccent', 'coverBlur', 'glow']);
+    choice('nowPlayingBgStyle',
+        ['aurora', 'pureBlack', 'topGradient', 'coverBlur', 'glow', 'flatAccent']);
     choice('nowPlayingProtection',
         ['none', 'solid', 'verticalBottom', 'verticalTop']);
     choice('miniBarProgressStyle', ['fill', 'bottomLine', 'topLine', 'none']);
     choice('nowPlayingPaneLayout',
-        ['twoPaneSwitch', 'threePaneStudio', 'centeredStack']);
-    choice('mainControlButtonStyle',
-        ['circleAccent', 'roundedOutline', 'minimalFlat']);
-    for (final key in ['qualityBadgeTemplate', 'topBarTitleTemplate']) {
+        ['twoPaneSwitch', 'threePaneStudio', 'centeredStack', 'splitReversed']);
+    choice('mainControlButtonStyle', [
+      'circleAccent',
+      'whiteContrast',
+      'm3Expressive',
+      'roundedOutline',
+      'minimalFlat'
+    ]);
+    choice('nowPlayingDeckStyle', nowPlayingDeckStyles);
+    choice('nowPlayingCoverStyle', nowPlayingCoverStyles);
+    choice('nowPlayingTextAlign', ['start', 'center']);
+    for (final key in [
+      'qualityBadgeTemplate',
+      'topBarTitleTemplate',
+      'nowPlayingExtraTextTemplate'
+    ]) {
       if (d[key] is! String) throw FormatException('无效模板：$key');
     }
     for (final key in [
@@ -245,7 +293,11 @@ class UiProfile {
       'centerGridText',
       'showItemCounts',
       'detailDynamicColor',
-      'qualityCapsulePill'
+      'qualityCapsulePill',
+      'nowPlayingShowTitlePrefixBadge',
+      'nowPlayingSeekReflection',
+      'nowPlayingTimeInline',
+      'nowPlayingBottomBarCapsule'
     ]) {
       if (d[key] is! bool) throw FormatException('无效开关：$key');
     }
@@ -312,6 +364,13 @@ class UiProfile {
           !bottomSlots.contains(id)) bottomSlots.add(id);
     }
     d['nowPlayingBottomSlots'] = bottomSlots;
+    final coverOverlays = <String>[];
+    for (final id in d['nowPlayingCoverOverlays'] as List) {
+      if (id is String &&
+          nowPlayingCoverOverlayPool.contains(id) &&
+          !coverOverlays.contains(id)) coverOverlays.add(id);
+    }
+    d['nowPlayingCoverOverlays'] = coverOverlays;
     final overrides = Map<String, dynamic>.from(d['artworkOverrides'] as Map);
     for (final entry in overrides.values) {
       final a = Map<String, dynamic>.from(entry as Map);
@@ -393,6 +452,20 @@ class UiProfile {
   String get topBarTitleTemplate => _data['topBarTitleTemplate'];
   List<String> get nowPlayingBottomSlots =>
       List<String>.unmodifiable(_data['nowPlayingBottomSlots']);
+  String get nowPlayingDeckStyle => _data['nowPlayingDeckStyle'];
+  String get nowPlayingCoverStyle => _data['nowPlayingCoverStyle'];
+  List<String> get nowPlayingCoverOverlays =>
+      List<String>.unmodifiable(_data['nowPlayingCoverOverlays']);
+  String get nowPlayingTextAlign => _data['nowPlayingTextAlign'];
+  double get nowPlayingTitleScale =>
+      (_data['nowPlayingTitleScale'] as num).toDouble();
+  bool get nowPlayingShowTitlePrefixBadge =>
+      _data['nowPlayingShowTitlePrefixBadge'];
+  String get nowPlayingExtraTextTemplate =>
+      _data['nowPlayingExtraTextTemplate'];
+  bool get nowPlayingSeekReflection => _data['nowPlayingSeekReflection'];
+  bool get nowPlayingTimeInline => _data['nowPlayingTimeInline'];
+  bool get nowPlayingBottomBarCapsule => _data['nowPlayingBottomBarCapsule'];
   ThemeLayerView get themeLayer => ThemeLayerView(this);
   MaterialLayerView get materialLayer => MaterialLayerView(this);
   ShellLayerView get shellLayer => ShellLayerView(this);
@@ -487,6 +560,7 @@ class MaterialLayerView {
   double get nowPlayingProtectionOpacity => _p.nowPlayingProtectionOpacity;
   double get nowPlayingBgBlur => _p.nowPlayingBgBlur;
   bool get dynamicNowPlayingColor => _p.dynamicNowPlayingColor;
+  String get nowPlayingDeckStyle => _p.nowPlayingDeckStyle;
 }
 
 /// 3F · 窗口与导航骨架层只读视图：迷你底栏几何与播放页分舱。
@@ -512,6 +586,8 @@ class LayoutOrderLayerView {
   List<String> get hiddenBlocks => _p.nowPlayingHiddenBlocks;
   List<String> get visibleBlocks => _p.nowPlayingVisibleBlocks;
   List<HomeSection> get homeSections => _p.homeSections;
+  String get nowPlayingTextAlign => _p.nowPlayingTextAlign;
+  double get nowPlayingTitleScale => _p.nowPlayingTitleScale;
 }
 
 /// 5F · 原子插槽与动态公式层只读视图：主按钮外壳、音质模板与底栏工具槽。
@@ -524,6 +600,14 @@ class SlotLayerView {
   String get topBarTitleTemplate => _p.topBarTitleTemplate;
   List<String> get bottomSlots => _p.nowPlayingBottomSlots;
   bool get showAudioQualityBadge => _p.showAudioQualityBadge;
+  String get nowPlayingCoverStyle => _p.nowPlayingCoverStyle;
+  List<String> get nowPlayingCoverOverlays => _p.nowPlayingCoverOverlays;
+  bool get nowPlayingShowTitlePrefixBadge =>
+      _p.nowPlayingShowTitlePrefixBadge;
+  String get nowPlayingExtraTextTemplate => _p.nowPlayingExtraTextTemplate;
+  bool get nowPlayingSeekReflection => _p.nowPlayingSeekReflection;
+  bool get nowPlayingTimeInline => _p.nowPlayingTimeInline;
+  bool get nowPlayingBottomBarCapsule => _p.nowPlayingBottomBarCapsule;
 }
 
 /// 一键应用的内置风格预设：由用户提供的 7 份 Symfonium 设置 JSON 精准转化。
@@ -569,7 +653,23 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'mainControlButtonStyle': 'roundedOutline',
         'miniBarCornerRadius': 8,
         'miniBarProgressStyle': 'bottomLine',
-        'nowPlayingHiddenBlocks': ['qualityCapsule']
+        'nowPlayingDeckStyle': 'frostedCard',
+        'nowPlayingTextAlign': 'center',
+        'nowPlayingShowTitlePrefixBadge': false,
+        'nowPlayingTimeInline': true,
+        'nowPlayingBottomBarCapsule': true,
+        'qualityCapsulePill': true,
+        'nowPlayingBlockOrder': [
+          'topBar',
+          'titleBlock',
+          'qualityCapsule',
+          'seekBar',
+          'mainControls',
+          'volumeBar',
+          'bottomBar',
+          'extraText'
+        ],
+        'nowPlayingHiddenBlocks': ['extraText']
       })),
   BuiltInThemePreset(
       id: 'deepSeaCapsule',
@@ -585,19 +685,24 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'miniBarFloating': true,
         'seekBarStyle': 'wave',
         'lyricLineSpacing': 27,
-        'nowPlayingBgStyle': 'coverBlur',
+        'nowPlayingBgStyle': 'pureBlack',
         'nowPlayingProtection': 'solid',
         'nowPlayingProtectionOpacity': 47,
-        'nowPlayingCoverRadius': 4,
+        'nowPlayingCoverRadius': 6,
         'nowPlayingCoverRotate': false,
         'miniBarMarginH': 96,
         'miniBarCornerRadius': 30,
         'qualityCapsulePill': true,
+        'nowPlayingDeckStyle': 'doubleCapsule',
+        'nowPlayingShowTitlePrefixBadge': false,
+        'nowPlayingCoverOverlays': ['lyricsBtn', 'qualityCorner'],
+        'nowPlayingExtraTextTemplate': '正在播放专辑 · %album%',
         'qualityBadgeTemplate':
             '{%|format.bitdepth>"16"%Hi-Res Lossless · %format.codec% (%format.bitdepth%-bit/%format.samplerate%kHz)}{%|format.bitdepth<="16"%CD Lossless · %format.codec%}',
         'nowPlayingBlockOrder': [
           'qualityCapsule',
           'titleBlock',
+          'extraText',
           'seekBar',
           'mainControls',
           'bottomBar',
@@ -623,13 +728,18 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'lyricLineSpacing': 18,
         'fontFamilyChoice': 'sans',
         'paletteStyle': 'neutral',
-        'nowPlayingBgStyle': 'coverBlur',
+        'nowPlayingBgStyle': 'topGradient',
         'nowPlayingProtection': 'verticalBottom',
         'nowPlayingProtectionOpacity': 55,
         'nowPlayingCoverRadius': 4,
         'nowPlayingCoverRotate': false,
         'miniBarMarginH': 48,
-        'miniBarCornerRadius': 30
+        'miniBarCornerRadius': 30,
+        'nowPlayingDeckStyle': 'none',
+        'nowPlayingTextAlign': 'start',
+        'nowPlayingShowTitlePrefixBadge': false,
+        'mainControlButtonStyle': 'whiteContrast',
+        'nowPlayingCoverOverlays': ['lyricsBtn', 'favoriteCorner']
       })),
   BuiltInThemePreset(
       id: 'crimsonImmersive',
@@ -651,11 +761,15 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'nowPlayingBgStyle': 'coverBlur',
         'nowPlayingProtection': 'solid',
         'nowPlayingProtectionOpacity': 28,
-        'nowPlayingCoverRadius': 4,
+        'nowPlayingCoverRadius': 10,
         'nowPlayingCoverRotate': false,
         'miniBarFloating': false,
         'mainControlButtonStyle': 'minimalFlat',
-        'nowPlayingHiddenBlocks': ['topBar', 'qualityCapsule']
+        'miniBarCornerRadius': 14,
+        'nowPlayingCoverStyle': 'floating3D',
+        'nowPlayingShowTitlePrefixBadge': false,
+        'nowPlayingTitleScale': 1.18,
+        'nowPlayingHiddenBlocks': ['topBar', 'qualityCapsule', 'extraText']
       })),
   BuiltInThemePreset(
       id: 'stellarWaveform',
@@ -678,21 +792,27 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'nowPlayingBgStyle': 'flatAccent',
         'nowPlayingProtection': 'verticalBottom',
         'nowPlayingProtectionOpacity': 75,
-        'nowPlayingCoverRadius': 4,
+        'nowPlayingCoverRadius': 6,
         'nowPlayingCoverRotate': false,
         'miniBarMarginH': 100,
-        'miniBarCornerRadius': 56,
+        'miniBarCornerRadius': 32,
         'miniBarProgressStyle': 'none',
+        'nowPlayingPaneLayout': 'threePaneStudio',
+        'nowPlayingDeckStyle': 'expressiveBlocks',
+        'nowPlayingSeekReflection': true,
+        'mainControlButtonStyle': 'm3Expressive',
+        'nowPlayingShowTitlePrefixBadge': false,
         'nowPlayingBlockOrder': [
           'titleBlock',
-          'topBar',
           'seekBar',
           'bottomBar',
           'volumeBar',
           'mainControls',
-          'qualityCapsule'
+          'topBar',
+          'qualityCapsule',
+          'extraText'
         ],
-        'nowPlayingHiddenBlocks': ['qualityCapsule']
+        'nowPlayingHiddenBlocks': ['topBar', 'qualityCapsule', 'extraText']
       })),
   BuiltInThemePreset(
       id: 'ultraBlackHalo',
@@ -712,21 +832,31 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'nowPlayingBgStyle': 'glow',
         'nowPlayingProtection': 'verticalTop',
         'nowPlayingProtectionOpacity': 35,
-        'nowPlayingCoverRadius': 7,
+        'nowPlayingCoverRadius': 16,
         'nowPlayingCoverRotate': false,
         'miniBarMarginH': 0,
-        'miniBarCornerRadius': 64,
+        'miniBarCornerRadius': 20,
         'miniBarProgressStyle': 'none',
+        'nowPlayingPaneLayout': 'centeredStack',
+        'nowPlayingTextAlign': 'center',
+        'nowPlayingTimeInline': true,
+        'nowPlayingShowTitlePrefixBadge': false,
         'nowPlayingBlockOrder': [
-          'topBar',
           'titleBlock',
           'bottomBar',
           'seekBar',
           'mainControls',
+          'topBar',
           'volumeBar',
-          'qualityCapsule'
+          'qualityCapsule',
+          'extraText'
         ],
-        'nowPlayingHiddenBlocks': ['volumeBar', 'qualityCapsule']
+        'nowPlayingHiddenBlocks': [
+          'topBar',
+          'volumeBar',
+          'qualityCapsule',
+          'extraText'
+        ]
       })),
   BuiltInThemePreset(
       id: 'pureBlackHiFi',
@@ -746,25 +876,30 @@ final List<BuiltInThemePreset> builtInThemePresets = [
         'lyricKaraoke': true,
         'lyricLineSpacing': 33,
         'fontFamilyChoice': 'sans',
-        'nowPlayingBgStyle': 'flatAccent',
+        'nowPlayingBgStyle': 'pureBlack',
         'nowPlayingProtection': 'none',
-        'nowPlayingCoverRadius': 2,
+        'nowPlayingCoverRadius': 1,
         'nowPlayingCoverRotate': false,
-        'mainControlButtonStyle': 'minimalFlat',
+        'mainControlButtonStyle': 'whiteContrast',
+        'nowPlayingTitleScale': 1.22,
+        'nowPlayingShowTitlePrefixBadge': false,
         'miniBarMarginH': 40,
-        'miniBarCornerRadius': 62,
+        'miniBarCornerRadius': 10,
         'miniBarProgressStyle': 'none',
         'qualityCapsulePill': true,
+        'qualityBadgeTemplate':
+            'MAX · %format.codec% %format.bitdepth%-bit/%format.samplerate%kHz',
         'nowPlayingBlockOrder': [
           'titleBlock',
+          'qualityCapsule',
           'seekBar',
           'mainControls',
-          'qualityCapsule',
-          'topBar',
           'bottomBar',
-          'volumeBar'
+          'topBar',
+          'volumeBar',
+          'extraText'
         ],
-        'nowPlayingHiddenBlocks': ['volumeBar']
+        'nowPlayingHiddenBlocks': ['topBar', 'volumeBar', 'extraText']
       }))
 ];
 

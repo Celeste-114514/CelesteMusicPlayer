@@ -26,10 +26,13 @@ class _CenterState extends State<InterfaceCustomizerPage> {
   final input = TextEditingController();
   final qualityTemplateInput = TextEditingController();
   String? qualityTemplateSynced;
+  final extraTemplateInput = TextEditingController();
+  String? extraTemplateSynced;
   @override
   void dispose() {
     input.dispose();
     qualityTemplateInput.dispose();
+    extraTemplateInput.dispose();
     super.dispose();
   }
 
@@ -78,6 +81,15 @@ class _CenterState extends State<InterfaceCustomizerPage> {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted && qualityTemplateInput.text != nextTemplate) {
                 qualityTemplateInput.text = nextTemplate;
+              }
+            });
+          }
+          if (extraTemplateSynced != p.nowPlayingExtraTextTemplate) {
+            extraTemplateSynced = p.nowPlayingExtraTextTemplate;
+            final nextTemplate = p.nowPlayingExtraTextTemplate;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && extraTemplateInput.text != nextTemplate) {
+                extraTemplateInput.text = nextTemplate;
               }
             });
           }
@@ -528,18 +540,48 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                     ]),
                     card('正在播放骨架与背景保护罩', [
                       select('播放页分舱骨架', 'nowPlayingPaneLayout',
-                          ['twoPaneSwitch', 'threePaneStudio', 'centeredStack'],
-                          ['双舱封面切歌词', 'PC 三舱同屏工作台', '单列竖向居中']),
+                          [
+                            'twoPaneSwitch',
+                            'threePaneStudio',
+                            'centeredStack',
+                            'splitReversed'
+                          ],
+                          [
+                            '双舱封面切歌词',
+                            'PC 三舱同屏工作台',
+                            '单列竖向居中',
+                            '镜像左控右封面'
+                          ]),
                       range('左舱宽度占比 %', 'nowPlayingLeftPanePercent', 35, 58),
+                      select('控制区容器外壳', 'nowPlayingDeckStyle',
+                          nowPlayingDeckStyles,
+                          ['无框纯净悬浮', '磨砂玻璃控制舱', 'Symphi 上下双胶囊', 'M3 分块色卡']),
                       select('播放页背景渲染', 'nowPlayingBgStyle',
-                          ['aurora', 'flatAccent', 'coverBlur', 'glow'],
-                          ['弥散光晕', '平面强调色', '真实封面模糊', '中心聚光辉光']),
+                          [
+                            'aurora',
+                            'pureBlack',
+                            'topGradient',
+                            'coverBlur',
+                            'glow',
+                            'flatAccent'
+                          ],
+                          [
+                            '弥散极光',
+                            '纯黑 OLED',
+                            'Spotify 顶部渐变',
+                            '真实封面模糊',
+                            '中心聚光光晕',
+                            '平面强调色'
+                          ]),
                       select('可读性保护遮罩', 'nowPlayingProtection',
                           ['none', 'solid', 'verticalBottom', 'verticalTop'],
                           ['无', '全屏压暗', '底部渐变压暗', '顶部渐变压暗']),
                       range('遮罩浓度 %', 'nowPlayingProtectionOpacity', 0, 90),
                       select('进度条', 'seekBarStyle',
-                          ['basic', 'wave', 'waveform'], ['基础', '波浪', '波形']),
+                          ['basic', 'thickCapsule', 'wave', 'waveform'],
+                          ['基础细轨', 'Apple 粗胶囊轨', 'M3 灵动波浪', '真实柱状声波']),
+                      toggle('声波底部镜像倒影', 'nowPlayingSeekReflection'),
+                      toggle('时间左右内联排版', 'nowPlayingTimeInline'),
                       toggle('封面旋转', 'nowPlayingCoverRotate'),
                       range('封面圆角 %', 'nowPlayingCoverRadius', 0, 50),
                       range('背景模糊', 'nowPlayingBgBlur', 0, 100),
@@ -601,10 +643,79 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                               }),
                           child: const Text('重置播放页积木顺序')),
                     ]),
+                    card('封面造型与叠加角标', [
+                      select('封面形态', 'nowPlayingCoverStyle',
+                          nowPlayingCoverStyles,
+                          ['标准高清', '黑胶唱盘纹路', '立体彩色长投影']),
+                      const Text('封面叠加角标'),
+                      Wrap(spacing: 8, children: [
+                        for (final overlay in nowPlayingCoverOverlayPool)
+                          FilterChip(
+                              label: Text(
+                                  nowPlayingCoverOverlayLabels[overlay] ??
+                                      overlay),
+                              selected:
+                                  p.nowPlayingCoverOverlays.contains(overlay),
+                              onSelected: (on) {
+                                final overlays =
+                                    p.nowPlayingCoverOverlays.toList();
+                                if (on) {
+                                  if (!overlays.contains(overlay)) {
+                                    overlays.add(overlay);
+                                  }
+                                } else {
+                                  overlays.remove(overlay);
+                                }
+                                c.patch({'nowPlayingCoverOverlays': overlays});
+                              }),
+                      ]),
+                    ]),
+                    card('文字排版与公式槽', [
+                      select('文字对齐', 'nowPlayingTextAlign',
+                          ['start', 'center'], ['左对齐', '居中对齐']),
+                      Row(children: [
+                        Text(
+                            '标题字号缩放  ${(p.nowPlayingTitleScale * 100).round()}%'),
+                        Expanded(
+                            child: Slider(
+                                key: const ValueKey('nowPlayingTitleScale'),
+                                value: p.nowPlayingTitleScale,
+                                min: 0.85,
+                                max: 1.35,
+                                divisions: 50,
+                                onChanged: (v) =>
+                                    c.patch({'nowPlayingTitleScale': v})))
+                      ]),
+                      toggle('标题前等级角标', 'nowPlayingShowTitlePrefixBadge'),
+                      TextFormField(
+                          controller: extraTemplateInput,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                              labelText: '自定义副文本公式模板',
+                              hintText:
+                                  '如 %album%{ • %year%，配合积木楼层中的「自定义副文本公式行」显示'),
+                          onChanged: (v) {
+                            extraTemplateSynced = v;
+                            c.patch({'nowPlayingExtraTextTemplate': v});
+                          }),
+                    ]),
                     card('原子插槽与动态音质公式', [
                       select('主播放键外壳', 'mainControlButtonStyle',
-                          ['circleAccent', 'roundedOutline', 'minimalFlat'],
-                          ['圆形发光', '圆角描边块', '极简纯图标']),
+                          [
+                            'circleAccent',
+                            'whiteContrast',
+                            'm3Expressive',
+                            'roundedOutline',
+                            'minimalFlat'
+                          ],
+                          [
+                            '主题色发光圆',
+                            '纯白高对比圆+激活点',
+                            'M3 宽药丸+软方块',
+                            '录音室圆角描边',
+                            'Apple 超大纯图标'
+                          ]),
+                      toggle('底部工具栏悬浮胶囊坞', 'nowPlayingBottomBarCapsule'),
                       toggle('音质胶囊底板', 'qualityCapsulePill'),
                       toggle('显示音质徽章', 'showAudioQualityBadge'),
                       Wrap(spacing: 8, children: [

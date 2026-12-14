@@ -642,6 +642,8 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
   double? _seekHoverRatio;
   double? _dragRatio;
   double? _volumeBeforeMute;
+  String? _peaksTrackId;
+  List<double> _peaksCache = const [];
 
   void _toggleMute() {
     if (widget.playback.volume > 0) {
@@ -653,7 +655,26 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
     }
   }
 
-  Widget _barSeekBar(Color accentColor, {double height = 22}) => CelesteSeekBar(
+  List<double> _barPeaks() {
+    final trackId = widget.playback.trackId;
+    if (_peaksTrackId != trackId) {
+      _peaksTrackId = trackId;
+      final rng = math.Random(trackId.hashCode ^ 0x51ED270B);
+      _peaksCache = List<double>.generate(96, (i) {
+        final envelope = 0.40 + 0.36 * math.sin((i / 96.0) * math.pi);
+        return (0.16 + rng.nextDouble() * 0.52 * envelope).clamp(0.14, 0.80);
+      });
+    }
+    return _peaksCache;
+  }
+
+  Widget _barSeekBar(Color accentColor,
+          {double height = 22,
+          bool edgeTrack = false,
+          List<double> peaks = const []}) =>
+      CelesteSeekBar(
+        peaks: peaks,
+        edgeTrack: edgeTrack,
         progress: (_dragRatio ?? widget.playback.progress).clamp(0.0, 1.0),
         activeColor: accentColor,
         inactiveColor: Colors.white.withValues(alpha: 0.24),
@@ -688,10 +709,19 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
     });
   }
 
+  double get _shellRadius {
+    if (!widget.floating) return 0;
+    final maxRadius = switch (widget.layout) {
+      'topProgress' => 16.0,
+      'pcStandard' => 24.0,
+      _ => 64.0
+    };
+    return math.min(widget.cornerRadius, maxRadius);
+  }
+
   Widget _barShell({required double height, required Widget child}) =>
       _barInsets(ClipRRect(
-        borderRadius: BorderRadius.circular(
-            widget.floating ? widget.cornerRadius : 0),
+        borderRadius: BorderRadius.circular(_shellRadius),
         child: AnimatedContainer(
           duration: CelesteMotion.standard,
           curve: CelesteMotion.standardCurve,
@@ -923,7 +953,9 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                         color: Colors.white.withValues(alpha: 0.66),
                         fontSize: 11)),
                 const SizedBox(width: 8),
-                Expanded(child: _barSeekBar(accentColor)),
+                Expanded(
+                    child: _barSeekBar(accentColor,
+                        height: 18, peaks: _barPeaks())),
                 const SizedBox(width: 8),
                 Text(fmtDuration(widget.playback.durationSeconds),
                     style: TextStyle(
@@ -964,7 +996,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _barSeekBar(accentColor, height: 14),
+            _barSeekBar(accentColor, height: 14, edgeTrack: true),
             Expanded(
               child: Row(children: [
                 const SizedBox(width: 12),

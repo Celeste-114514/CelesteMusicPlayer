@@ -111,6 +111,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   Timer? _toastTimer;
   String? _bgCoverPath;
   bool _qualityExpanded = false;
+  bool _shuffleActive = false;
+  bool _repeatActive = false;
 
   @override
   void initState() {
@@ -453,6 +455,24 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                             ],
                           );
                         }
+                        if (layout == 'splitReversed' &&
+                            constraints.maxWidth >= 760) {
+                          final coverFlex =
+                              prefs.nowPlayingLeftPanePercent.round();
+                          return Row(
+                            children: [
+                              Expanded(
+                                flex: 100 - coverFlex,
+                                child: controlColumn,
+                              ),
+                              const SizedBox(width: 28),
+                              Expanded(
+                                flex: coverFlex,
+                                child: _buildLeftDiscOrLyrics(p, accent, pb),
+                              ),
+                            ],
+                          );
+                        }
                         if (layout == 'centeredStack') {
                           return Column(
                             children: [
@@ -524,6 +544,20 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
 
   Widget _buildBackground(Color fill, Color accent) {
     switch (prefs.nowPlayingBgStyle) {
+      case 'pureBlack':
+        return const ColoredBox(color: Color(0xFF000000));
+      case 'topGradient':
+        final rich = Color.lerp(fill, accent, 0.35)!;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [rich, const Color(0xFF0F1012), const Color(0xFF0F1012)],
+              stops: const [0.0, 0.58, 1.0],
+            ),
+          ),
+        );
       case 'flatAccent':
         return DecoratedBox(
           decoration: BoxDecoration(
@@ -541,33 +575,49 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         );
       case 'coverBlur':
         final path = _bgCoverPath;
-        if (path == null) break;
+        if (path == null) return _buildVividFallback(fill, accent);
         final sigma = math.max(12.0, prefs.nowPlayingBgBlur);
-        return ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-          child: Transform.scale(
-            scale: 1.18,
-            child: Image.file(
-              File(path),
-              fit: BoxFit.cover,
-              width: double.infinity,
-              height: double.infinity,
-              errorBuilder: (context, error, stack) =>
-                  _buildAurora(fill, accent),
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+              child: Transform.scale(
+                scale: 1.22,
+                child: Image.file(
+                  File(path),
+                  fit: BoxFit.cover,
+                  width: double.infinity,
+                  height: double.infinity,
+                  errorBuilder: (context, error, stack) =>
+                      _buildVividFallback(fill, accent),
+                ),
+              ),
             ),
-          ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: fill.withValues(alpha: 0.25),
+              ),
+            ),
+          ],
         );
       case 'glow':
         final halo = Color.lerp(fill, accent, 0.5)!;
+        final haloCenter = switch (prefs.nowPlayingPaneLayout) {
+          'splitReversed' => const Alignment(0.72, -0.15),
+          'centeredStack' => const Alignment(0.0, -0.5),
+          'threePaneStudio' => const Alignment(-0.72, -0.1),
+          _ => const Alignment(-0.62, -0.15),
+        };
         return DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0xFF0B0E13),
+            color: const Color(0xFF030406),
             gradient: RadialGradient(
-              center: Alignment.center,
-              radius: 0.9,
+              center: haloCenter,
+              radius: 0.95,
               colors: [
-                halo.withValues(alpha: 0.5),
-                halo.withValues(alpha: 0.16),
+                halo.withValues(alpha: 0.68),
+                halo.withValues(alpha: 0.22),
                 Colors.transparent,
               ],
               stops: const [0.0, 0.45, 1.0],
@@ -576,6 +626,54 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         );
     }
     return _buildAurora(fill, accent);
+  }
+
+  Widget _buildVividFallback(Color fill, Color accent) {
+    final third = Color.lerp(fill, const Color(0xFF7A3852), 0.5)!;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const ColoredBox(color: Color(0xFF0B0E13)),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(-0.8, 0.6),
+              radius: 1.1,
+              colors: [
+                fill.withValues(alpha: 0.85),
+                fill.withValues(alpha: 0.3),
+                Colors.transparent,
+              ],
+            ),
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(0.9, -0.7),
+              radius: 1.0,
+              colors: [
+                accent.withValues(alpha: 0.6),
+                accent.withValues(alpha: 0.18),
+                Colors.transparent,
+              ],
+            ),
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(0.3, 0.95),
+              radius: 0.85,
+              colors: [
+                third.withValues(alpha: 0.5),
+                Colors.transparent,
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildAurora(Color fill, Color accent) {
@@ -643,6 +741,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   Widget _buildLeftDiscOrLyrics(
       SymfoniumPalette p, Color accent, LivePlaybackState pb) {
     final activeIdx = _computeActiveLyricIndex();
+    final overlays = prefs.nowPlayingCoverOverlays;
     return Stack(
       children: [
         Center(
@@ -663,33 +762,88 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                     onTap: () => setState(() => _showLyricsMode = true)),
           ),
         ),
-        // 左下角标志性半透明圆形歌词切换按钮
-        Positioned(
-          left: 4,
-          bottom: 8,
-          child: TactilePress(
-            onTap: () => setState(() => _showLyricsMode = !_showLyricsMode),
-            pressedScale: 0.9,
-            child: AnimatedContainer(
-              duration: CelesteMotion.fast,
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: _showLyricsMode
-                    ? accent.withValues(alpha: 0.88)
-                    : Colors.white.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                _showLyricsMode
-                    ? Icons.album_outlined
-                    : Icons.subtitles_outlined,
-                color: Colors.white,
-                size: 19,
+        if (overlays.contains('lyricsBtn'))
+          Positioned(
+            left: 4,
+            bottom: 8,
+            child: TactilePress(
+              onTap: () => setState(() => _showLyricsMode = !_showLyricsMode),
+              pressedScale: 0.9,
+              child: AnimatedContainer(
+                duration: CelesteMotion.fast,
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: _showLyricsMode
+                      ? accent.withValues(alpha: 0.88)
+                      : Colors.white.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  _showLyricsMode
+                      ? Icons.album_outlined
+                      : Icons.subtitles_outlined,
+                  color: Colors.white,
+                  size: 19,
+                ),
               ),
             ),
           ),
-        ),
+        if (overlays.contains('qualityCorner') && !_showLyricsMode)
+          Positioned(
+            right: 4,
+            top: 8,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.18)),
+                  ),
+                  child: Text(
+                    _qualityLabel(),
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.88),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (overlays.contains('favoriteCorner') && !_showLyricsMode)
+          Positioned(
+            right: 4,
+            bottom: 8,
+            child: TactilePress(
+              onTap: widget.onToggleFavorite,
+              pressedScale: 0.9,
+              child: Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  pb.isFavorite
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  color: pb.isFavorite
+                      ? const Color(0xFFFF6B81)
+                      : Colors.white.withValues(alpha: 0.88),
+                  size: 19,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -702,6 +856,76 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         final diameter = math
             .min(constraints.maxWidth * 0.94, constraints.maxHeight * 0.88)
             .clamp(220.0, 560.0);
+        final coverStyle = prefs.nowPlayingCoverStyle;
+        final turns = prefs.nowPlayingCoverRotate && !prefs.reducedMotion
+            ? _discCtrl
+            : const AlwaysStoppedAnimation<double>(0);
+        final shadows = [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.45),
+            blurRadius: 42,
+            spreadRadius: 2,
+            offset: const Offset(0, 14),
+          ),
+          if (coverStyle == 'floating3D')
+            BoxShadow(
+              color: p.accent.withValues(alpha: 0.42),
+              blurRadius: 56,
+              offset: const Offset(0, 20),
+            ),
+        ];
+        if (coverStyle == 'vinylRecord') {
+          return TactilePress(
+            onTap: onTap ?? () {},
+            pressedScale: 0.98,
+            child: Container(
+              width: diameter,
+              height: diameter,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFF0B0D11),
+                boxShadow: shadows,
+              ),
+              child: RotationTransition(
+                key: const ValueKey('rotating-disc'),
+                turns: turns,
+                child: CustomPaint(
+                  painter: _VinylGroovesPainter(),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Center(
+                        child: SizedBox(
+                          width: diameter * 0.46,
+                          height: diameter * 0.46,
+                          child: CoverImage(
+                            client: widget.client,
+                            trackId: pb.trackId,
+                            size: diameter * 0.46,
+                            circle: true,
+                            radius: diameter * 0.23,
+                            decodeSize: 720,
+                            palette: p,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: diameter * 0.035,
+                        height: diameter * 0.035,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFF05060A),
+                          border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.35)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
         return TactilePress(
           onTap: onTap ?? () {},
           pressedScale: 0.98,
@@ -711,20 +935,11 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(
                   diameter * prefs.nowPlayingCoverRadius / 100),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  blurRadius: 42,
-                  spreadRadius: 2,
-                  offset: const Offset(0, 14),
-                ),
-              ],
+              boxShadow: shadows,
             ),
             child: RotationTransition(
                 key: const ValueKey('rotating-disc'),
-                turns: prefs.nowPlayingCoverRotate && !prefs.reducedMotion
-                    ? _discCtrl
-                    : const AlwaysStoppedAnimation(0),
+                turns: turns,
                 child: CoverImage(
                   client: widget.client,
                   trackId: pb.trackId,
@@ -868,16 +1083,109 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     required double duration,
     required double remaining,
   }) {
-    final visibleBlocks = prefs.nowPlayingVisibleBlocks;
+    final visibleBlocks = [
+      for (final id in prefs.nowPlayingVisibleBlocks)
+        if (!_isBlockEmpty(id)) id
+    ];
+    final deckStyle = prefs.nowPlayingDeckStyle;
+    final centered = prefs.nowPlayingTextAlign == 'center';
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxHeight < 560;
+        Widget block(String id) =>
+            _buildBlock(id, accent, pb, position, duration, remaining);
+        if (deckStyle == 'doubleCapsule' || deckStyle == 'expressiveBlocks') {
+          const titleGroupIds = {
+            'topBar',
+            'titleBlock',
+            'qualityCapsule',
+            'extraText'
+          };
+          final upper = <Widget>[];
+          final lower = <Widget>[];
+          String? prevUpper;
+          String? prevLower;
+          for (final id in visibleBlocks) {
+            final isUpper = titleGroupIds.contains(id);
+            final target = isUpper ? upper : lower;
+            final prev = isUpper ? prevUpper : prevLower;
+            if (prev != null) {
+              target.add(SizedBox(
+                  height: prev == 'mainControls' || id == 'mainControls'
+                      ? 16
+                      : 12));
+            }
+            target.add(block(id));
+            if (isUpper) {
+              prevUpper = id;
+            } else {
+              prevLower = id;
+            }
+          }
+          final capsuleRadius =
+              BorderRadius.circular(deckStyle == 'doubleCapsule' ? 26 : 20);
+          Widget groupCard(List<Widget> children, {required bool isUpper}) {
+            final color = deckStyle == 'doubleCapsule'
+                ? Colors.white.withValues(alpha: 0.07)
+                : (isUpper ? p.tonal : accent)
+                    .withValues(alpha: isUpper ? 0.22 : 0.16);
+            final card = Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: capsuleRadius,
+                border: Border.all(
+                    color: Colors.white.withValues(
+                        alpha: deckStyle == 'doubleCapsule' ? 0.12 : 0.08)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
+            );
+            if (deckStyle != 'doubleCapsule') return card;
+            return ClipRRect(
+              borderRadius: capsuleRadius,
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: card,
+              ),
+            );
+          }
+          final upperCard = upper.isEmpty
+              ? const SizedBox.shrink()
+              : groupCard(upper, isUpper: true);
+          final lowerCard = lower.isEmpty
+              ? const SizedBox.shrink()
+              : groupCard(lower, isUpper: false);
+          if (compact) {
+            return SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  upperCard,
+                  if (upper.isNotEmpty && lower.isNotEmpty)
+                    const SizedBox(height: 14),
+                  lowerCard,
+                ],
+              ),
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              upperCard,
+              const Spacer(),
+              lowerCard,
+            ],
+          );
+        }
         final children = <Widget>[];
         String? prevRendered;
         for (final id in visibleBlocks) {
-          if (id == 'bottomBar' && prefs.nowPlayingBottomSlots.isEmpty) {
-            continue;
-          }
           if (prevRendered != null) {
             if (prevRendered == 'mainControls' || id == 'mainControls') {
               children.add(
@@ -888,19 +1196,51 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
               children.add(const SizedBox(height: 14));
             }
           }
-          children.add(
-              _buildBlock(id, accent, pb, position, duration, remaining));
+          children.add(block(id));
           prevRendered = id;
         }
         final column = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment:
+              centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
           mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
           children: children,
         );
-        if (compact) return SingleChildScrollView(child: column);
-        return column;
+        Widget content =
+            compact ? SingleChildScrollView(child: column) : column;
+        if (deckStyle == 'frostedCard') {
+          final cardRadius = BorderRadius.circular(24);
+          content = ClipRRect(
+            borderRadius: cardRadius,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.07),
+                  borderRadius: cardRadius,
+                  border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14)),
+                ),
+                child: content,
+              ),
+            ),
+          );
+        }
+        return content;
       },
     );
+  }
+
+  String _extraText() => SymfoniumStringFormatter.format(
+          prefs.nowPlayingExtraTextTemplate, _templateVars())
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  bool _isBlockEmpty(String id) {
+    if (id == 'bottomBar') return prefs.nowPlayingBottomSlots.isEmpty;
+    if (id == 'extraText') return _extraText().isEmpty;
+    return false;
   }
 
   Widget _buildBlock(String id, Color accent, LivePlaybackState pb,
@@ -912,7 +1252,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         return _buildTitleBlock(accent, pb);
       case 'qualityCapsule':
         return Align(
-          alignment: Alignment.centerLeft,
+          alignment: prefs.nowPlayingTextAlign == 'center'
+              ? Alignment.center
+              : Alignment.centerLeft,
           child: _buildQualityCapsule(),
         );
       case 'seekBar':
@@ -923,6 +1265,21 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         return _volumeSliderRow(accent, pb);
       case 'bottomBar':
         return _buildBottomBar(accent);
+      case 'extraText':
+        final text = _extraText();
+        if (text.isEmpty) return const SizedBox.shrink();
+        return Text(
+          text,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: prefs.nowPlayingTextAlign == 'center'
+              ? TextAlign.center
+              : TextAlign.start,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.62),
+            fontSize: 13,
+          ),
+        );
     }
     return const SizedBox.shrink();
   }
@@ -957,40 +1314,59 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   }
 
   Widget _buildTitleBlock(Color accent, LivePlaybackState pb) {
+    final scale = prefs.nowPlayingTitleScale;
+    final centered = prefs.nowPlayingTextAlign == 'center';
+    final textAlign = centered ? TextAlign.center : TextAlign.start;
+    var badgeLabel = 'C';
+    final audio = _audioInfo;
+    if (audio != null) {
+      if ('$audio'.toUpperCase().contains('DSD')) {
+        badgeLabel = 'DSD';
+      } else if (((audio['bitDepth'] as num?) ?? 0) >= 24 ||
+          ((audio['sampleRate'] as num?) ?? 0) > 48000) {
+        badgeLabel = 'HR';
+      }
+    }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment:
+                centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
             children: [
               Row(
+                mainAxisAlignment: centered
+                    ? MainAxisAlignment.center
+                    : MainAxisAlignment.start,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 5, vertical: 1.5),
-                    margin: const EdgeInsets.only(right: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.9),
-                      borderRadius: BorderRadius.circular(4),
+                  if (prefs.nowPlayingShowTitlePrefixBadge)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 5, vertical: 1.5),
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        badgeLabel,
+                        style: const TextStyle(
+                            color: Color(0xFF131921),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800),
+                      ),
                     ),
-                    child: const Text(
-                      'C',
-                      style: TextStyle(
-                          color: Color(0xFF131921),
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                  Expanded(
+                  Flexible(
                     child: Text(
                       pb.title.isEmpty ? '未在播放' : pb.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      textAlign: textAlign,
+                      style: TextStyle(
                         color: Colors.white,
-                        fontSize: 21,
+                        fontSize: 21 * scale,
                         fontWeight: FontWeight.w700,
                         height: 1.25,
                       ),
@@ -1003,9 +1379,10 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                 pb.artist.isEmpty ? '未知艺术家' : pb.artist,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                textAlign: textAlign,
                 style: TextStyle(
                   color: Color.lerp(accent, Colors.white, 0.25),
-                  fontSize: 14,
+                  fontSize: 14 * scale,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -1014,9 +1391,10 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                 pb.album.isEmpty ? '未知专辑' : pb.album,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                textAlign: textAlign,
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.68),
-                  fontSize: 13.5,
+                  fontSize: 13.5 * scale,
                 ),
               ),
             ],
@@ -1108,44 +1486,74 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     final progress = (position / duration).clamp(0.0, 1.0);
     final showInlineQuality = prefs.showAudioQualityBadge &&
         !prefs.nowPlayingVisibleBlocks.contains('qualityCapsule');
+    final centered = prefs.nowPlayingTextAlign == 'center';
+    final reflection =
+        prefs.nowPlayingSeekReflection && prefs.seekBarStyle == 'waveform';
+    final seek = CelesteSeekBar(
+      peaks: _waveformPeaks,
+      progress: progress,
+      height: reflection ? 72 : 36,
+      showReflection: reflection,
+      activeColor: Color.lerp(accent, Colors.white, 0.15)!,
+      inactiveColor: Colors.white.withValues(alpha: 0.26),
+      onSeekRatioPreview: (ratio) =>
+          setState(() => _draggingSeconds = ratio * duration),
+      onSeekRatioCommit: (ratio) {
+        setState(() => _draggingSeconds = null);
+        widget.onSeekSeconds(ratio * duration);
+      },
+    );
+    final positionText = Text(
+      fmtDuration(position),
+      style: TextStyle(
+          color: Colors.white.withValues(alpha: 0.68), fontSize: 11.5),
+    );
+    final remainingText = GestureDetector(
+      onTap: () => setState(() => _showRemainingTime = !_showRemainingTime),
+      child: Text(
+        _showRemainingTime
+            ? '-${fmtDuration(remaining)}'
+            : fmtDuration(duration),
+        style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.68), fontSize: 11.5),
+      ),
+    );
+    if (prefs.nowPlayingTimeInline) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment:
+            centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              positionText,
+              const SizedBox(width: 10),
+              Expanded(child: seek),
+              const SizedBox(width: 10),
+              remainingText,
+            ],
+          ),
+          if (showInlineQuality)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: _inlineQualityBadge(),
+            ),
+        ],
+      );
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment:
+          centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
       children: [
-        CelesteSeekBar(
-          peaks: _waveformPeaks,
-          progress: progress,
-          activeColor: Color.lerp(accent, Colors.white, 0.15)!,
-          inactiveColor: Colors.white.withValues(alpha: 0.26),
-          onSeekRatioPreview: (ratio) =>
-              setState(() => _draggingSeconds = ratio * duration),
-          onSeekRatioCommit: (ratio) {
-            setState(() => _draggingSeconds = null);
-            widget.onSeekSeconds(ratio * duration);
-          },
-        ),
+        seek,
         const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              fmtDuration(position),
-              style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.68), fontSize: 11.5),
-            ),
+            positionText,
             if (showInlineQuality) _inlineQualityBadge(),
-            GestureDetector(
-              onTap: () =>
-                  setState(() => _showRemainingTime = !_showRemainingTime),
-              child: Text(
-                _showRemainingTime
-                    ? '-${fmtDuration(remaining)}'
-                    : fmtDuration(duration),
-                style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.68),
-                    fontSize: 11.5),
-              ),
-            ),
+            remainingText,
           ],
         ),
       ],
@@ -1177,52 +1585,173 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   }
 
   Widget _buildMainControls(Color accent, LivePlaybackState pb) {
+    final style = prefs.mainControlButtonStyle;
+    Widget sideIcon(IconData icon, String tooltip, VoidCallback onTap,
+        {bool active = false}) {
+      final button = IconButton(
+        tooltip: tooltip,
+        onPressed: onTap,
+        icon: Icon(icon,
+            color: active ? accent : Colors.white.withValues(alpha: 0.78),
+            size: 21),
+      );
+      if (style == 'whiteContrast') {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            button,
+            Container(
+              width: 4,
+              height: 4,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: active ? accent : Colors.transparent,
+              ),
+            ),
+          ],
+        );
+      }
+      return button;
+    }
+
+    Widget skipButton(IconData icon, String tooltip, VoidCallback onTap) {
+      switch (style) {
+        case 'm3Expressive':
+          return TactilePress(
+            onTap: onTap,
+            pressedScale: 0.9,
+            child: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: IconButton(
+                tooltip: tooltip,
+                onPressed: onTap,
+                icon: Icon(icon, color: Colors.white, size: 26),
+              ),
+            ),
+          );
+        case 'roundedOutline':
+          return TactilePress(
+            onTap: onTap,
+            pressedScale: 0.9,
+            child: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                    color: accent.withValues(alpha: 0.45), width: 1.2),
+              ),
+              child: IconButton(
+                tooltip: tooltip,
+                onPressed: onTap,
+                icon: Icon(icon, color: Colors.white, size: 26),
+              ),
+            ),
+          );
+        case 'minimalFlat':
+          return TactilePress(
+            onTap: onTap,
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: IconButton(
+                tooltip: tooltip,
+                onPressed: onTap,
+                icon: Icon(icon, color: Colors.white, size: 36),
+              ),
+            ),
+          );
+      }
+      return TactilePress(
+        onTap: onTap,
+        child: IconButton(
+          tooltip: tooltip,
+          onPressed: onTap,
+          icon: Icon(icon, color: Colors.white, size: 30),
+        ),
+      );
+    }
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        IconButton(
-          tooltip: '列表循环',
-          onPressed: () {
-            widget.onCycleOrder('RepeatAll');
-            _showToast('已切换为列表循环');
-          },
-          icon: Icon(Icons.repeat_rounded,
-              color: Colors.white.withValues(alpha: 0.78), size: 21),
-        ),
-        TactilePress(
-          onTap: widget.onPrevious,
-          child: IconButton(
-            tooltip: '上一曲',
-            onPressed: widget.onPrevious,
-            icon: const Icon(Icons.skip_previous_outlined,
-                color: Colors.white, size: 30),
-          ),
-        ),
+        sideIcon(Icons.repeat_rounded, '列表循环', () {
+          widget.onCycleOrder('RepeatAll');
+          setState(() => _repeatActive = !_repeatActive);
+          _showToast('已切换为列表循环');
+        }, active: _repeatActive),
+        skipButton(Icons.skip_previous_outlined, '上一曲', widget.onPrevious),
         _mainPlayButton(accent, pb),
-        TactilePress(
-          onTap: widget.onNext,
-          child: IconButton(
-            tooltip: '下一曲',
-            onPressed: widget.onNext,
-            icon: const Icon(Icons.skip_next_outlined,
-                color: Colors.white, size: 30),
-          ),
-        ),
-        IconButton(
-          tooltip: '随机播放',
-          onPressed: () {
-            widget.onCycleOrder('Shuffle');
-            _showToast('已切换为随机播放');
-          },
-          icon: Icon(Icons.shuffle_rounded,
-              color: Colors.white.withValues(alpha: 0.78), size: 21),
-        ),
+        skipButton(Icons.skip_next_outlined, '下一曲', widget.onNext),
+        sideIcon(Icons.shuffle_rounded, '随机播放', () {
+          widget.onCycleOrder('Shuffle');
+          setState(() => _shuffleActive = !_shuffleActive);
+          _showToast('已切换为随机播放');
+        }, active: _shuffleActive),
       ],
     );
   }
 
   Widget _mainPlayButton(Color accent, LivePlaybackState pb) {
     switch (prefs.mainControlButtonStyle) {
+      case 'whiteContrast':
+        return TactilePress(
+          onTap: widget.onTogglePlay,
+          pressedScale: 0.9,
+          child: Container(
+            width: 60,
+            height: 60,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                    color: Colors.black26,
+                    blurRadius: 14,
+                    offset: Offset(0, 5)),
+              ],
+            ),
+            child: IconButton(
+              tooltip: pb.isPlaying ? '暂停' : '播放',
+              onPressed: widget.onTogglePlay,
+              icon: AnimatedPlayPauseIcon(
+                  isPlaying: pb.isPlaying,
+                  color: const Color(0xFF10131A),
+                  size: 32),
+            ),
+          ),
+        );
+      case 'm3Expressive':
+        return TactilePress(
+          onTap: widget.onTogglePlay,
+          pressedScale: 0.9,
+          child: Container(
+            width: 86,
+            height: 56,
+            decoration: BoxDecoration(
+              color: Color.lerp(accent, Colors.white, 0.08),
+              borderRadius: BorderRadius.circular(28),
+              boxShadow: [
+                BoxShadow(
+                    color: accent.withValues(alpha: 0.32),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6)),
+              ],
+            ),
+            child: IconButton(
+              tooltip: pb.isPlaying ? '暂停' : '播放',
+              onPressed: widget.onTogglePlay,
+              icon: AnimatedPlayPauseIcon(
+                  isPlaying: pb.isPlaying, color: Colors.white, size: 32),
+            ),
+          ),
+        );
       case 'roundedOutline':
         return TactilePress(
           onTap: widget.onTogglePlay,
@@ -1255,7 +1784,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
               tooltip: pb.isPlaying ? '暂停' : '播放',
               onPressed: widget.onTogglePlay,
               icon: AnimatedPlayPauseIcon(
-                  isPlaying: pb.isPlaying, color: Colors.white, size: 40),
+                  isPlaying: pb.isPlaying, color: Colors.white, size: 46),
             ),
           ),
         );
@@ -1316,6 +1845,49 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   }
 
   Widget _buildBottomBar(Color accent) {
+    final capsule = prefs.nowPlayingBottomBarCapsule;
+    final icons = [
+      for (final slot in prefs.nowPlayingBottomSlots) _bottomSlot(slot, accent),
+    ];
+    Widget iconRow;
+    if (capsule) {
+      iconRow = Center(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(999),
+                border:
+                    Border.all(color: Colors.white.withValues(alpha: 0.12)),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(mainAxisSize: MainAxisSize.min, children: icons),
+              ),
+            ),
+          ),
+        ),
+      );
+    } else {
+      iconRow = LayoutBuilder(builder: (context, constraints) {
+        final natural = icons.length * 48.0;
+        if (constraints.maxWidth < natural) {
+          return FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(mainAxisSize: MainAxisSize.min, children: icons),
+          );
+        }
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: icons,
+        );
+      });
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1330,13 +1902,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                 )
               : const SizedBox.shrink(),
         ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            for (final slot in prefs.nowPlayingBottomSlots)
-              _bottomSlot(slot, accent),
-          ],
-        ),
+        iconRow,
       ],
     );
   }
@@ -1415,5 +1981,33 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
       ),
     );
   }
+}
+
+class _VinylGroovesPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final maxRadius = size.shortestSide / 2;
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (double radius = maxRadius * 0.30;
+        radius < maxRadius * 0.97;
+        radius += 4.5) {
+      pen.color = Colors.white
+          .withValues(alpha: 0.04 + 0.035 * math.sin(radius * 0.7).abs());
+      canvas.drawCircle(center, radius, pen);
+    }
+    canvas.drawCircle(
+        center,
+        maxRadius - 1,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4
+          ..color = Colors.white.withValues(alpha: 0.14));
+  }
+
+  @override
+  bool shouldRepaint(covariant _VinylGroovesPainter oldDelegate) => false;
 }
 
