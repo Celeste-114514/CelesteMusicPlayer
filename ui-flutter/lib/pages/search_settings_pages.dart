@@ -4,6 +4,8 @@ import 'settings_subpages.dart';
 import 'audio_settings_page.dart';
 import 'dsp_page.dart';
 import '../widgets/track_context_menu.dart';
+import '../widgets/artist_context_menu.dart';
+import '../widgets/album_context_menu.dart';
 import 'package:flutter/material.dart';
 
 import '../bridge/pipe_client.dart';
@@ -153,7 +155,7 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
     final List<TrackItem> sortedTracks = _sortField == 'relevance'
         ? (_asc ? filteredTracks : filteredTracks.reversed.toList())
         : sortTracksByField(filteredTracks, _sortField, _asc);
-    final matchedTracks = sortedTracks.take(80).toList();
+    final matchedTracks = sortedTracks;
 
     final hasResults = matchedArtists.isNotEmpty ||
         matchedAlbums.isNotEmpty ||
@@ -244,144 +246,201 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                   child: Text('无结果',
                       style: TextStyle(color: p.muted, fontSize: 13.5)),
                 )
-              : ListView(
-                  padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + bottomInset),
-                  children: [
-                    if (matchedArtists.isNotEmpty) ...[
-                      Text('艺术家 (${matchedArtists.length})',
-                          style: TextStyle(
-                              color: p.accent,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        height: 120,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: matchedArtists.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(width: 14),
-                          itemBuilder: (_, i) {
-                            final a = matchedArtists[i];
-                            return GestureDetector(
-                              onTap: () => widget.onOpenArtist(a),
-                              child: SizedBox(
-                                width: 88,
-                                child: Column(
-                                  children: [
-                                    CoverImage(
-                                      client: widget.client,
-                                      trackId: a.coverTrackId,
-                                      size: 82,
-                                      circle: true,
-                                      palette: p,
-                                      fallbackIcon:
-                                          Icons.person_outline_rounded,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      a.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                          color: p.onBg, fontSize: 12),
-                                    ),
-                                  ],
+              : CustomScrollView(
+                  cacheExtent: 600,
+                  slivers: [
+                    const SliverToBoxAdapter(child: SizedBox(height: 14)),
+                    if (matchedArtists.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('艺术家 (${matchedArtists.length})',
+                                  style: TextStyle(
+                                      color: p.accent,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                height: 120,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: matchedArtists.length,
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(width: 14),
+                                  itemBuilder: (_, i) {
+                                    final a = matchedArtists[i];
+                                    return GestureDetector(
+                                      onTap: () => widget.onOpenArtist(a),
+                                      onSecondaryTapDown: (d) =>
+                                          showArtistContextMenu(context,
+                                              position: d.globalPosition,
+                                              artist: a,
+                                              client: widget.client,
+                                              palette: p),
+                                      child: SizedBox(
+                                        width: 88,
+                                        child: Column(
+                                          children: [
+                                            CoverImage(
+                                              client: widget.client,
+                                              trackId: a.coverTrackId,
+                                              size: 82,
+                                              circle: true,
+                                              palette: p,
+                                              fallbackIcon:
+                                                  Icons.person_outline_rounded,
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              a.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                  color: p.onBg, fontSize: 12),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
-                            );
-                          },
+                              const SizedBox(height: 16),
+                            ],
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 16),
-                    ],
-                    if (matchedAlbums.isNotEmpty) ...[
-                      Text('专辑 (${matchedAlbums.length})',
-                          style: TextStyle(
-                              color: p.accent,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        height: 174,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: matchedAlbums.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(width: 12),
-                          itemBuilder: (_, i) {
-                            final al = matchedAlbums[i];
-                            return SizedBox(
-                              width: 128,
-                              child: AlbumCoverTile(
-                                album: al,
-                                client: widget.client,
-                                palette: p,
-                                onOpen: () => widget.onOpenAlbum(al),
-                                onPlay: () => widget.onOpenAlbum(al),
+                    if (matchedAlbums.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('专辑 (${matchedAlbums.length})',
+                                  style: TextStyle(
+                                      color: p.accent,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                height: 174,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: matchedAlbums.length,
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(width: 12),
+                                  itemBuilder: (_, i) {
+                                    final al = matchedAlbums[i];
+                                    return SizedBox(
+                                      width: 128,
+                                      child: AlbumCoverTile(
+                                        album: al,
+                                        client: widget.client,
+                                        palette: p,
+                                        onSecondaryTapDown: (d) =>
+                                            showAlbumContextMenu(context,
+                                                position: d.globalPosition,
+                                                album: al,
+                                                client: widget.client,
+                                                palette: p,
+                                                onPlay: (_) =>
+                                                    widget.onOpenAlbum(al)),
+                                        onOpen: () => widget.onOpenAlbum(al),
+                                        onPlay: () => widget.onOpenAlbum(al),
+                                      ),
+                                    );
+                                  },
+                                ),
                               ),
-                            );
-                          },
+                              const SizedBox(height: 16),
+                            ],
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 16),
-                    ],
                     if (matchedTracks.isNotEmpty) ...[
-                      Text('曲目 (${matchedTracks.length})',
-                          style: TextStyle(
-                              color: p.accent,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 4),
-                      SymfoniumSortBar(
-                        palette: p,
-                        sortLabel:
-                            sortLabelFor(_searchSortOptions, _sortField, '相关度'),
-                        ascending: _asc,
-                        onToggleSort: _toggleSort,
-                        sortOptions: _searchSortOptions,
-                        activeSortId: _sortField,
-                        onSelectSort: (field) => _applySort(field, _asc),
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('曲目 (${matchedTracks.length})',
+                                  style: TextStyle(
+                                      color: p.accent,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 4),
+                              SymfoniumSortBar(
+                                palette: p,
+                                sortLabel: sortLabelFor(
+                                    _searchSortOptions, _sortField, '相关度'),
+                                ascending: _asc,
+                                onToggleSort: _toggleSort,
+                                sortOptions: _searchSortOptions,
+                                activeSortId: _sortField,
+                                onSelectSort: (field) =>
+                                    _applySort(field, _asc),
+                              ),
+                              const SizedBox(height: 2),
+                            ],
+                          ),
+                        ),
                       ),
-                      const SizedBox(height: 2),
-                      ...matchedTracks.map((t) {
-                        final active = t.id == widget.currentTrackId;
-                        return TrackMenuRegion(
-                            track: t,
-                            client: widget.client,
-                            palette: p,
-                            child: ListTile(
-                              dense: true,
-                              contentPadding:
-                                  const EdgeInsets.symmetric(horizontal: 4),
-                              leading: CoverImage(
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        sliver: SliverFixedExtentList(
+                          itemExtent: 58,
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) {
+                              final t = matchedTracks[index];
+                              final active = t.id == widget.currentTrackId;
+                              return TrackMenuRegion(
+                                  track: t,
                                   client: widget.client,
-                                  trackId: t.id,
-                                  size: 40,
-                                  radius: 6,
-                                  palette: p),
-                              title: Text(
-                                t.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    color: active ? p.accent : p.onBg,
-                                    fontSize: 13.5),
-                              ),
-                              subtitle: Text(
-                                '${t.artist} · ${t.album}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: p.muted, fontSize: 12),
-                              ),
-                              trailing: Text(fmtDuration(t.duration),
-                                  style:
-                                      TextStyle(color: p.muted, fontSize: 12)),
-                              onTap: () => widget.onPlayTrack(t),
-                            ));
-                      }),
+                                  palette: p,
+                                  child: ListTile(
+                                    dense: true,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 4),
+                                    leading: CoverImage(
+                                        client: widget.client,
+                                        trackId: t.id,
+                                        size: 40,
+                                        radius: 6,
+                                        palette: p),
+                                    title: Text(
+                                      t.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          color: active ? p.accent : p.onBg,
+                                          fontSize: 13.5),
+                                    ),
+                                    subtitle: Text(
+                                      '${t.artist} · ${t.album}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          color: p.muted, fontSize: 12),
+                                    ),
+                                    trailing: Text(fmtDuration(t.duration),
+                                        style: TextStyle(
+                                            color: p.muted, fontSize: 12)),
+                                    onTap: () => widget.onPlayTrack(t),
+                                  ));
+                            },
+                            childCount: matchedTracks.length,
+                          ),
+                        ),
+                      ),
                     ],
+                    SliverToBoxAdapter(
+                        child: SizedBox(height: 20 + bottomInset)),
                   ],
                 ),
         ),

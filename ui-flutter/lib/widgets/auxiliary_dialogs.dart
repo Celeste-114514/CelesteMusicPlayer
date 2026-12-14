@@ -17,10 +17,20 @@ class ShortcutsGuideDialog extends StatelessWidget {
       ]
     ),
     (
+      '音量控制',
+      Icons.volume_up_outlined,
+      [
+        ('Ctrl + ↑', '音量 +5%（上限 100%）'),
+        ('Ctrl + ↓', '音量 -5%（下限 0%）'),
+        ('M', '静音 / 恢复静音前音量（输入框内不生效）'),
+      ]
+    ),
+    (
       '全局导航',
       Icons.explore_outlined,
       [
         ('F1 或 Ctrl + /', '打开本快捷键速查窗'),
+        ('Ctrl + F', '跳转到搜索页'),
         ('Esc', '关闭沉浸播放页 / 播放队列'),
       ]
     ),
@@ -41,44 +51,40 @@ class ShortcutsGuideDialog extends StatelessWidget {
         subtitle: '随时按 F1 或 Ctrl+/ 打开',
         icon: Icons.keyboard_outlined,
         maxWidth: 520,
-        content: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final (title, icon, rows) in groups) ...[
-                Row(children: [
-                  Icon(icon, size: 17, color: theme.colorScheme.primary),
-                  const SizedBox(width: 8),
-                  Text(title, style: theme.textTheme.titleSmall)
-                ]),
-                const SizedBox(height: 6),
-                for (final (keys, action) in rows)
-                  Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(children: [
-                        Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                                color: theme.colorScheme.surfaceContainerHigh,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                    color:
-                                        theme.colorScheme.outlineVariant)),
-                            child: Text(keys,
-                                style: theme.textTheme.labelMedium
-                                    ?.copyWith(fontFamily: 'Consolas'))),
-                        const SizedBox(width: 12),
-                        Expanded(
-                            child: Text(action,
-                                style: theme.textTheme.bodyMedium))
-                      ])),
-                const SizedBox(height: 12)
-              ]
+        content:
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final (title, icon, rows) in groups) ...[
+            Row(children: [
+              Icon(icon, size: 17, color: theme.colorScheme.primary),
+              const SizedBox(width: 8),
+              Text(title, style: theme.textTheme.titleSmall)
             ]),
+            const SizedBox(height: 6),
+            for (final (keys, action) in rows)
+              Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(children: [
+                    Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                                color: theme.colorScheme.outlineVariant)),
+                        child: Text(keys,
+                            style: theme.textTheme.labelMedium
+                                ?.copyWith(fontFamily: 'Consolas'))),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Text(action, style: theme.textTheme.bodyMedium))
+                  ])),
+            const SizedBox(height: 12)
+          ]
+        ]),
         actions: [
           FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('知道了'))
+              onPressed: () => Navigator.pop(context), child: const Text('知道了'))
         ]);
   }
 }
@@ -174,33 +180,30 @@ class AudioStatusDialog extends StatelessWidget {
             : '${track!.title} · ${track!.displayArtist}',
         icon: Icons.graphic_eq_rounded,
         maxWidth: 480,
-        content: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final (label, value) in rows)
-                Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    child: Row(children: [
-                      SizedBox(
-                          width: 128,
-                          child: Text(label,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                  color:
-                                      theme.colorScheme.onSurfaceVariant))),
-                      Expanded(
-                          child: Text(value,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w600)))
-                    ])),
-              const SizedBox(height: 6),
-              Text('读数来自后台实时链路快照，未确认的值显示「—」。',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant))
-            ]),
+        content:
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final (label, value) in rows)
+            Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(children: [
+                  SizedBox(
+                      width: 128,
+                      child: Text(label,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant))),
+                  Expanded(
+                      child: Text(value,
+                          style: theme.textTheme.bodyMedium
+                              ?.copyWith(fontWeight: FontWeight.w600)))
+                ])),
+          const SizedBox(height: 6),
+          Text('读数来自后台实时链路快照，未确认的值显示「—」。',
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant))
+        ]),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('关闭')),
+              onPressed: () => Navigator.pop(context), child: const Text('关闭')),
           FilledButton.icon(
               onPressed: onOpenDsp,
               icon: const Icon(Icons.tune_rounded, size: 17),
@@ -222,62 +225,61 @@ class AboutCelesteDialog extends StatelessWidget {
         subtitle: 'Windows 桌面 HiFi 音乐播放器',
         icon: Icons.music_note_rounded,
         maxWidth: 500,
-        content: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              theme.colorScheme.primary,
-                              theme.colorScheme.tertiary
-                            ]),
-                        borderRadius: BorderRadius.circular(14)),
-                    child: const Icon(Icons.music_note_rounded,
-                        color: Colors.white, size: 30)),
-                const SizedBox(width: 14),
-                Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                      Text('Celeste Music Player',
-                          style: theme.textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 3),
-                      Text(version == null || version!.isEmpty
+        content:
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          theme.colorScheme.primary,
+                          theme.colorScheme.tertiary
+                        ]),
+                    borderRadius: BorderRadius.circular(14)),
+                child: const Icon(Icons.music_note_rounded,
+                    color: Colors.white, size: 30)),
+            const SizedBox(width: 14),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text('Celeste Music Player',
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 3),
+                  Text(
+                      version == null || version!.isEmpty
                           ? '桌面版'
                           : '版本 $version',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant))
-                    ]))
-              ]),
-              const SizedBox(height: 16),
-              Text('桌面引擎', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 6),
-              Text(
-                  'Flutter Windows 原生界面（Symfonium Material 3 设计语言），'
-                  '通过本机命名管道桥接 C# 无窗口后台：SQLite 统一元数据曲库、'
-                  '原生音频宿主与 DSP 音效处理，支持 WASAPI / ASIO 与 DSD 输出。',
-                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.6)),
-              const SizedBox(height: 14),
-              Text('开源许可', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 6),
-              Text(
-                  'Celeste 基于开源生态构建：Flutter（BSD-3-Clause）、'
-                  '.NET（MIT）与 SQLite（公有领域）。'
-                  '界面设计参考 Symfonium 的 Material 3 布局思路，'
-                  '不包含其任何代码或资源。曲目版权归各自权利人所有。',
-                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.6))
-            ]),
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: theme.colorScheme.onSurfaceVariant))
+                ]))
+          ]),
+          const SizedBox(height: 16),
+          Text('桌面引擎', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 6),
+          Text(
+              'Flutter Windows 原生界面（Symfonium Material 3 设计语言），'
+              '通过本机命名管道桥接 C# 无窗口后台：SQLite 统一元数据曲库、'
+              '原生音频宿主与 DSP 音效处理，支持 WASAPI / ASIO 与 DSD 输出。',
+              style: theme.textTheme.bodyMedium?.copyWith(height: 1.6)),
+          const SizedBox(height: 14),
+          Text('开源许可', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 6),
+          Text(
+              'Celeste 基于开源生态构建：Flutter（BSD-3-Clause）、'
+              '.NET（MIT）与 SQLite（公有领域）。'
+              '界面设计参考 Symfonium 的 Material 3 布局思路，'
+              '不包含其任何代码或资源。曲目版权归各自权利人所有。',
+              style: theme.textTheme.bodyMedium?.copyWith(height: 1.6))
+        ]),
         actions: [
           FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('关闭'))
+              onPressed: () => Navigator.pop(context), child: const Text('关闭'))
         ]);
   }
 }

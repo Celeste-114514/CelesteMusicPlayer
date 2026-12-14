@@ -49,6 +49,9 @@
     <Compile Include="../CelesteMusicPlayer/EqCurveState.cs" Link="EqCurveState.cs" />
     <Compile Include="../CelesteMusicPlayer/FfmpegDecoderBackend.cs" Link="FfmpegDecoderBackend.cs" />
     <Compile Include="../CelesteMusicPlayer/FftProcessor.cs" Link="FftProcessor.cs" />
+    <Compile Include="../CelesteMusicPlayer/FluidEqNative.cs" Link="FluidEqNative.cs" />
+    <Compile Include="../CelesteMusicPlayer/FluidEqService.cs" Link="FluidEqService.cs" />
+    <Compile Include="../CelesteMusicPlayer/OpraService.cs" Link="OpraService.cs" />
     <Compile Include="../CelesteMusicPlayer/HiFiOutputBackend.cs" Link="HiFiOutputBackend.cs" />
     <Compile Include="../CelesteMusicPlayer/IExclusiveOutput.cs" Link="IExclusiveOutput.cs" />
     <Compile Include="../CelesteMusicPlayer/IWaveSourceProvider.cs" Link="IWaveSourceProvider.cs" />

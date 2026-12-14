@@ -27,17 +27,34 @@ class ProfileMaterial extends StatelessWidget {
     this.elevated = false,
   });
 
-  static List<double> _saturationMatrix(double sat, [double brightnessLift = 0]) {
+  static List<double> _saturationMatrix(double sat,
+      [double brightnessLift = 0]) {
     final inv = 1.0 - sat;
     final r = 0.2126 * inv;
     final g = 0.7152 * inv;
     final b = 0.0722 * inv;
     final lift = brightnessLift * 255.0;
     return <double>[
-      r + sat, g, b, 0, lift,
-      r, g + sat, b, 0, lift,
-      r, g, b + sat, 0, lift,
-      0, 0, 0, 1, 0,
+      r + sat,
+      g,
+      b,
+      0,
+      lift,
+      r,
+      g + sat,
+      b,
+      0,
+      lift,
+      r,
+      g,
+      b + sat,
+      0,
+      lift,
+      0,
+      0,
+      0,
+      1,
+      0,
     ];
   }
 
@@ -94,43 +111,61 @@ class ProfileMaterial extends StatelessWidget {
         ? Color.lerp(color, Colors.white, glass ? 0.05 : 0.03)!
         : Color.lerp(color, Colors.white, glass ? 0.42 : 0.25)!;
 
-    final Widget surface = ClipRRect(
-      borderRadius: borderRadius,
-      child: BackdropFilter(
-        filter: filter,
-        child: CustomPaint(
-          foregroundPainter: _BiliPaiGlassRimPainter(
-            borderRadius: borderRadius,
-            isLiquidGlass: glass,
-            isDark: isDark,
-            highlightStrength: highlightNorm,
-            accentColor: accent,
-          ),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: borderRadius,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: glass
-                    ? [
-                        Colors.white.withValues(
-                            alpha: (isDark ? 0.14 : 0.36) * highlightNorm),
-                        surfaceTint.withValues(alpha: surfaceAlpha),
-                        Color.lerp(surfaceTint, accent, isDark ? 0.08 : 0.04)!
-                            .withValues(alpha: surfaceAlpha),
-                      ]
-                    : [
-                        Colors.white.withValues(
-                            alpha: (isDark ? 0.06 : 0.18) * highlightNorm),
-                        surfaceTint.withValues(alpha: surfaceAlpha),
-                      ],
-                stops: glass ? const [0.0, 0.42, 1.0] : const [0.0, 1.0],
-              ),
+    Widget content = child;
+    if (glass && isDark) {
+      content = DefaultTextStyle.merge(
+        style: TextStyle(
+          shadows: [
+            Shadow(
+              color: Colors.black.withValues(alpha: 0.35),
+              blurRadius: 4,
+              offset: const Offset(0, 1),
             ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: child,
+          ],
+        ),
+        child: content,
+      );
+    }
+
+    final Widget surface = RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: BackdropFilter(
+          filter: filter,
+          child: CustomPaint(
+            foregroundPainter: _BiliPaiGlassRimPainter(
+              borderRadius: borderRadius,
+              isLiquidGlass: glass,
+              isDark: isDark,
+              highlightStrength: highlightNorm,
+              accentColor: accent,
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: borderRadius,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: glass
+                      ? [
+                          Colors.white.withValues(
+                              alpha: (isDark ? 0.14 : 0.36) * highlightNorm),
+                          surfaceTint.withValues(alpha: surfaceAlpha),
+                          Color.lerp(surfaceTint, accent, isDark ? 0.08 : 0.04)!
+                              .withValues(alpha: surfaceAlpha),
+                        ]
+                      : [
+                          Colors.white.withValues(
+                              alpha: (isDark ? 0.06 : 0.18) * highlightNorm),
+                          surfaceTint.withValues(alpha: surfaceAlpha),
+                        ],
+                  stops: glass ? const [0.0, 0.42, 1.0] : const [0.0, 1.0],
+                ),
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: content,
+              ),
             ),
           ),
         ),
@@ -214,11 +249,9 @@ class _BiliPaiGlassRimPainter extends CustomPainter {
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
           colors: [
-            const Color(0xFFBFD9F2)
-                .withValues(alpha: 0.14 * highlightStrength),
+            const Color(0xFFBFD9F2).withValues(alpha: 0.14 * highlightStrength),
             Colors.transparent,
-            const Color(0xFFBFD9F2)
-                .withValues(alpha: 0.10 * highlightStrength),
+            const Color(0xFFBFD9F2).withValues(alpha: 0.10 * highlightStrength),
           ],
           stops: const [0.0, 0.52, 1.0],
         ).createShader(rect);
@@ -234,8 +267,8 @@ class _BiliPaiGlassRimPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            Colors.white.withValues(
-                alpha: (isDark ? 0.11 : 0.26) * highlightStrength),
+            Colors.white
+                .withValues(alpha: (isDark ? 0.11 : 0.26) * highlightStrength),
             Colors.transparent,
           ],
         ).createShader(sheenRect);

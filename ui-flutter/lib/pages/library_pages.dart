@@ -392,12 +392,9 @@ class LibraryHubPage extends StatelessWidget {
       (LibraryCategory.tracks, Icons.music_note_rounded, '曲目'),
       (LibraryCategory.playlists, Icons.queue_music_rounded, '播放列表'),
       (LibraryCategory.files, Icons.folder_outlined, '文件'),
-      (LibraryCategory.internetRadio, Icons.radio_outlined, '网络收音机'),
-      (LibraryCategory.composers, Icons.person_search_outlined, '作曲家'),
       (LibraryCategory.allArtists, Icons.people_outline_rounded, '所有艺术家'),
       (LibraryCategory.compilations, Icons.library_music_outlined, '合辑'),
       (LibraryCategory.years, Icons.calendar_today_outlined, '年份'),
-      (LibraryCategory.labels, Icons.label_outline_rounded, '音乐厂牌'),
     ];
 
     return Column(
@@ -2084,6 +2081,8 @@ class _TracksListPageState extends State<TracksListPage> {
         Expanded(
           child: ListView.builder(
             padding: EdgeInsets.only(bottom: bottomInset),
+            itemExtent: 58,
+            cacheExtent: 600,
             itemCount: list.length,
             itemBuilder: (context, i) {
               final t = list[i];

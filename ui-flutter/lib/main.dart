@@ -25,6 +25,7 @@ import 'theme/smooth_scroll.dart';
 import 'theme/symfonium_theme.dart';
 import 'widgets/symfonium_widgets.dart';
 import 'widgets/auxiliary_dialogs.dart';
+import 'widgets/celeste_dialog.dart';
 import 'widgets/profile_material.dart';
 import 'window/window_controls.dart';
 
@@ -192,6 +193,12 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   Color? _dynamicBarFill;
   Color? _dynamicBarAccent;
   String _lastColorTrackId = '';
+
+  Timer? _sleepTimer;
+  DateTime? _sleepEndTime;
+  bool _sleepAfterCurrentTrack = false;
+  String _sleepArmedTrackId = '';
+  double _volumeBeforeMute = 100;
 
   @override
   void initState() {
@@ -386,6 +393,12 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       final next = LivePlaybackState.fromSnapshot(
           Map<String, dynamic>.from(event['state'] as Map));
       setState(() => _playback = next);
+      if (_sleepAfterCurrentTrack &&
+          next.trackId.isNotEmpty &&
+          next.trackId != _sleepArmedTrackId) {
+        _client.sendCommand('pause');
+        _clearSleepTimer();
+      }
       if (next.trackId.isNotEmpty && next.trackId != _lastColorTrackId) {
         _lastColorTrackId = next.trackId;
         _extractDynamicBarColor(next.trackId);
@@ -437,6 +450,126 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   void _showShortcutsGuide() {
     showDialog<void>(
         context: context, builder: (_) => const ShortcutsGuideDialog());
+  }
+
+  void _clearSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    setState(() {
+      _sleepEndTime = null;
+      _sleepAfterCurrentTrack = false;
+      _sleepArmedTrackId = '';
+    });
+  }
+
+  void _setSleepTimer({Duration? duration, bool afterCurrentTrack = false}) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    if (duration != null) {
+      setState(() {
+        _sleepEndTime = DateTime.now().add(duration);
+        _sleepAfterCurrentTrack = false;
+        _sleepArmedTrackId = '';
+      });
+      _sleepTimer = Timer(duration, () {
+        if (!mounted) return;
+        _client.sendCommand('pause');
+        _clearSleepTimer();
+      });
+      return;
+    }
+    setState(() {
+      _sleepEndTime = null;
+      _sleepAfterCurrentTrack = afterCurrentTrack;
+      _sleepArmedTrackId = afterCurrentTrack ? _playback.trackId : '';
+    });
+  }
+
+  void _showSleepTimerDialog() {
+    final remaining = _sleepEndTime?.difference(DateTime.now());
+    final active = remaining != null || _sleepAfterCurrentTrack;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => CelesteDialog(
+        title: '睡眠定时',
+        subtitle: _sleepAfterCurrentTrack
+            ? '将在当前曲目播完后暂停'
+            : (remaining != null
+                ? '剩余约 ${remaining.inMinutes + 1} 分钟'
+                : '到点后自动暂停播放'),
+        icon: Icons.bedtime_outlined,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final minutes in const [15, 30, 45, 60, 90])
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.timer_outlined),
+                title: Text('$minutes 分钟后暂停'),
+                onTap: () {
+                  Navigator.pop(dialogContext);
+                  _setSleepTimer(duration: Duration(minutes: minutes));
+                },
+              ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.skip_next_rounded),
+              title: const Text('播完当前曲目后暂停'),
+              onTap: () {
+                Navigator.pop(dialogContext);
+                _setSleepTimer(afterCurrentTrack: true);
+              },
+            ),
+            if (active)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.close_rounded),
+                title: Text(_sleepAfterCurrentTrack
+                    ? '取消定时（播完当前曲目后暂停）'
+                    : '取消定时（剩余约 ${remaining!.inMinutes + 1} 分钟）'),
+                onTap: () {
+                  Navigator.pop(dialogContext);
+                  _setSleepTimer();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  bool get _isTextEditingFocused =>
+      FocusManager.instance.primaryFocus?.context?.widget is EditableText;
+
+  void _applyVolume(double volume) {
+    setState(() {
+      _playback = LivePlaybackState(
+        isPlaying: _playback.isPlaying,
+        title: _playback.title,
+        artist: _playback.artist,
+        album: _playback.album,
+        trackId: _playback.trackId,
+        positionSeconds: _playback.positionSeconds,
+        durationSeconds: _playback.durationSeconds,
+        volume: volume,
+        isFavorite: _playback.isFavorite,
+      );
+    });
+    _client.sendCommand('setVolume', {'volume': volume.round()});
+  }
+
+  void _adjustVolume(double delta) =>
+      _applyVolume((_playback.volume + delta).clamp(0.0, 100.0));
+
+  void _toggleMute() {
+    if (_isTextEditingFocused) return;
+    if (_playback.volume > 0) {
+      _volumeBeforeMute = _playback.volume;
+      _applyVolume(0);
+    } else {
+      _applyVolume(_volumeBeforeMute > 0 ? _volumeBeforeMute : 100);
+    }
   }
 
   Future<void> _showAudioStatus() async {
@@ -793,6 +926,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
   void dispose() {
     AlbumViewState.instance.removeListener(_albumViewsChanged);
     _eventSub?.cancel();
+    _sleepTimer?.cancel();
     _client.dispose();
     super.dispose();
   }
@@ -884,7 +1018,14 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
             const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true):
                 () => _client.sendCommand('previous'),
             const SingleActivator(LogicalKeyboardKey.arrowRight, control: true):
-                () => _client.sendCommand('next')
+                () => _client.sendCommand('next'),
+            const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
+                _switchTab(2),
+            const SingleActivator(LogicalKeyboardKey.arrowUp, control: true):
+                () => _adjustVolume(5),
+            const SingleActivator(LogicalKeyboardKey.arrowDown, control: true):
+                () => _adjustVolume(-5),
+            const SingleActivator(LogicalKeyboardKey.keyM): _toggleMute
           },
           child: Focus(
               autofocus: true,
@@ -1009,25 +1150,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                       onSeekSeconds: (sec) => _client
                                           .sendCommand(
                                               'seek', {'seconds': sec}),
-                                      onVolumeChanged: (v) {
-                                        setState(() {
-                                          _playback = LivePlaybackState(
-                                            isPlaying: _playback.isPlaying,
-                                            title: _playback.title,
-                                            artist: _playback.artist,
-                                            album: _playback.album,
-                                            trackId: _playback.trackId,
-                                            positionSeconds:
-                                                _playback.positionSeconds,
-                                            durationSeconds:
-                                                _playback.durationSeconds,
-                                            volume: v,
-                                            isFavorite: _playback.isFavorite,
-                                          );
-                                        });
-                                        _client.sendCommand(
-                                            'setVolume', {'volume': v.round()});
-                                      },
+                                      onVolumeChanged: _applyVolume,
                                     ),
                                   ),
                                 ],
@@ -1089,28 +1212,14 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                         _switchTab(3, settingsSub: 'playback'),
                                     onSeekSeconds: (sec) => _client
                                         .sendCommand('seek', {'seconds': sec}),
-                                    onVolumeChanged: (v) {
-                                      setState(() {
-                                        _playback = LivePlaybackState(
-                                          isPlaying: _playback.isPlaying,
-                                          title: _playback.title,
-                                          artist: _playback.artist,
-                                          album: _playback.album,
-                                          trackId: _playback.trackId,
-                                          positionSeconds:
-                                              _playback.positionSeconds,
-                                          durationSeconds:
-                                              _playback.durationSeconds,
-                                          volume: v,
-                                          isFavorite: _playback.isFavorite,
-                                        );
-                                      });
-                                      _client.sendCommand(
-                                          'setVolume', {'volume': v.round()});
-                                    },
+                                    onVolumeChanged: _applyVolume,
                                     onCycleOrder: (order) => _client
                                         .sendCommand('setPlaybackOrder',
                                             {'order': order}),
+                                    sleepEndTime: _sleepEndTime,
+                                    sleepAfterCurrentTrack:
+                                        _sleepAfterCurrentTrack,
+                                    onOpenSleepTimer: _showSleepTimerDialog,
                                   )
                                 : const SizedBox.shrink(
                                     key:

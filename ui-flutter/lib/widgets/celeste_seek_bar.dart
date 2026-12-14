@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../models/ui_profile.dart';
+import '../theme/motion_system.dart';
 
 /// 底栏与沉浸播放页共用的可拖拽进度条。
 /// 视觉样式由 seekBarStyle（basic / thickCapsule / wave / waveform）决定，
@@ -79,20 +80,24 @@ class _CelesteSeekBarState extends State<CelesteSeekBar> {
               child: TweenAnimationBuilder<double>(
                 tween: Tween<double>(
                     end: (_hoverRatio != null || _dragging) ? 1.0 : 0.0),
-                duration: const Duration(milliseconds: 160),
+                duration: CelesteMotion.reduced
+                    ? Duration.zero
+                    : CelesteMotion.scale(160),
                 curve: Curves.easeOutCubic,
-                builder: (context, hoverEmphasis, _) => CustomPaint(
-                  painter: CelesteSeekPainter(
-                    style: widget.style ??
-                        UiProfileController.instance.profile.seekBarStyle,
-                    peaks: widget.peaks,
-                    progress: widget.progress,
-                    hoverRatio: _hoverRatio,
-                    activeColor: widget.activeColor,
-                    inactiveColor: widget.inactiveColor,
-                    edgeTrack: widget.edgeTrack,
-                    showReflection: widget.showReflection,
-                    hoverEmphasis: hoverEmphasis,
+                builder: (context, hoverEmphasis, _) => RepaintBoundary(
+                  child: CustomPaint(
+                    painter: CelesteSeekPainter(
+                      style: widget.style ??
+                          UiProfileController.instance.profile.seekBarStyle,
+                      peaks: widget.peaks,
+                      progress: widget.progress,
+                      hoverRatio: _hoverRatio,
+                      activeColor: widget.activeColor,
+                      inactiveColor: widget.inactiveColor,
+                      edgeTrack: widget.edgeTrack,
+                      showReflection: widget.showReflection,
+                      hoverEmphasis: hoverEmphasis,
+                    ),
                   ),
                 ),
               ),
@@ -157,11 +162,10 @@ class CelesteSeekPainter extends CustomPainter {
   void _paintEdgeTrack(
       Canvas canvas, Size size, double progressX, double? hoverX) {
     final thickness = 3.0 + 2.0 * hoverEmphasis;
-    canvas.drawRect(
-        Rect.fromLTWH(0, 0, size.width, thickness),
+    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, thickness),
         Paint()..color = Colors.white.withValues(alpha: 0.14));
-    canvas.drawRect(
-        Rect.fromLTWH(0, 0, progressX, thickness), Paint()..color = activeColor);
+    canvas.drawRect(Rect.fromLTWH(0, 0, progressX, thickness),
+        Paint()..color = activeColor);
     if (hoverEmphasis > 0.02) {
       canvas.drawCircle(Offset(progressX, thickness / 2),
           1.2 + 3.4 * hoverEmphasis, Paint()..color = activeColor);
@@ -175,8 +179,7 @@ class CelesteSeekPainter extends CustomPainter {
     }
   }
 
-  void _paintBasic(
-      Canvas canvas, Size size, double progressX, double? hoverX) {
+  void _paintBasic(Canvas canvas, Size size, double progressX, double? hoverX) {
     final midY = size.height / 2;
     final trackRect = Rect.fromLTWH(0, midY - 1.5, size.width, 3);
     canvas.drawRRect(
@@ -227,8 +230,7 @@ class CelesteSeekPainter extends CustomPainter {
     }
   }
 
-  void _paintWave(
-      Canvas canvas, Size size, double progressX, double? hoverX) {
+  void _paintWave(Canvas canvas, Size size, double progressX, double? hoverX) {
     final midY = size.height / 2;
     final amplitude = math.min(2.6, size.height * 0.15);
     const waveNumber = 2 * math.pi / 26.0;
@@ -300,27 +302,22 @@ class CelesteSeekPainter extends CustomPainter {
     if (reflect && reflectionH > 2) {
       activeReflectionPaint = Paint()
         ..shader = ui.Gradient.linear(
-            Offset(0, reflectionTop),
-            Offset(0, size.height),
-            [
-              activeColor.withValues(alpha: 0.26),
-              activeColor.withValues(alpha: 0.04)
-            ]);
+            Offset(0, reflectionTop), Offset(0, size.height), [
+          activeColor.withValues(alpha: 0.26),
+          activeColor.withValues(alpha: 0.04)
+        ]);
       inactiveReflectionPaint = Paint()
         ..shader = ui.Gradient.linear(
-            Offset(0, reflectionTop),
-            Offset(0, size.height),
-            [
-              inactiveColor.withValues(alpha: 0.26),
-              inactiveColor.withValues(alpha: 0.04)
-            ]);
+            Offset(0, reflectionTop), Offset(0, size.height), [
+          inactiveColor.withValues(alpha: 0.26),
+          inactiveColor.withValues(alpha: 0.04)
+        ]);
     }
 
     for (int i = 0; i < count; i++) {
       final t = (i + 0.5) / count;
       final isPlayed = t <= progress;
-      final isNearHover =
-          hoverRatio != null && (t - hoverRatio!).abs() < 0.025;
+      final isNearHover = hoverRatio != null && (t - hoverRatio!).abs() < 0.025;
       final amp = values[i].clamp(0.10, 1.0);
       final h = compact
           ? (3.0 + amp * 10.0).clamp(3.0, 13.0)
@@ -336,8 +333,7 @@ class CelesteSeekPainter extends CustomPainter {
       if (activeReflectionPaint != null && inactiveReflectionPaint != null) {
         final rh = math.min(reflectionH, h * reflectionH / mainH);
         canvas.drawRRect(
-            RRect.fromRectAndRadius(
-                Rect.fromLTWH(x, reflectionTop, barW, rh),
+            RRect.fromRectAndRadius(Rect.fromLTWH(x, reflectionTop, barW, rh),
                 Radius.circular(barW / 2)),
             isPlayed ? activeReflectionPaint : inactiveReflectionPaint);
       }
