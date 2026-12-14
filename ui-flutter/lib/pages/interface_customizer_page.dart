@@ -437,6 +437,15 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                   ],
                   if (tab == 2)
                     card('播放控件', [
+                      select('底栏布局模式', 'miniBarLayout', [
+                        'pcStandard',
+                        'topProgress',
+                        'symfoniumCompact'
+                      ], [
+                        'PC 标准三段式',
+                        '顶部通栏进度条',
+                        'Symfonium 极简胶囊'
+                      ]),
                       toggle('悬浮胶囊底栏', 'miniBarFloating'),
                       range('底栏圆角', 'miniBarCornerRadius', 8, 32),
                       select('进度条', 'seekBarStyle',

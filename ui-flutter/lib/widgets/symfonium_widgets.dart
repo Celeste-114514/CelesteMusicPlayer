@@ -8,6 +8,7 @@ import '../models/ui_profile.dart';
 import '../theme/motion_system.dart';
 import '../theme/symfonium_theme.dart';
 import 'artwork_generator.dart';
+import 'celeste_seek_bar.dart';
 import 'compact_search_field.dart';
 
 /// 异步解析并渲染本地缩略图封面，支持圆角或圆形裁切。
@@ -594,12 +595,16 @@ class SymfoniumFloatingBar extends StatefulWidget {
   final VoidCallback onOpenNowPlaying;
   final ValueChanged<double> onSeekSeconds;
   final ValueChanged<double> onVolumeChanged;
+  final ValueChanged<String>? onCycleOrder;
+  final VoidCallback? onOpenDsp;
 
   final bool floating;
   final double cornerRadius;
+  final String layout;
   const SymfoniumFloatingBar({
     this.floating = true,
     this.cornerRadius = 14,
+    this.layout = 'pcStandard',
     super.key,
     required this.palette,
     required this.client,
@@ -614,6 +619,8 @@ class SymfoniumFloatingBar extends StatefulWidget {
     required this.onOpenNowPlaying,
     required this.onSeekSeconds,
     required this.onVolumeChanged,
+    this.onCycleOrder,
+    this.onOpenDsp,
   });
 
   @override
@@ -625,6 +632,330 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
   bool _seekHovered = false;
   double? _seekHoverRatio;
   double? _dragRatio;
+  double? _volumeBeforeMute;
+
+  void _toggleMute() {
+    if (widget.playback.volume > 0) {
+      _volumeBeforeMute = widget.playback.volume;
+      widget.onVolumeChanged(0);
+    } else {
+      widget.onVolumeChanged(_volumeBeforeMute ?? 80);
+      _volumeBeforeMute = null;
+    }
+  }
+
+  Widget _barSeekBar(Color accentColor, {double height = 22}) => CelesteSeekBar(
+        progress: (_dragRatio ?? widget.playback.progress).clamp(0.0, 1.0),
+        activeColor: accentColor,
+        inactiveColor: Colors.white.withValues(alpha: 0.24),
+        height: height,
+        onSeekRatioPreview: (ratio) => setState(() => _dragRatio = ratio),
+        onSeekRatioCommit: (ratio) {
+          setState(() => _dragRatio = null);
+          if (widget.playback.durationSeconds > 0) {
+            widget.onSeekSeconds(ratio * widget.playback.durationSeconds);
+          }
+        },
+      );
+
+  Widget _barShell({required double height, required Widget child}) => Padding(
+        padding: widget.floating
+            ? const EdgeInsets.fromLTRB(10, 4, 10, 8)
+            : EdgeInsets.zero,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(
+              widget.floating ? widget.cornerRadius : 0),
+          child: AnimatedContainer(
+            duration: CelesteMotion.standard,
+            curve: CelesteMotion.standardCurve,
+            height: height,
+            decoration: BoxDecoration(
+              color: widget.palette.barBg,
+              boxShadow: _hovered
+                  ? [
+                      BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.28),
+                          blurRadius: 16,
+                          offset: const Offset(0, 4))
+                    ]
+                  : const [],
+            ),
+            child: child,
+          ),
+        ),
+      );
+
+  Widget _barTrackInfo(CoverImage cover, {bool showTime = false}) =>
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onOpenNowPlaying,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Row(children: [
+            cover,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.playback.title.isEmpty
+                        ? '未在播放'
+                        : widget.playback.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    showTime
+                        ? '${widget.playback.artist.isEmpty ? '未知艺术家' : widget.playback.artist} · ${fmtDuration(widget.playback.positionSeconds)} / ${fmtDuration(widget.playback.durationSeconds)}'
+                        : (widget.playback.artist.isEmpty
+                            ? '未知艺术家'
+                            : widget.playback.artist),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.66),
+                        fontSize: 11.5),
+                  ),
+                ],
+              ),
+            ),
+          ]),
+        ),
+      );
+
+  Widget _barPlayButton(Color accentColor, {double size = 38}) =>
+      TactilePress(
+        onTap: widget.onTogglePlay,
+        pressedScale: 0.9,
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: accentColor,
+            shape: BoxShape.circle,
+          ),
+          child: IconButton(
+            tooltip: widget.playback.isPlaying ? '暂停' : '播放',
+            onPressed: widget.onTogglePlay,
+            icon: AnimatedPlayPauseIcon(
+                isPlaying: widget.playback.isPlaying,
+                color: Colors.white,
+                size: size * 0.55),
+          ),
+        ),
+      );
+
+  Widget _barVolume(Color accentColor, {double width = 90}) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: widget.playback.volume > 0 ? '静音' : '取消静音',
+            onPressed: _toggleMute,
+            icon: Icon(
+                widget.playback.volume > 0
+                    ? Icons.volume_up_rounded
+                    : Icons.volume_off_rounded,
+                color: Colors.white.withValues(alpha: 0.82),
+                size: 19),
+          ),
+          SizedBox(
+            width: width,
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 2.5,
+                thumbShape:
+                    const RoundSliderThumbShape(enabledThumbRadius: 5),
+                overlayShape:
+                    const RoundSliderOverlayShape(overlayRadius: 10),
+              ),
+              child: Slider(
+                value: widget.playback.volume.clamp(0, 100),
+                min: 0,
+                max: 100,
+                activeColor: accentColor,
+                inactiveColor: Colors.white24,
+                onChanged: widget.onVolumeChanged,
+              ),
+            ),
+          ),
+        ],
+      );
+
+  Widget _pcStandardBar(Color accentColor) {
+    final position = _dragRatio != null
+        ? _dragRatio! * widget.playback.durationSeconds
+        : widget.playback.positionSeconds;
+    return _barShell(
+      height: 86,
+      child: Row(children: [
+        const SizedBox(width: 12),
+        SizedBox(
+          width: 230,
+          child: Row(children: [
+            Expanded(
+              child: _barTrackInfo(CoverImage(
+                client: widget.client,
+                trackId: widget.playback.trackId,
+                size: 48,
+                radius: 8,
+                palette: widget.palette,
+              )),
+            ),
+            AnimatedFavoriteButton(
+              isFavorite: widget.playback.isFavorite,
+              activeColor: const Color(0xFFFF6B81),
+              inactiveColor: Colors.white70,
+              size: 19,
+              onPressed: widget.onToggleFavorite,
+            ),
+          ]),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: '随机播放',
+                    onPressed: widget.onCycleOrder == null
+                        ? null
+                        : () => widget.onCycleOrder!('Shuffle'),
+                    icon: Icon(Icons.shuffle_rounded,
+                        color: Colors.white.withValues(alpha: 0.78),
+                        size: 18),
+                  ),
+                  IconButton(
+                    tooltip: '上一曲',
+                    onPressed: widget.onPrevious,
+                    icon: const Icon(Icons.skip_previous_rounded,
+                        color: Colors.white, size: 24),
+                  ),
+                  _barPlayButton(accentColor),
+                  IconButton(
+                    tooltip: '下一曲',
+                    onPressed: widget.onNext,
+                    icon: const Icon(Icons.skip_next_rounded,
+                        color: Colors.white, size: 24),
+                  ),
+                  IconButton(
+                    tooltip: '列表循环',
+                    onPressed: widget.onCycleOrder == null
+                        ? null
+                        : () => widget.onCycleOrder!('RepeatAll'),
+                    icon: Icon(Icons.repeat_rounded,
+                        color: Colors.white.withValues(alpha: 0.78),
+                        size: 18),
+                  ),
+                ],
+              ),
+              Row(children: [
+                Text(fmtDuration(position),
+                    style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.66),
+                        fontSize: 11)),
+                const SizedBox(width: 8),
+                Expanded(child: _barSeekBar(accentColor)),
+                const SizedBox(width: 8),
+                Text(fmtDuration(widget.playback.durationSeconds),
+                    style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.66),
+                        fontSize: 11)),
+              ]),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        IconButton(
+          tooltip: '歌词 / 沉浸播放页',
+          onPressed: widget.onOpenNowPlaying,
+          icon: Icon(Icons.lyrics_outlined,
+              color: Colors.white.withValues(alpha: 0.86), size: 20),
+        ),
+        IconButton(
+          tooltip: '音效处理',
+          onPressed: widget.onOpenDsp,
+          icon: Icon(Icons.graphic_eq_rounded,
+              color: Colors.white.withValues(alpha: 0.86), size: 20),
+        ),
+        _barVolume(accentColor),
+        IconButton(
+          tooltip: '播放队列',
+          onPressed: widget.onOpenQueue,
+          icon: Icon(Icons.queue_music_rounded,
+              color: Colors.white.withValues(alpha: 0.86), size: 20),
+        ),
+        const SizedBox(width: 8),
+      ]),
+    );
+  }
+
+  Widget _topProgressBar(Color accentColor) => _barShell(
+        height: 74,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _barSeekBar(accentColor, height: 14),
+            Expanded(
+              child: Row(children: [
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 300,
+                  child: _barTrackInfo(
+                    CoverImage(
+                      client: widget.client,
+                      trackId: widget.playback.trackId,
+                      size: 40,
+                      radius: 7,
+                      palette: widget.palette,
+                    ),
+                    showTime: true,
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  tooltip: '上一曲',
+                  onPressed: widget.onPrevious,
+                  icon: const Icon(Icons.skip_previous_rounded,
+                      color: Colors.white, size: 24),
+                ),
+                _barPlayButton(accentColor),
+                IconButton(
+                  tooltip: '下一曲',
+                  onPressed: widget.onNext,
+                  icon: const Icon(Icons.skip_next_rounded,
+                      color: Colors.white, size: 24),
+                ),
+                _barVolume(accentColor),
+                IconButton(
+                  tooltip: '音效处理',
+                  onPressed: widget.onOpenDsp,
+                  icon: Icon(Icons.graphic_eq_rounded,
+                      color: Colors.white.withValues(alpha: 0.86),
+                      size: 20),
+                ),
+                IconButton(
+                  tooltip: '播放队列',
+                  onPressed: widget.onOpenQueue,
+                  icon: Icon(Icons.queue_music_rounded,
+                      color: Colors.white.withValues(alpha: 0.86),
+                      size: 20),
+                ),
+                const SizedBox(width: 8),
+              ]),
+            ),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -633,6 +964,16 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
     final accentColor = widget.dynamicBarAccent ?? p.defaultBarAccent;
     final hasTrack = widget.playback.title.isNotEmpty;
     final progress = _dragRatio ?? widget.playback.progress;
+
+    if (widget.layout == 'pcStandard' || widget.layout == 'topProgress') {
+      return MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: widget.layout == 'pcStandard'
+            ? _pcStandardBar(accentColor)
+            : _topProgressBar(accentColor),
+      );
+    }
 
     return GestureDetector(
         behavior: HitTestBehavior.opaque,

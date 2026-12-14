@@ -61,13 +61,17 @@ public sealed partial class MainWindow
             string? folder = Directory.Exists(state.FolderPath) ? state.FolderPath : null;
             bool folderMode = folder != null && string.Equals(state.Mode, "folder", StringComparison.OrdinalIgnoreCase);
             // 后续并行读取文件大小和修改时间时已检查存在性，避免再串行打开每个路径。
-            string[] paths = folderMode ? LibraryFolderScan.AudioFiles(folder!).ToArray() : state.FilePaths.ToArray();
+            string[] paths = folderMode
+                ? LibraryFolderScan.AudioFiles(folder!).ToArray()
+                : MergeLocalFolderPaths(state.FilePaths, state.FolderPath);
             long pathsMs = timer.ElapsedMilliseconds;
             var built = await BuildPlaylistItemsAsync(paths, new HashSet<string>(StringComparer.OrdinalIgnoreCase))
                 .ConfigureAwait(false);
-            // 文件列表可能包含暂时离线的旧路径。与原先预先过滤不存在文件一样，保留其索引。
+            // 文件列表可能包含暂时离线的旧路径。未配置本地源目录时保留其索引；
+            // 配置了本地源目录时 MergeLocalFolderPaths 已剔除磁盘上不存在的路径并补入新文件。
             if (!folderMode) built.Missing.Clear();
             if (folderMode && paths.Length > 0) LibrarySessionStore.SaveFolder(folder!, paths);
+            if (!folderMode && paths.Length > 0) LibrarySessionStore.SaveFiles(paths);
             AppLog.Info(LogCategory.App, $"[perf] library-session paths={paths.Length} tracks={built.Items.Count} hits={built.IndexHits} pathsMs={pathsMs} elapsedMs={timer.ElapsedMilliseconds}");
             return new StartupLibrary(folder, built);
         }
@@ -108,6 +112,29 @@ public sealed partial class MainWindow
             (AppSettingsStore.Load().LibraryWatchFolders ?? new List<string>())
                 .Where(p => !string.IsNullOrWhiteSpace(p))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+        /// <summary>files 模式增量补扫：会话长期停留在旧文件快照时，
+        /// 把已配置本地音乐文件夹（含上次打开的 LastFolder）里的新音频合并进来，
+        /// 并剔除磁盘上已不存在的路径。没有任何本地源目录时保持原快照不动。</summary>
+        private static string[] MergeLocalFolderPaths(IEnumerable<string> paths, string? lastFolder)
+        {
+            string[] roots = MediaFolderRoots()
+                .Concat(new[] { lastFolder ?? "" })
+                .Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p) && !LibraryPathGuard.IsInternalCacheDir(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (roots.Length == 0) return paths.ToArray();
+            var merged = paths
+                .Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var known = new HashSet<string>(merged, StringComparer.OrdinalIgnoreCase);
+            foreach (string file in roots.SelectMany(LibraryFolderScan.AudioFiles))
+            {
+                if (known.Add(file)) merged.Add(file);
+            }
+            return merged.ToArray();
+        }
 
         private static List<string> ScanMediaFolders(string[] roots)
         {
@@ -266,7 +293,7 @@ public sealed partial class MainWindow
                         ? state.FilePaths
                         : _playlist.Select(p => p.FilePath);
 
-                    paths = FilterLibraryPaths(sourcePaths);
+                    paths = FilterLibraryPaths(MergeLocalFolderPaths(sourcePaths, folderPath));
 
                     if (!string.IsNullOrWhiteSpace(folderPath) && Directory.Exists(folderPath))
                     {

@@ -81,6 +81,7 @@ class UiProfile {
       'artworkOverrides': <String, dynamic>{},
       'dynamicNowPlayingColor': true,
       'miniBarFloating': true,
+      'miniBarLayout': 'pcStandard',
       'nowPlayingCoverRotate': true,
       'showAudioQualityBadge': true,
       'detailShowTrackNumber': true,
@@ -120,6 +121,7 @@ class UiProfile {
     d.remove('accentSeed');
     d.remove('highContrast');
     choice('seekBarStyle', ['basic', 'wave', 'waveform']);
+    choice('miniBarLayout', ['pcStandard', 'topProgress', 'symfoniumCompact']);
     choice('libraryCardDensity', ['compact', 'standard', 'comfortable']);
     for (final e in {
       'cornerRadius': (4, 20),
@@ -270,6 +272,7 @@ class UiProfile {
         _ => 200
       };
   String get seekBarStyle => _data['seekBarStyle'];
+  String get miniBarLayout => _data['miniBarLayout'];
   String toExportJson({String name = 'Celeste'}) =>
       const JsonEncoder.withIndent('  ').convert({
         'format': 'celeste-ui-profile',

@@ -672,6 +672,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                             SymfoniumFloatingBar(
                               floating: profile.miniBarFloating,
                               cornerRadius: profile.miniBarCornerRadius,
+                              layout: profile.miniBarLayout,
                               palette: p,
                               client: _client,
                               playback: _playback,
@@ -687,6 +688,10 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                   () => _showQueueDrawer = !_showQueueDrawer),
                               onOpenNowPlaying: () =>
                                   setState(() => _showNowPlaying = true),
+                              onCycleOrder: (order) => _client
+                                  .sendCommand('setPlaybackOrder',
+                                      {'order': order}),
+                              onOpenDsp: () => _switchTab(4),
                               onSeekSeconds: (sec) =>
                                   _client.sendCommand('seek', {'seconds': sec}),
                               onVolumeChanged: (v) {

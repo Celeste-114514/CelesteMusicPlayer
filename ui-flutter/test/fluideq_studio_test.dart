@@ -5,6 +5,7 @@ import 'package:celeste_ui/pages/dsp_page.dart';
 import 'package:celeste_ui/theme/symfonium_theme.dart';
 import 'package:celeste_ui/widgets/studio_audio_widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class FakeStudio extends CelestePipeClient {
@@ -142,6 +143,11 @@ class FakeStudio extends CelestePipeClient {
             [msg['index']] = {...state['bands'][msg['index']], ...patch};
       case 'setEffect':
         state['effects'][msg['effect']].addAll(patch);
+      case 'reset':
+        state['bands'] = [
+          for (final b in state['bands']) {...b, 'gainDb': 0}
+        ];
+        state['preampDb'] = 0;
       case 'savePreset':
         state['presets'].add(msg['name']);
       case 'deletePreset':
@@ -280,7 +286,15 @@ void main() {
           await drag(key('param-ceilingDb'));
           sent('setEffect', 'effect', 'limiter');
         case 2:
-          await t.enterText(find.byType(TextField).first, r'X:\mock.wav');
+          const pickerChannel = MethodChannel('celeste/window');
+          final messenger = t.binding.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(pickerChannel, (call) async {
+            expect(call.method, 'pickPath');
+            expect(call.arguments['extensions'], ['wav']);
+            return [r'X:\mock.wav'];
+          });
+          addTearDown(
+              () => messenger.setMockMethodCallHandler(pickerChannel, null));
           await tap(find.text('加载脉冲'));
           sent('setEffect', 'path', r'X:\mock.wav');
           sent('setEffect', 'effect', 'convolver');
@@ -291,14 +305,14 @@ void main() {
           expect(find.text('AutoEQ'), findsOneWidget);
           await tap(find.textContaining('AutoEQ Lab'));
           expect(find.text('测量说明'), findsOneWidget);
-          await tap(find.text('应用到 FluidEQ'));
+          await tap(find.text('应用到均衡器'));
           expect(
               client.calls.any((c) =>
                   c['command'] == 'opra' &&
                   c['operation'] == 'opraApply' &&
                   c['eqId'] == 'eq'),
               isTrue);
-          expect(find.textContaining('已应用到 FluidEQ'), findsOneWidget);
+          expect(find.textContaining('已应用到均衡器'), findsOneWidget);
           expect(find.text('Demo HD600 · AutoEQ Lab'), findsOneWidget);
           await tap(find.text('Studio Flat'));
           sent('replaceBands', 'bands');

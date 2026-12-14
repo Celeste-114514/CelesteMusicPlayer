@@ -744,7 +744,8 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
                                   .map((a) => a.coverTrackId)
                                   .toList(),
                               client: widget.client,
-                              palette: p),
+                              palette: p,
+                              circle: true),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -905,7 +906,8 @@ class ArtistDetailPage extends StatelessWidget {
                         trackIds:
                             artist.albums.map((a) => a.coverTrackId).toList(),
                         client: client,
-                        palette: p)),
+                        palette: p,
+                        circle: true)),
                 DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(

@@ -123,7 +123,7 @@ class _Studio extends State<FluidEqWorkbench> {
         final result = await request(msg);
         if (!mounted) return;
         if (result['bands'] == null && data.isEmpty) {
-          throw StateError('无法读取 FluidEQ，请检查后台连接后重试');
+          throw StateError('无法读取均衡器，请检查后台连接后重试');
         }
         if (result['bands'] != null) {
           confirmed = result;
@@ -147,7 +147,7 @@ class _Studio extends State<FluidEqWorkbench> {
             index = 0;
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                 content: Text(_clean(
-                    '已应用到 FluidEQ · ${result["appliedTitle"] ?? "本地曲线"}'))));
+                    '已应用到均衡器 · ${result["appliedTitle"] ?? "本地曲线"}'))));
           case 'importConfig':
             beforeBypass = null;
             index = 0;
@@ -281,6 +281,17 @@ class _Studio extends State<FluidEqWorkbench> {
         for (final (i, label) in labels.indexed)
           ChoiceChip(
               label: Text(label),
+              showCheckmark: false,
+              selected: i == value,
+              onSelected: (_) => change(i))
+      ]);
+  Widget wrapChoices(List<String> labels, int value, ValueChanged<int> change) =>
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final (i, label) in labels.indexed)
+          ChoiceChip(
+              label: Text(label),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+              visualDensity: VisualDensity.compact,
               showCheckmark: false,
               selected: i == value,
               onSelected: (_) => change(i))
@@ -514,7 +525,7 @@ class _Studio extends State<FluidEqWorkbench> {
                 'phaseMode': {'minimum': '最小相位', 'linear': '线性相位'},
                 'qualityMode': {'matched': '极致 Matched', 'classic': '经典'}
               }.entries)
-                choices(
+                wrapChoices(
                     e.value.values.toList(),
                     e.value.keys.toList().indexOf(data[e.key] ?? ''),
                     (i) => edit('setMode', {e.key: e.value.keys.elementAt(i)}))
@@ -630,7 +641,7 @@ class _Studio extends State<FluidEqWorkbench> {
                     const Icon(Icons.arrow_forward),
                     Chip(
                         label: Text(
-                            "FluidEQ · ${data['phaseMode'] == 'linear' ? '线性相位' : '最小相位'} · ${data['active'] == true ? '运行中' : data['available'] == false ? '不可用' : '旁路'}")),
+                            "参数均衡器 · ${data['phaseMode'] == 'linear' ? '线性相位' : '最小相位'} · ${data['active'] == true ? '运行中' : data['available'] == false ? '不可用' : '旁路'}")),
                     const Icon(Icons.arrow_forward),
                     Chip(
                         label: Text(

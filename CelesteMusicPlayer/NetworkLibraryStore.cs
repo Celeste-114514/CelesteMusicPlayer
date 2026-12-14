@@ -49,13 +49,48 @@ internal static class NetworkLibraryStore
     {
         lock (Gate)
         {
-            using var db = Open(); using var cmd = db.CreateCommand();
-            cmd.CommandText = sourceId == null ? "SELECT json FROM source_tracks" : "SELECT json FROM source_tracks WHERE source_id=$source";
+            using var db = Open();
+            var sourceIds = new HashSet<string>(StringComparer.Ordinal);
+            using (var src = db.CreateCommand())
+            {
+                src.CommandText = "SELECT id FROM sources";
+                using var sourceReader = src.ExecuteReader();
+                while (sourceReader.Read()) sourceIds.Add(sourceReader.GetString(0));
+            }
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = sourceId == null ? "SELECT id,json FROM source_tracks" : "SELECT id,json FROM source_tracks WHERE source_id=$source";
             if (sourceId != null) cmd.Parameters.AddWithValue("$source", sourceId);
-            using var reader = cmd.ExecuteReader(); var list = new List<NetworkTrack>();
-            while (reader.Read()) list.Add(JsonSerializer.Deserialize<NetworkTrack>(reader.GetString(0))!);
+            using var reader = cmd.ExecuteReader();
+            var list = new List<NetworkTrack>();
+            var orphans = new List<string>();
+            while (reader.Read())
+            {
+                var track = JsonSerializer.Deserialize<NetworkTrack>(reader.GetString(1))!;
+                // 幽灵记录：来源已删除、无法定位数据路径、或本地 CUE 引用的音频已从磁盘消失。
+                if (IsOrphan(track, sourceIds)) { orphans.Add(reader.GetString(0)); continue; }
+                list.Add(track);
+            }
+            reader.Close();
+            if (orphans.Count > 0)
+            {
+                using var del = db.CreateCommand();
+                del.CommandText = "DELETE FROM source_tracks WHERE id=$id";
+                var parameter = del.Parameters.Add("$id", SqliteType.Text);
+                foreach (string id in orphans) { parameter.Value = id; del.ExecuteNonQuery(); }
+                StartupLog.Write($"[library] 清理孤立曲库记录 {orphans.Count} 条（来源已删除或文件已不存在）");
+            }
             return list.ToArray();
         }
+    }
+
+    /// <summary>孤立记录判定：SourceId 为空时只剩本地 CUE 引用一条路（LocalPath 必须真实存在）；
+    /// 有来源时来源必须仍在 sources 表里，且至少有一条可定位的路径。</summary>
+    private static bool IsOrphan(NetworkTrack track, HashSet<string> sourceIds)
+    {
+        if (track.SourceId.Length == 0)
+            return track.LocalPath.Length == 0 || !File.Exists(track.LocalPath);
+        return !sourceIds.Contains(track.SourceId)
+            || (track.Entry.Path.Length == 0 && track.LocalPath.Length == 0);
     }
     internal static NetworkTrack? Track(string id)
     {

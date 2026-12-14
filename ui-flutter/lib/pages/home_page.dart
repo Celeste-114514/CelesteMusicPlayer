@@ -452,8 +452,7 @@ class SymfoniumHomePage extends StatelessWidget {
                               SizedBox(
                                 width: 124,
                                 height: 124,
-                                child: ClipOval(
-                                  child: ProfileArtwork(
+                                child: ProfileArtwork(
                                     artworkId: 'artist:${artist.name}',
                                     title: artist.name,
                                     trackIds: artist.albums
@@ -461,8 +460,7 @@ class SymfoniumHomePage extends StatelessWidget {
                                         .toList(),
                                     client: client,
                                     palette: p,
-                                  ),
-                                ),
+                                    circle: true),
                               ),
                               const SizedBox(height: 8),
                               Text(
@@ -738,7 +736,8 @@ class SymfoniumHomePage extends StatelessWidget {
                                             .map((a) => a.coverTrackId)
                                             .toList(),
                                         client: client,
-                                        palette: p),
+                                        palette: p,
+                                        circle: true),
                                     const SizedBox(height: 8),
                                     Text(
                                       artist.name,

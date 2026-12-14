@@ -87,6 +87,17 @@ class _OpraPanelState extends State<_OpraPanel> {
         return () => preview = data;
       });
 
+  void restoreDefaults() {
+    widget.send('reset', {});
+    setState(() {
+      product = null;
+      presets = [];
+      preview = {};
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已恢复默认（未使用耳机校正曲线）')));
+  }
+
   Widget shortcuts(String label, List<_Json> rows) =>
       Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
         Text(label),
@@ -145,6 +156,12 @@ class _OpraPanelState extends State<_OpraPanel> {
                     tooltip: '刷新在线库',
                     onPressed: loading ? null : () => load(true),
                     icon: const Icon(Icons.refresh)),
+                Tooltip(
+                    message: '清除耳机校正曲线并恢复平坦默认',
+                    child: TextButton.icon(
+                        onPressed: restoreDefaults,
+                        icon: const Icon(Icons.settings_backup_restore, size: 18),
+                        label: const Text('恢复默认'))),
                 TextButton(
                     onPressed: importText,
                     child: const Text('粘贴 AutoEQ/APO 文本')),
@@ -216,7 +233,7 @@ class _OpraPanelState extends State<_OpraPanel> {
                 onPressed: loading
                     ? null
                     : () => widget.send('opraApply', {'eqId': preview['eqId']}),
-                child: const Text('应用到 FluidEQ'))
+                child: const Text('应用到均衡器'))
           ]
         ]);
   }

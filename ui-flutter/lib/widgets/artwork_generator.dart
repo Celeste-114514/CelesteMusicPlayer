@@ -188,22 +188,24 @@ class ProfileArtwork extends StatelessWidget {
   final List<String> trackIds;
   final CelestePipeClient client;
   final SymfoniumPalette palette;
+  final bool circle;
   const ProfileArtwork(
       {super.key,
       required this.artworkId,
       required this.title,
       required this.trackIds,
       required this.client,
-      required this.palette});
+      required this.palette,
+      this.circle = false});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
       listenable: UiProfileController.instance,
       builder: (context, _) {
         final p = UiProfileController.instance.profile;
         final data = p.artworkOverrides[artworkId] as Map?;
-        if (data != null && data['source'] != 'generated')
-          return CustomArtworkImage(data: data);
-        return GeneratedArtwork(
+        final artwork = data != null && data['source'] != 'generated'
+            ? CustomArtworkImage(data: data)
+            : GeneratedArtwork(
             style: data?['style'] ?? p.generatedArtStyle,
             title: title,
             seed: palette.accent,
@@ -213,6 +215,10 @@ class ProfileArtwork extends StatelessWidget {
                 .map((id) => CoverImage(
                     client: client, trackId: id, palette: palette, radius: 0))
                 .toList());
+        if (!circle) return artwork;
+        return Center(
+            child: AspectRatio(
+                aspectRatio: 1, child: ClipOval(child: artwork)));
       });
 }
 

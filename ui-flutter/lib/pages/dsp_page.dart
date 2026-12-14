@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../bridge/pipe_client.dart';
+import '../window/native_file_picker.dart';
 import '../theme/symfonium_theme.dart';
 import '../theme/motion_system.dart';
 import 'audio_dsp_widgets.dart';
@@ -38,7 +39,7 @@ const dspModules = [
 const externalDspSlot = DspEnginePluginSlot(
     id: 'external',
     title: '外部 DSP 插件槽',
-    description: '预留 FluidEQ / 第三方开源 DSP 插件化扩展');
+    description: '预留参数均衡器 / 第三方开源 DSP 插件化扩展');
 
 class DspPage extends StatelessWidget {
   final CelestePipeClient client;
@@ -439,7 +440,18 @@ class _DspPageState extends State<_LegacyDsp> {
         if (module == 'fir')
           Wrap(children: [
             TextButton(
-                onPressed: busy ? null : () => mutate('firImport'),
+                onPressed: busy
+                    ? null
+                    : () async {
+                        try {
+                          final path =
+                              await NativeFilePicker.open('导入房间脉冲响应', ['wav']);
+                          if (path != null && mounted)
+                            await mutate('firImport', {'path': path});
+                        } catch (e) {
+                          if (mounted) setState(() => error = '$e');
+                        }
+                      },
                 child: const Text('导入房间脉冲响应')),
             TextButton(
                 onPressed: busy ? null : () => mutate('firClear'),
