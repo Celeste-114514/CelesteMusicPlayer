@@ -58,6 +58,16 @@ namespace CelesteMusicPlayer
 
         internal string PipeName => _pipeName;
 
+        /// <summary>
+        /// 主动向 Flutter 前端推送事件（托盘菜单等后台入口触发）。
+        /// 信封：{"kind":"celeste.event","version":1,"event":"window.show|ui.navigate|app.exit","target":...}
+        /// </summary>
+        internal void PushEvent(string name, string? target = null)
+        {
+            if (_disposed) return;
+            SendEnvelope(new { kind = "celeste.event", version = 1, @event = name, target });
+        }
+
         internal void Start()
         {
             if (_acceptLoop != null) return;

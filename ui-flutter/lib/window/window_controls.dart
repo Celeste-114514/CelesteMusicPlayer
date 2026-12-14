@@ -19,6 +19,12 @@ class CelesteWindowControls {
     } catch (_) {}
   }
 
+  static Future<void> show() async {
+    try {
+      await _channel.invokeMethod<void>('show');
+    } catch (_) {}
+  }
+
   static Future<bool> toggleMaximize() async {
     try {
       final res = await _channel.invokeMethod<bool>('toggleMaximize');

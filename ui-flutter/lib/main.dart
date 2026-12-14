@@ -23,6 +23,7 @@ import 'theme/motion_system.dart';
 import 'theme/smooth_scroll.dart';
 import 'theme/symfonium_theme.dart';
 import 'widgets/symfonium_widgets.dart';
+import 'widgets/auxiliary_dialogs.dart';
 import 'window/window_controls.dart';
 
 Future<void> main() async {
@@ -136,11 +137,13 @@ class _ArtistSubsetRoute extends _NavPage {
 class SymfoniumShell extends StatefulWidget {
   final bool isDark;
   final VoidCallback onToggleTheme;
+  final CelestePipeClient? client;
 
   const SymfoniumShell({
     super.key,
     required this.isDark,
     required this.onToggleTheme,
+    this.client,
   });
 
   @override
@@ -148,7 +151,7 @@ class SymfoniumShell extends StatefulWidget {
 }
 
 class _SymfoniumShellState extends State<SymfoniumShell> {
-  final CelestePipeClient _client = CelestePipeClient();
+  late final CelestePipeClient _client = widget.client ?? CelestePipeClient();
   StreamSubscription<Map<String, dynamic>>? _eventSub;
 
   // 严格对齐 Symfonium 左侧 4 图标导航轨：0=主页, 1=媒体库, 2=搜索, 3=设置
@@ -217,18 +220,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     }
 
     await _eventSub?.cancel();
-    _eventSub = _client.events.listen((event) {
-      if (!mounted) return;
-      if (event['kind'] == 'celeste.state' && event['state'] is Map) {
-        final next = LivePlaybackState.fromSnapshot(
-            Map<String, dynamic>.from(event['state'] as Map));
-        setState(() => _playback = next);
-        if (next.trackId.isNotEmpty && next.trackId != _lastColorTrackId) {
-          _lastColorTrackId = next.trackId;
-          _extractDynamicBarColor(next.trackId);
-        }
-      }
-    });
+    _eventSub = _client.events.listen(_handleBridgeEvent);
 
     final ready = await _client.sendCommand('ready');
     if (!mounted) return;
@@ -357,6 +349,81 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       setState(() =>
           _audioReadout = Map<String, dynamic>.from(readout['data'] as Map));
     }
+  }
+
+  /// 处理后台主动推送：播放状态快照 + 托盘/后台发起的窗口与导航事件。
+  void _handleBridgeEvent(Map<String, dynamic> event) {
+    if (!mounted) return;
+    if (event['kind'] == 'celeste.state' && event['state'] is Map) {
+      final next = LivePlaybackState.fromSnapshot(
+          Map<String, dynamic>.from(event['state'] as Map));
+      setState(() => _playback = next);
+      if (next.trackId.isNotEmpty && next.trackId != _lastColorTrackId) {
+        _lastColorTrackId = next.trackId;
+        _extractDynamicBarColor(next.trackId);
+      }
+      return;
+    }
+    if (event['kind'] != 'celeste.event') return;
+    switch (event['event']) {
+      case 'window.show':
+        CelesteWindowControls.show();
+      case 'ui.navigate':
+        _navigateToBridgeTarget(event['target']?.toString() ?? '');
+      case 'app.exit':
+        CelesteWindowControls.close();
+    }
+  }
+
+  /// 托盘菜单 / 后台 `ui.navigate` 事件的目标页路由。
+  void _navigateToBridgeTarget(String target) {
+    switch (target) {
+      case 'dsp':
+        _switchTab(4);
+      case 'settings':
+        _switchTab(3);
+      case 'tags':
+        _switchTab(1);
+        _pushPage(const _TagEditorRoute([]));
+      case 'home':
+        _switchTab(0);
+      case 'library':
+        _switchTab(1);
+      case 'search':
+        _switchTab(2);
+    }
+  }
+
+  void _showShortcutsGuide() {
+    showDialog<void>(
+        context: context, builder: (_) => const ShortcutsGuideDialog());
+  }
+
+  Future<void> _showAudioStatus() async {
+    final results = await Future.wait([
+      _client.sendCommand('audioReadout'),
+      _client.sendCommand('audioChain'),
+    ]);
+    if (!mounted) return;
+    Map<String, dynamic>? dataOf(Map<String, dynamic> reply) =>
+        reply['ok'] == true && reply['data'] is Map
+            ? Map<String, dynamic>.from(reply['data'] as Map)
+            : null;
+    final readout = dataOf(results[0]);
+    final chain = dataOf(results[1]);
+    if (readout != null) setState(() => _audioReadout = readout);
+    final track =
+        _tracks.where((t) => t.id == _playback.trackId).firstOrNull;
+    showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AudioStatusDialog(
+            readout: readout,
+            chain: chain,
+            track: track,
+            onOpenDsp: () {
+              Navigator.pop(dialogContext);
+              _switchTab(4);
+            }));
   }
 
   void _applyLibraryData(Map<String, dynamic> data) {
@@ -635,7 +702,16 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                 _showNowPlaying = false;
                 _showQueueDrawer = false;
               });
-            }
+            },
+            const SingleActivator(LogicalKeyboardKey.f1): _showShortcutsGuide,
+            const SingleActivator(LogicalKeyboardKey.slash, control: true):
+                _showShortcutsGuide,
+            const SingleActivator(LogicalKeyboardKey.space): () =>
+                _client.sendCommand('togglePlay'),
+            const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true):
+                () => _client.sendCommand('previous'),
+            const SingleActivator(LogicalKeyboardKey.arrowRight, control: true):
+                () => _client.sendCommand('next')
           },
           child: Focus(
               autofocus: true,
@@ -692,6 +768,14 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                                   .sendCommand('setPlaybackOrder',
                                       {'order': order}),
                               onOpenDsp: () => _switchTab(4),
+                              qualityLabel: profile.showAudioQualityBadge
+                                  ? _tracks
+                                      .where(
+                                          (t) => t.id == _playback.trackId)
+                                      .firstOrNull
+                                      ?.qualityBadge
+                                  : null,
+                              onOpenAudioStatus: _showAudioStatus,
                               onSeekSeconds: (sec) =>
                                   _client.sendCommand('seek', {'seconds': sec}),
                               onVolumeChanged: (v) {
@@ -933,6 +1017,12 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
               p, _navIndex == 4 && _pageStack.isEmpty, () => _switchTab(4)),
           railIcon('tags'),
           railIcon('settings'),
+          Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: IconButton(
+                  tooltip: '快捷键速查 (F1)',
+                  onPressed: _showShortcutsGuide,
+                  icon: Icon(Icons.keyboard_outlined, color: p.accent))),
         ]));
   }
 

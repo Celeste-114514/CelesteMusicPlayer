@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "file_picker.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -66,6 +67,10 @@ void FlutterWindow::SetupWindowControlChannel() {
         } else if (method == "minimize") {
           ShowWindow(hwnd, SW_MINIMIZE);
           result->Success(flutter::EncodableValue(true));
+        } else if (method == "show") {
+          ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+          SetForegroundWindow(hwnd);
+          result->Success(flutter::EncodableValue(true));
         } else if (method == "toggleMaximize") {
           bool maximized = IsZoomed(hwnd) != FALSE;
           ShowWindow(hwnd, maximized ? SW_RESTORE : SW_MAXIMIZE);
@@ -75,6 +80,14 @@ void FlutterWindow::SetupWindowControlChannel() {
           result->Success(flutter::EncodableValue(true));
         } else if (method == "isMaximized") {
           result->Success(flutter::EncodableValue(IsZoomed(hwnd) != FALSE));
+        } else if (method == "pickPath") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (args) {
+            PickPath(hwnd, *args, *result);
+          } else {
+            result->Error("invalid_arguments");
+          }
         } else {
           result->NotImplemented();
         }

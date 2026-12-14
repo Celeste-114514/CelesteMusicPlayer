@@ -45,6 +45,10 @@ namespace CelesteMusicPlayer
                     case TrayMenuModel.Actions.OpenSettings:
                         _owner.ShowWebPage("settings");
                         break;
+                    case TrayMenuModel.Actions.OpenDsp:
+                        // Flutter 桥接模式下 ShowWebPage 会推送 ui.navigate(dsp) + window.show。
+                        _owner.ShowWebPage("dsp");
+                        break;
                     case TrayMenuModel.Actions.OpenUpdate:
                         // 方案要求：更新提示必须落到网页里的目标位置，不能弹旧的 WinUI 关于面板
                         _owner.ShowWebPage("settings");

@@ -36,7 +36,12 @@ namespace CelesteMusicPlayer
 
         internal void RestoreMainWindow()
         {
-            if (IsPipeBridgeHeadless) return;
+            if (IsPipeBridgeHeadless)
+            {
+                // Flutter 桌面模式：没有原生主窗口，通知前端显示并置顶自己的窗口。
+                _pipeBridge?.PushEvent("window.show");
+                return;
+            }
             if (!DispatcherQueue.HasThreadAccess) { DispatcherQueue.TryEnqueue(RestoreMainWindow); return; }
             try { WindowCoordinator.Show(); }
             catch (Exception ex) { StartupLog.WriteException("MainWindow.RestoreMainWindow", ex); }
@@ -44,7 +49,13 @@ namespace CelesteMusicPlayer
 
         internal void ShowWebPage(string page)
         {
-            if (IsPipeBridgeHeadless) return;
+            if (IsPipeBridgeHeadless)
+            {
+                // Flutter 桌面模式：把页面跳转翻译成前端导航事件，并置顶主窗口。
+                _pipeBridge?.PushEvent("ui.navigate", page);
+                _pipeBridge?.PushEvent("window.show");
+                return;
+            }
             DispatcherQueue.TryEnqueue(() =>
             {
                 try { WindowCoordinator.Show(page); }

@@ -189,6 +189,17 @@ namespace CelesteMusicPlayer
 
             try { Close(); } catch (Exception ex) { StartupLog.WriteException("MainWindow.ExitCleanup", ex); }
 
+            // Flutter 桥接模式：先通知前端一并退出，给管道写循环留一个短暂的冲刷窗口。
+            if (IsPipeBridgeHeadless)
+            {
+                try
+                {
+                    _pipeBridge?.PushEvent("app.exit");
+                    System.Threading.Thread.Sleep(150);
+                }
+                catch (Exception ex) { StartupLog.WriteException("MainWindow.ExitBridgeNotify", ex); }
+            }
+
             // 直接、强制结束进程。不调用 Close()/Application.Current.Exit()，
             // 因为它们在 WinUI3 里可能卡在窗口拆除或资源释放上几秒，导致
             // “托盘图标已没、主程序却还停好几秒”。Environment.Exit(0) 是进程级强杀，

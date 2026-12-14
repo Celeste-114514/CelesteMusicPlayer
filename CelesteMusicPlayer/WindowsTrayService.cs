@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Microsoft.UI.Dispatching;
 
 namespace CelesteMusicPlayer
 {
@@ -15,6 +16,8 @@ namespace CelesteMusicPlayer
         private string? _pendingUpdateVersion;
         private bool _disposed;
         private bool _opening;
+        private string? _lastTooltip;
+        private DispatcherQueueTimer? _tooltipTimer;
 
         internal WindowsTrayService(MainWindow owner)
         {
@@ -44,9 +47,29 @@ namespace CelesteMusicPlayer
             };
             _menu.Hidden += () => _owner.SuspendTaskbarPlayer(false);
 
+            // 悬停提示跟随播放状态：播放中显示「歌名 - 艺术家」，未播放显示播放器名。
+            try
+            {
+                _tooltipTimer = _owner.DispatcherQueue.CreateTimer();
+                _tooltipTimer.Interval = TimeSpan.FromSeconds(2);
+                _tooltipTimer.Tick += (_, _) => RefreshTooltip();
+                _tooltipTimer.Start();
+                RefreshTooltip();
+            }
+            catch (Exception ex) { StartupLog.WriteException("WindowsTrayService.TooltipTimer", ex); }
+
             StartupLog.Write("托盘: Win32 通知图标已创建 (成功=" + _icon.IsCreated + ")");
             if (!_icon.IsCreated) ScheduleRetry();
             StartupLog.Write("[托盘原生菜单] 已就绪，无浏览器预热");
+        }
+
+        private void RefreshTooltip()
+        {
+            if (_disposed) return;
+            string tip = TrayMenuModel.TrackStatus(_owner);
+            if (tip == _lastTooltip) return;
+            _lastTooltip = tip;
+            _icon.SetTooltip(tip);
         }
 
         /// <summary>
@@ -105,6 +128,7 @@ namespace CelesteMusicPlayer
         {
             if (_disposed) return;
             _disposed = true;
+            try { _tooltipTimer?.Stop(); } catch (Exception ex) { StartupLog.WriteException("WindowsTrayService.Dispose.TooltipTimer", ex); }
             try { _menu.Dispose(); } catch (Exception ex) { StartupLog.WriteException("WindowsTrayService.Dispose.Menu", ex); }
             try { _icon.Dispose(); } catch (Exception ex) { StartupLog.WriteException("WindowsTrayService.Dispose.Icon", ex); }
         }

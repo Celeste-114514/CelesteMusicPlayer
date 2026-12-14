@@ -597,6 +597,8 @@ class SymfoniumFloatingBar extends StatefulWidget {
   final ValueChanged<double> onVolumeChanged;
   final ValueChanged<String>? onCycleOrder;
   final VoidCallback? onOpenDsp;
+  final String? qualityLabel;
+  final VoidCallback? onOpenAudioStatus;
 
   final bool floating;
   final double cornerRadius;
@@ -621,6 +623,8 @@ class SymfoniumFloatingBar extends StatefulWidget {
     required this.onVolumeChanged,
     this.onCycleOrder,
     this.onOpenDsp,
+    this.qualityLabel,
+    this.onOpenAudioStatus,
   });
 
   @override
@@ -788,6 +792,38 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
         ],
       );
 
+  Widget _qualityBadge() => Padding(
+      padding: const EdgeInsets.only(right: 4),
+      child: Tooltip(
+          message: '实时音频链路',
+          child: GestureDetector(
+              key: const ValueKey('audio_quality_badge'),
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onOpenAudioStatus,
+              child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.18))),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.high_quality_rounded,
+                        color: Colors.white.withValues(alpha: 0.8), size: 13),
+                    const SizedBox(width: 4),
+                    Text(widget.qualityLabel!,
+                        style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600))
+                  ])))));
+
+  bool get _showQualityBadge =>
+      widget.qualityLabel != null &&
+      widget.qualityLabel!.isNotEmpty &&
+      widget.onOpenAudioStatus != null;
+
   Widget _pcStandardBar(Color accentColor) {
     final position = _dragRatio != null
         ? _dragRatio! * widget.playback.durationSeconds
@@ -875,6 +911,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
           ),
         ),
         const SizedBox(width: 10),
+        if (_showQualityBadge) _qualityBadge(),
         IconButton(
           tooltip: '歌词 / 沉浸播放页',
           onPressed: widget.onOpenNowPlaying,
@@ -922,6 +959,7 @@ class _SymfoniumFloatingBarState extends State<SymfoniumFloatingBar> {
                   ),
                 ),
                 const Spacer(),
+                if (_showQualityBadge) _qualityBadge(),
                 IconButton(
                   tooltip: '上一曲',
                   onPressed: widget.onPrevious,

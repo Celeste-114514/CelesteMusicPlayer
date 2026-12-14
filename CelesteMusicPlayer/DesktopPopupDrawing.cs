@@ -21,6 +21,7 @@ namespace CelesteMusicPlayer
                 case "openLogs": g.DrawRectangle(p, 3, 6, 14, 10); g.DrawLines(p, new[] { new Point(3, 6), new Point(3, 4), new Point(8, 4), new Point(10, 6) }); break;
                 case "toggleLyrics": g.DrawLine(p, 4, 5, 16, 5); g.DrawLine(p, 4, 10, 12, 10); g.DrawLine(p, 4, 15, 14, 15); break;
                 case "openSettings": g.DrawLine(p, 4, 5, 16, 5); g.DrawLine(p, 4, 10, 16, 10); g.DrawLine(p, 4, 15, 16, 15); g.DrawLine(p, 7, 3, 7, 7); g.DrawLine(p, 13, 8, 13, 12); g.DrawLine(p, 8, 13, 8, 17); break;
+                case "openDsp": g.DrawLine(p, 5, 3, 5, 17); g.DrawLine(p, 10, 3, 10, 17); g.DrawLine(p, 15, 3, 15, 17); g.DrawEllipse(p, 3.2f, 5.5f, 3.6f, 3.6f); g.DrawEllipse(p, 8.2f, 10.5f, 3.6f, 3.6f); g.DrawEllipse(p, 13.2f, 4.5f, 3.6f, 3.6f); break;
                 default: g.DrawRectangle(p, 3, 4, 14, 12); g.DrawLine(p, 3, 8, 17, 8); break;
             }
             g.Restore(saved);

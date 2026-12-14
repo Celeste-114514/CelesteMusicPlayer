@@ -108,6 +108,20 @@ namespace CelesteMusicPlayer
             _added = false;
         }
 
+        /// <summary>更新悬停提示（当前曲目状态）。szTip 上限 128 字符，含终止符。</summary>
+        internal void SetTooltip(string text)
+        {
+            if (!_added || _disposed) return;
+            try
+            {
+                NOTIFYICONDATAW data = BaseData();
+                data.uFlags = NIF_TIP;
+                data.szTip = Trim(text, 127);
+                Shell_NotifyIconW(NIM_MODIFY, ref data);
+            }
+            catch (Exception ex) { StartupLog.WriteException("WindowsTrayIcon.SetTooltip", ex); }
+        }
+
         /// <summary>气泡提示。没有 AUMID 的应用在 Win10/11 上仍会走老式气泡，能用就够了。</summary>
         internal bool ShowBalloon(string title, string text, bool error = false)
         {

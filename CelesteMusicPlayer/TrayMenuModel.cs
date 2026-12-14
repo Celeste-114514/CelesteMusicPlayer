@@ -28,6 +28,7 @@ namespace CelesteMusicPlayer
             internal const string Next = "next";
             internal const string Favorite = "favorite";
             internal const string OpenSettings = "openSettings";
+            internal const string OpenDsp = "openDsp";
             internal const string OpenLogs = "openLogs";
             internal const string OpenUpdate = "openUpdate";
             internal const string Exit = "exit";
@@ -55,10 +56,30 @@ namespace CelesteMusicPlayer
         {
             Actions.ShowMain or Actions.ShowMini or Actions.ShowScattered or Actions.ToggleLyrics
                 or Actions.UnlockLyrics or Actions.Previous or Actions.TogglePlay or Actions.Next
-                or Actions.Favorite or Actions.OpenSettings or Actions.OpenLogs or Actions.OpenUpdate
+                or Actions.Favorite or Actions.OpenSettings or Actions.OpenDsp or Actions.OpenLogs or Actions.OpenUpdate
                 or Actions.Exit => true,
             _ => false
         };
+
+        /// <summary>
+        /// 当前曲目状态行：播放中显示「歌名 - 艺术家」，未播放显示「Celeste 音乐播放器」。
+        /// 托盘悬停提示与菜单顶部状态行共用同一口径。
+        /// </summary>
+        internal static string TrackStatus(MainWindow? owner)
+        {
+            try
+            {
+                PlaybackSnapshot? state = owner?.PlaybackStateSource.Capture();
+                if (state != null && !string.IsNullOrWhiteSpace(state.trackId)
+                    && !string.IsNullOrWhiteSpace(state.title) && state.title != "未在播放")
+                {
+                    string artist = string.IsNullOrWhiteSpace(state.artist) ? "未知艺术家" : state.artist;
+                    return state.title + " - " + artist;
+                }
+            }
+            catch (Exception ex) { StartupLog.WriteException("TrayMenuModel.TrackStatus", ex); }
+            return "Celeste 音乐播放器";
+        }
 
         /// <summary>
         /// 按当前真实状态生成菜单项。播放/暂停和喜欢的文案跟着实际状态走，
@@ -68,10 +89,16 @@ namespace CelesteMusicPlayer
         {
             var items = new List<Item>();
             bool playing = owner?.IsEnginePlayingNow ?? false;
+            bool flutterMode = owner?.IsPipeBridgeHeadless ?? false;
 
-            items.Add(new Item { actionId = Actions.ShowMain, label = "显示主界面", group = 0 });
-            items.Add(new Item { actionId = Actions.ShowMini, label = "迷你播放器", group = 0 });
-            items.Add(new Item { actionId = Actions.ShowScattered, label = "零散播放", group = 0 });
+            // 顶部状态行（禁用态，不参与交互）：正在播放的「歌名 - 艺术家」或播放器名。
+            items.Add(new Item { label = TrackStatus(owner), enabled = false, group = 0 });
+            items.Add(new Item { actionId = Actions.ShowMain, label = flutterMode ? "显示 / 置顶主窗口" : "显示主界面", group = 0 });
+            if (!flutterMode)
+            {
+                items.Add(new Item { actionId = Actions.ShowMini, label = "迷你播放器", group = 0 });
+                items.Add(new Item { actionId = Actions.ShowScattered, label = "零散播放", group = 0 });
+            }
             // 桌面歌词有真实开关状态（和快捷键同一个字段），所以这里可以放心显示勾选
             items.Add(new Item { actionId = Actions.ToggleLyrics, label = "桌面歌词", group = 0, @checked = owner?.DesktopLyricsEnabledPublic ?? false });
 
@@ -82,12 +109,13 @@ namespace CelesteMusicPlayer
             items.Add(new Item { actionId = Actions.Favorite, label = "添加到我喜欢", group = 1, @checked = owner == null ? null : owner.IsCurrentFavoritePublic() });
 
             items.Add(new Item { separator = true, group = 2 });
+            items.Add(new Item { actionId = Actions.OpenDsp, label = "音效处理（参数均衡器）", group = 2 });
             // 更新/设置必须跳网页的对应位置，不能打开旧的 WinUI 关于面板
             if (!string.IsNullOrEmpty(pendingUpdateVersion))
                 items.Add(new Item { actionId = Actions.OpenUpdate, label = "发现新版本 " + pendingUpdateVersion, group = 2 });
             items.Add(new Item { actionId = Actions.OpenSettings, label = "设置", group = 2 });
             items.Add(new Item { actionId = Actions.OpenLogs, label = "打开日志文件夹", group = 2 });
-            items.Add(new Item { actionId = Actions.Exit, label = "退出播放器", group = 2 });
+            items.Add(new Item { actionId = Actions.Exit, label = flutterMode ? "退出 Celeste" : "退出播放器", group = 2 });
             return items;
         }
     }

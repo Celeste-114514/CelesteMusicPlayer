@@ -326,6 +326,151 @@ class UiProfile {
       };
 }
 
+/// 一键应用的内置风格预设：由用户提供的 7 份 Symfonium 设置 JSON 精准转化。
+/// 应用后仍可在自定义中心继续微调，或导出为 Celeste JSON 方案。
+class BuiltInThemePreset {
+  final String id, name, subtitle;
+  final Color previewColor;
+  final UiProfile profile;
+  const BuiltInThemePreset({
+    required this.id,
+    required this.name,
+    required this.subtitle,
+    required this.previewColor,
+    required this.profile,
+  });
+}
+
+final List<BuiltInThemePreset> builtInThemePresets = [
+  BuiltInThemePreset(
+      id: 'studioFrosted',
+      name: '录音室磨砂',
+      subtitle: '深灰磨砂 · 居中大号逐字歌词',
+      previewColor: const Color(0xffe2e8f0),
+      profile: UiProfile().copyWith({
+        'themeMode': 'dark',
+        'surfaceMaterial': 'frosted',
+        'colorSource': 'customSeed',
+        'seedColorValue': 0xffe2e8f0,
+        'cornerRadius': 8,
+        'seekBarStyle': 'basic',
+        'miniBarLayout': 'pcStandard',
+        'lyricMainSize': 30,
+        'lyricBold': true,
+        'lyricCentered': true,
+        'lyricKaraoke': true,
+        'lyricLineSpacing': 30
+      })),
+  BuiltInThemePreset(
+      id: 'deepSeaCapsule',
+      name: '深海双胶囊',
+      subtitle: 'AMOLED 纯黑 · 橙色悬浮胶囊与波浪进度',
+      previewColor: const Color(0xffff6600),
+      profile: UiProfile().copyWith({
+        'themeMode': 'amoled',
+        'colorSource': 'customSeed',
+        'seedColorValue': 0xffff6600,
+        'dynamicNowPlayingColor': true,
+        'miniBarLayout': 'symfoniumCompact',
+        'miniBarFloating': true,
+        'seekBarStyle': 'wave',
+        'lyricLineSpacing': 27
+      })),
+  BuiltInThemePreset(
+      id: 'emeraldContrast',
+      name: '翡翠高对比',
+      subtitle: '荧光绿高对比 · 居中逐字歌词',
+      previewColor: const Color(0xff00ff99),
+      profile: UiProfile().copyWith({
+        'themeMode': 'dark',
+        'colorSource': 'customSeed',
+        'seedColorValue': 0xff00ff99,
+        'contrastLevel': 'high',
+        'miniBarLayout': 'pcStandard',
+        'seekBarStyle': 'basic',
+        'lyricCentered': true,
+        'lyricKaraoke': true,
+        'lyricLineSpacing': 18
+      })),
+  BuiltInThemePreset(
+      id: 'crimsonImmersive',
+      name: '绯红沉浸',
+      subtitle: '绯红磨砂 · 顶部通栏进度条',
+      previewColor: const Color(0xffe22728),
+      profile: UiProfile().copyWith({
+        'themeMode': 'dark',
+        'colorSource': 'customSeed',
+        'seedColorValue': 0xffe22728,
+        'surfaceMaterial': 'frosted',
+        'cornerRadius': 14,
+        'miniBarLayout': 'topProgress',
+        'lyricCentered': false,
+        'lyricBold': true,
+        'lyricKaraoke': true,
+        'lyricLineSpacing': 25
+      })),
+  BuiltInThemePreset(
+      id: 'stellarWaveform',
+      name: '星曜波形',
+      subtitle: '音频波形进度 · 高对比封面取色',
+      previewColor: const Color(0xffff3300),
+      profile: UiProfile().copyWith({
+        'themeMode': 'dark',
+        'colorSource': 'customSeed',
+        'seedColorValue': 0xffff3300,
+        'contrastLevel': 'high',
+        'dynamicNowPlayingColor': true,
+        'cornerRadius': 16,
+        'seekBarStyle': 'waveform',
+        'miniBarLayout': 'symfoniumCompact',
+        'lyricMainSize': 30,
+        'lyricCentered': false,
+        'lyricLineSpacing': 25
+      })),
+  BuiltInThemePreset(
+      id: 'ultraBlackHalo',
+      name: '极黑光晕',
+      subtitle: '极黑高对比 · 满幅光晕与紧凑歌词',
+      previewColor: const Color(0xff8ab4f8),
+      profile: UiProfile().copyWith({
+        'themeMode': 'amoled',
+        'contrastLevel': 'high',
+        'cornerRadius': 14,
+        'nowPlayingBgBlur': 100,
+        'seekBarStyle': 'basic',
+        'lyricMainSize': 21,
+        'lyricCentered': true,
+        'lyricKaraoke': true,
+        'lyricLineSpacing': 10
+      })),
+  BuiltInThemePreset(
+      id: 'pureBlackHiFi',
+      name: '纯黑 HiFi',
+      subtitle: '纯黑白高对比 · 大行距粗体歌词',
+      previewColor: const Color(0xffffffff),
+      profile: UiProfile().copyWith({
+        'themeMode': 'amoled',
+        'colorSource': 'customSeed',
+        'seedColorValue': 0xffffffff,
+        'contrastLevel': 'high',
+        'cornerRadius': 8,
+        'miniBarLayout': 'topProgress',
+        'lyricMainSize': 30,
+        'lyricBold': true,
+        'lyricCentered': false,
+        'lyricKaraoke': true,
+        'lyricLineSpacing': 33
+      }))
+];
+
+/// 「Celeste 默认」还原项：一键回到出厂深蓝 Material 3 外观。
+final BuiltInThemePreset celesteDefaultPreset = BuiltInThemePreset(
+    id: 'celesteDefault',
+    name: 'Celeste 默认',
+    subtitle: '还原出厂深蓝 Material 3 外观',
+    previewColor: const Color(0xff5b8cff),
+    profile: UiProfile());
+
 class UiProfileController extends ChangeNotifier {
   static final instance = UiProfileController();
   UiProfile profile = UiProfile();

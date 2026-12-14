@@ -612,21 +612,23 @@ namespace CelesteMusicPlayer
                 }
             }
 
-            // 系统托盘图标常驻：程序启动即显示（无窗口桥接模式下不创建托盘与自动更新弹窗）
+            // 系统托盘图标常驻：程序启动即显示。Flutter 无窗口桥接模式同样常驻，
+            // 右键菜单经命名管道联动前端（显示/置顶、导航、播放控制、退出）。
+            try
+            {
+                _trayIcon ??= new WindowsTrayService(this);
+                _trayIcon.Show();
+            }
+            catch (Exception caught)
+            {
+                global::CelesteMusicPlayer.StartupLog.WriteException("MainWindow.ctor.tray", caught);
+            }
+
+            // 启动后自动检查更新（GitHub Releases latest）：发现新版本才弹系统托盘气泡通知，
+            // 不弹对话框、不阻塞启动。检查在后台 Low 优先级进行，主界面先渲染、曲库恢复先跑完。
+            // 无窗口桥接模式不弹自动更新气泡（前端有自己的更新入口）。
             if (!HeadlessBridgeMode)
             {
-                try
-                {
-                    _trayIcon ??= new WindowsTrayService(this);
-                    _trayIcon.Show();
-                }
-                catch (Exception caught)
-                {
-                    global::CelesteMusicPlayer.StartupLog.WriteException("MainWindow.ctor.tray", caught);
-                }
-
-                // 启动后自动检查更新（GitHub Releases latest）：发现新版本才弹系统托盘气泡通知，
-                // 不弹对话框、不阻塞启动。检查在后台 Low 优先级进行，主界面先渲染、曲库恢复先跑完。
                 ScheduleStartupUpdateCheck();
             }
 

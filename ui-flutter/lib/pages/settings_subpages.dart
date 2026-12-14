@@ -1,4 +1,5 @@
 import '../widgets/celeste_dialog.dart';
+import '../widgets/auxiliary_dialogs.dart';
 import '../window/native_file_picker.dart';
 import 'inline_choice.dart';
 import 'settings_search_index.dart';
@@ -529,6 +530,19 @@ class _SettingsSubpageState extends State<SettingsSubpage> {
           ListTile(
               title: Text(clean(about['product'] ?? 'Celeste Music Player')),
               subtitle: SelectableText(clean(about))),
+          button(
+              '关于 Celeste',
+              () => showDialog<void>(
+                  context: context,
+                  builder: (_) => AboutCelesteDialog(
+                      version: clean(about['version']).isEmpty
+                          ? null
+                          : clean(about['version'])))),
+          button(
+              '快捷键速查',
+              () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const ShortcutsGuideDialog())),
           button(
               '在线检查更新',
               () => act(() => settings('update', {'action': 'check'}),

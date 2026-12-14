@@ -21,6 +21,7 @@ class _CenterState extends State<InterfaceCustomizerPage> {
   int tab = 0;
   bool importing = false;
   String message = '';
+  String? appliedPresetId;
   final input = TextEditingController();
   @override
   void dispose() {
@@ -135,6 +136,40 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                       },
                       child: const Text('恢复默认'))
                 ]),
+            Padding(
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('内置风格预设',
+                          style: Theme.of(context).textTheme.titleSmall),
+                      const SizedBox(height: 6),
+                      SizedBox(
+                          height: 74,
+                          child: ListView(
+                              scrollDirection: Axis.horizontal,
+                              children: [
+                                for (final preset in [
+                                  ...builtInThemePresets,
+                                  celesteDefaultPreset
+                                ])
+                                  Padding(
+                                      padding:
+                                          const EdgeInsets.only(right: 10),
+                                      child: _PresetCard(
+                                          preset: preset,
+                                          selected:
+                                              appliedPresetId == preset.id,
+                                          onTap: () {
+                                            c.update(preset.profile);
+                                            setState(() {
+                                              appliedPresetId = preset.id;
+                                              message =
+                                                  '已应用预设：${preset.name} · 可继续微调或导出 JSON';
+                                            });
+                                          }))
+                              ]))
+                    ])),
             Wrap(spacing: 6, children: [
               for (final (i, label) in const [
                 '主题与材质',
@@ -533,5 +568,68 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                 ]))
           ]);
         });
+  }
+}
+
+class _PresetCard extends StatelessWidget {
+  final BuiltInThemePreset preset;
+  final bool selected;
+  final VoidCallback onTap;
+  const _PresetCard(
+      {required this.preset, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final radius = BorderRadius.circular(
+        UiProfileController.instance.profile.cornerRadius);
+    return SizedBox(
+        width: 216,
+        child: Material(
+            color: selected
+                ? theme.colorScheme.secondaryContainer
+                : theme.colorScheme.surfaceContainer,
+            borderRadius: radius,
+            child: InkWell(
+                key: ValueKey('preset-${preset.id}'),
+                onTap: onTap,
+                borderRadius: radius,
+                child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                        borderRadius: radius,
+                        border: Border.all(
+                            color: selected
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.outlineVariant)),
+                    child: Row(children: [
+                      Container(
+                          width: 18,
+                          height: 18,
+                          decoration: BoxDecoration(
+                              color: preset.previewColor,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                  color: theme.colorScheme.outlineVariant))),
+                      const SizedBox(width: 10),
+                      Expanded(
+                          child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            Text(preset.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall),
+                            const SizedBox(height: 2),
+                            Text(preset.subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                    color:
+                                        theme.colorScheme.onSurfaceVariant))
+                          ]))
+                    ])))));
   }
 }
