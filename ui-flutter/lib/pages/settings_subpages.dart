@@ -1,3 +1,4 @@
+import '../models/ui_profile.dart';
 import '../widgets/celeste_dialog.dart';
 import 'desktop_lyrics_settings.dart';
 import '../widgets/auxiliary_dialogs.dart';
@@ -15,19 +16,26 @@ Future<void> showDesktopLyricSettings(
     BuildContext context, CelestePipeClient client) async {
   await showDialog<void>(
       context: context,
-      builder: (ctx) => Dialog(
-          clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-              width: 760,
-              height: 710,
-              child: SettingsSubpage(
-                  section: 'desktop',
-                  title: '桌面歌词',
-                  client: client,
-                  palette: Theme.of(ctx).brightness == Brightness.dark
-                      ? SymfoniumPalette.dark
-                      : SymfoniumPalette.light,
-                  onBack: () => Navigator.pop(ctx)))));
+      builder: (ctx) {
+        final c = UiProfileController.instance;
+        final palette = SymfoniumPalette.fromProfile(
+            c.profile, MediaQuery.platformBrightnessOf(ctx),
+            dynamicCoverSeed: c.dynamicCoverSeed);
+        return Dialog(
+            backgroundColor: palette.bg,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(c.profile.cornerRadius)),
+            clipBehavior: Clip.antiAlias,
+            child: SizedBox(
+                width: 760,
+                height: 710,
+                child: SettingsSubpage(
+                    section: 'desktop',
+                    title: '桌面歌词',
+                    client: client,
+                    palette: palette,
+                    onBack: () => Navigator.pop(ctx))));
+      });
 }
 
 const networkProviders = {

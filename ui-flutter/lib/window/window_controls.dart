@@ -63,12 +63,14 @@ class CelesteTitleBar extends StatefulWidget {
   final Color iconColor;
   final Color hoverBg;
   final double height;
+  final List<Widget> leadingActions;
 
   const CelesteTitleBar({
     super.key,
     required this.iconColor,
     required this.hoverBg,
     this.height = 34,
+    this.leadingActions = const [],
   });
 
   @override
@@ -108,6 +110,15 @@ class _CelesteTitleBarState extends State<CelesteTitleBar> {
               child: const SizedBox.expand(),
             ),
           ),
+          if (widget.leadingActions.isNotEmpty) ...[
+            ...widget.leadingActions,
+            Container(
+              width: 1,
+              height: 14,
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              color: widget.iconColor.withValues(alpha: 0.22),
+            ),
+          ],
           _CaptionButton(
             tooltip: '最小化',
             icon: Icons.remove_rounded,
@@ -139,6 +150,65 @@ class _CelesteTitleBarState extends State<CelesteTitleBar> {
             onTap: CelesteWindowControls.close,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 顶栏右侧快捷辅助窗口图标按钮（风格与最小化/最大化一致，支持激活高亮）。
+class CelesteTitleBarAction extends StatefulWidget {
+  final String tooltip;
+  final IconData icon;
+  final Color iconColor;
+  final Color hoverBg;
+  final bool active;
+  final Color? activeColor;
+  final double height;
+  final VoidCallback onTap;
+
+  const CelesteTitleBarAction({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.iconColor,
+    required this.hoverBg,
+    this.active = false,
+    this.activeColor,
+    this.height = 34,
+    required this.onTap,
+  });
+
+  @override
+  State<CelesteTitleBarAction> createState() => _CelesteTitleBarActionState();
+}
+
+class _CelesteTitleBarActionState extends State<CelesteTitleBarAction> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = widget.active
+        ? (widget.activeColor ?? widget.iconColor)
+        : widget.iconColor;
+    return Tooltip(
+      message: widget.tooltip,
+      waitDuration: const Duration(milliseconds: 500),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            width: 36,
+            height: widget.height,
+            color: _hovered ? widget.hoverBg : Colors.transparent,
+            alignment: Alignment.center,
+            child: Icon(widget.icon, size: 16, color: fg),
+          ),
+        ),
       ),
     );
   }

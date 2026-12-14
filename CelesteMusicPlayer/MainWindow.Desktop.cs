@@ -93,7 +93,10 @@ public sealed partial class MainWindow
         switch (action)
         {
             case "theme":
-                DesktopMaterial.Current = DesktopMaterial.Read(msg.GetProperty("colors"));
+                DesktopMaterial.Current = DesktopMaterial.ReadFromMessage(msg);
+                _quickDeck?.ApplyTheme();
+                _miniDeck?.ApplyTheme();
+                _materialLyrics?.RefreshLayout();
                 break;
             case "showMini": ShowMiniPlayerWindow(); break;
             case "showScattered": ShowScatteredWindow(); break;

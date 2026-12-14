@@ -84,6 +84,42 @@ internal sealed class QuickPlaybackSession : IDisposable
     }
     internal void Stop() { _stopped = true; _pending?.Cancel(); ++_generation; Busy = false; Engine.Stop(); Changed?.Invoke(); }
     internal void Pause() { if (Busy) _stopped = true; _pending?.Cancel(); ++_generation; Busy = false; Engine.Pause(); Changed?.Invoke(); }
+    internal void RemoveAt(int index)
+    {
+        if (_disposed || index < 0 || index >= Queue.Count) return;
+        bool removingCurrent = index == Index;
+        Queue.RemoveAt(index);
+        if (Queue.Count == 0)
+        {
+            Index = -1;
+            Stop();
+            TrackChanged?.Invoke();
+            return;
+        }
+        if (removingCurrent)
+        {
+            Index = Math.Min(index, Queue.Count - 1);
+            Stop();
+            TrackChanged?.Invoke();
+        }
+        else if (index < Index)
+        {
+            Index--;
+            Changed?.Invoke();
+        }
+        else
+        {
+            Changed?.Invoke();
+        }
+    }
+    internal void ClearQueue()
+    {
+        if (_disposed) return;
+        Queue.Clear();
+        Index = -1;
+        Stop();
+        TrackChanged?.Invoke();
+    }
     internal async Task ToggleAsync()
     {
         if (Busy) { Stop(); return; }

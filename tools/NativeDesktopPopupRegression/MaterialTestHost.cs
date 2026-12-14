@@ -41,6 +41,8 @@ internal sealed class QuickPlaybackSession : IDisposable
     public void SetVolume(double volume){}
     public void Seek(TimeSpan time){}
     public void Stop(){}
+    public void RemoveAt(int index){ if (index >= 0 && index < Queue.Count) Queue.RemoveAt(index); }
+    public void ClearQueue(){ Queue.Clear(); }
     public void Dispose(){}
 }
 internal sealed class DesktopLyricPreferences

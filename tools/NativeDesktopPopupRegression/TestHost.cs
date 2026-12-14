@@ -51,6 +51,8 @@ namespace CelesteMusicPlayer
         public void ExecutePlaybackCommand(string id)=>LastAction=id;
         public void FavoriteCurrentPublic()=>LastAction="favorite";
         public void ShowWebPage(string id)=>LastAction=id=="dsp"?"openDsp":"openSettings";
+        public double GetVolumePublic()=>80;
+        public void SetVolumePublic(double value0To100){}
         public void ExitFromTray(){LastAction="exit";Exits++;}
     }
 }

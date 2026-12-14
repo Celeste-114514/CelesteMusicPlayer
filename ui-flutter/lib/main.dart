@@ -6,7 +6,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'widgets/album_context_menu.dart';
@@ -223,7 +222,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
 
     await _eventSub?.cancel();
     _eventSub = _client.events.listen(_handleBridgeEvent);
-    _sentDesktopColors = null;
+    _sentDesktopThemeKey = null;
 
     final ready = await _client.sendCommand('ready');
     if (!mounted) return;
@@ -726,20 +725,48 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     super.dispose();
   }
 
-  List<int>? _sentDesktopColors;
+  bool _desktopLyricsActive = false;
+  String? _sentDesktopThemeKey;
 
-  // Send resolved M3 roles only when the palette changes, including cover seeds.
-  void _syncDesktopColors(SymfoniumPalette p) {
+  Future<void> _toggleDesktopLyrics() async {
+    final reply = await _client.sendCommand('desktop', {'action': 'toggleLyrics'});
+    if (!mounted) return;
+    final data = reply['data'];
+    if (data is Map && data['desktopLyrics'] is bool) {
+      setState(() => _desktopLyricsActive = data['desktopLyrics'] as bool);
+    } else {
+      setState(() => _desktopLyricsActive = !_desktopLyricsActive);
+    }
+  }
+
+  // Send resolved M3 roles + 5-layer tokens to C# auxiliary windows whenever appearance changes.
+  void _syncDesktopTheme(SymfoniumPalette p, UiProfile profile) {
     if (!_client.isConnected) return;
     final colors = [
       p.bg, p.rail, p.surfaceHigh, p.onBg, p.muted, p.accent,
       p.scheme!.onPrimary, p.tonal, p.tonalText
     ].map((c) => c.toARGB32() & 0xffffff).toList();
-    if (listEquals(colors, _sentDesktopColors)) return;
-    _sentDesktopColors = colors;
+    final fontName = switch (profile.fontFamilyChoice) {
+      'sans' => 'Segoe UI Variable',
+      'geometric' => 'Bahnschrift',
+      'mono' => 'Consolas',
+      _ => 'Microsoft YaHei UI',
+    };
+    final key =
+        '${colors.join(",")}|${profile.cornerRadius}|${profile.surfaceMaterial}|${profile.seekBarStyle}|${profile.nowPlayingCoverRadius}|$fontName';
+    if (key == _sentDesktopThemeKey) return;
+    _sentDesktopThemeKey = key;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _sentDesktopColors == colors && _client.isConnected) {
-        unawaited(_client.sendCommand('desktop', {'action': 'theme', 'colors': colors}));
+      if (mounted && _sentDesktopThemeKey == key && _client.isConnected) {
+        unawaited(_client.sendCommand('desktop', {
+          'action': 'theme',
+          'colors': colors,
+          'cornerRadius': profile.cornerRadius,
+          'surfaceMaterial': profile.surfaceMaterial,
+          'seekBarStyle': profile.seekBarStyle,
+          'coverRadiusPercent': profile.nowPlayingCoverRadius,
+          'fontFamily': fontName,
+        }));
       }
     });
   }
@@ -750,7 +777,7 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
     final p = SymfoniumPalette.fromProfile(
         profile, MediaQuery.platformBrightnessOf(context),
         dynamicCoverSeed: UiProfileController.instance.dynamicCoverSeed);
-    _syncDesktopColors(p);
+    _syncDesktopTheme(p, profile);
     return Scaffold(
       backgroundColor: p.bg,
       body: CallbackShortcuts(
@@ -786,6 +813,35 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
                               iconColor: p.onBg.withValues(alpha: 0.78),
                               hoverBg: p.surfaceHigh,
                               height: 34,
+                              leadingActions: [
+                                CelesteTitleBarAction(
+                                  tooltip: _desktopLyricsActive
+                                      ? '隐藏桌面歌词'
+                                      : '打开桌面歌词',
+                                  icon: Icons.subtitles_outlined,
+                                  iconColor: p.onBg.withValues(alpha: 0.78),
+                                  hoverBg: p.surfaceHigh,
+                                  active: _desktopLyricsActive,
+                                  activeColor: p.accent,
+                                  onTap: _toggleDesktopLyrics,
+                                ),
+                                CelesteTitleBarAction(
+                                  tooltip: '打开迷你悬浮播放器',
+                                  icon: Icons.picture_in_picture_alt_rounded,
+                                  iconColor: p.onBg.withValues(alpha: 0.78),
+                                  hoverBg: p.surfaceHigh,
+                                  onTap: () => _client.sendCommand(
+                                      'desktop', {'action': 'showMini'}),
+                                ),
+                                CelesteTitleBarAction(
+                                  tooltip: '打开零散播放窗口',
+                                  icon: Icons.open_in_new_rounded,
+                                  iconColor: p.onBg.withValues(alpha: 0.78),
+                                  hoverBg: p.surfaceHigh,
+                                  onTap: () => _client.sendCommand(
+                                      'desktop', {'action': 'showScattered'}),
+                                ),
+                              ],
                             ),
                             Expanded(
                               child: CelestePageSwitcher(

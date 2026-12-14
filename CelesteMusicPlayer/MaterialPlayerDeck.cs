@@ -46,6 +46,15 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
 
     private int _queueScrollOffset;
     private int _queueMaxScroll;
+    private double _volumeBeforeMute = 80;
+
+    internal void ApplyTheme()
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired) { BeginInvoke((Action)ApplyTheme); return; }
+        UpdateWindowRegion();
+        Invalidate();
+    }
 
     private readonly Dictionary<string, RectangleF> _hitRects = new(StringComparer.Ordinal);
     private RectangleF _progressBarRect;
@@ -162,7 +171,8 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
             return;
         }
 
-        float radius = S(_quick ? 20f : 16f);
+        float baseCorner = Math.Clamp(DesktopMaterial.Current.CornerRadius, 4f, 24f);
+        float radius = S(_quick ? Math.Min(24f, baseCorner + 4f) : Math.Min(20f, baseCorner + 2f));
         using GraphicsPath path = DesktopMaterial.Shape(
             new RectangleF(0, 0, ClientSize.Width, ClientSize.Height),
             radius);
@@ -388,6 +398,24 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
         ToolStripMenuItem itemAdd = new("添加文件...");
         itemAdd.Click += async (_, _) => await OpenFileDialogAndAddAsync(play: false);
 
+        ToolStripMenuItem itemAddFolder = new("添加文件夹...");
+        itemAddFolder.Click += async (_, _) => await OpenFolderDialogAndAddAsync();
+
+        ToolStripMenuItem itemClear = new("清空队列");
+        itemClear.Click += (_, _) =>
+        {
+            _session?.ClearQueue();
+            SyncStateAndCover();
+            Invalidate();
+        };
+
+        ToolStripMenuItem itemPin = new("窗口置顶") { CheckOnClick = false };
+        itemPin.Click += (_, _) =>
+        {
+            TopMost = !TopMost;
+            Invalidate();
+        };
+
         ToolStripMenuItem itemShowMain = new("打开主窗口");
         itemShowMain.Click += (_, _) =>
         {
@@ -416,6 +444,8 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
             itemProperties.Enabled = hasCurrent;
             itemReveal.Enabled = hasCurrent && File.Exists(current!.FilePath);
             itemStop.Enabled = _session is not null && (_session.Engine.IsPlaying || current is not null);
+            itemClear.Enabled = _session is not null && _session.Queue.Count > 0;
+            itemPin.Checked = TopMost;
         };
 
         menu.Items.Add(itemProperties);
@@ -423,10 +453,145 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(itemStop);
         menu.Items.Add(itemAdd);
+        menu.Items.Add(itemAddFolder);
+        menu.Items.Add(itemClear);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(itemPin);
         menu.Items.Add(itemShowMain);
 
         return menu;
+    }
+
+    private async Task OpenFolderDialogAndAddAsync()
+    {
+        if (!_quick) return;
+        try
+        {
+            using FolderBrowserDialog dialog = new()
+            {
+                Description = "选择包含音频文件的文件夹",
+                UseDescriptionForTitle = true
+            };
+            if (dialog.ShowDialog(this) == DialogResult.OK && Directory.Exists(dialog.SelectedPath))
+            {
+                var exts = new HashSet<string>(QuickStartupIntent.Extensions, StringComparer.OrdinalIgnoreCase);
+                string[] files = Directory.EnumerateFiles(dialog.SelectedPath, "*.*", SearchOption.AllDirectories)
+                    .Where(p => exts.Contains(Path.GetExtension(p)))
+                    .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                if (files.Length > 0)
+                    await AddFilesAsync(files, play: _session?.Current == null);
+            }
+        }
+        catch (Exception ex)
+        {
+            StartupLog.WriteException("MaterialPlayerDeck.OpenFolderDialog", ex);
+        }
+    }
+
+    private void ShowQueueContextMenu(int index, Point pt)
+    {
+        if (_session is null || index < 0 || index >= _session.Queue.Count) return;
+        var item = _session.Queue[index];
+        var theme = DesktopMaterial.Current;
+        ContextMenuStrip menu = new() { ShowImageMargin = false, BackColor = theme.Surface };
+
+        ToolStripMenuItem playItem = new("立即播放");
+        playItem.Click += (_, _) => _ = PlayQueueIndexAsync(index);
+
+        ToolStripMenuItem revealItem = new("打开所在位置") { Enabled = !string.IsNullOrWhiteSpace(item.FilePath) && File.Exists(item.FilePath) };
+        revealItem.Click += (_, _) =>
+        {
+            try
+            {
+                if (File.Exists(item.FilePath))
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.FilePath}\"") { UseShellExecute = true });
+            }
+            catch (Exception ex) { StartupLog.WriteException("MaterialPlayerDeck.QueueReveal", ex); }
+        };
+
+        ToolStripMenuItem propItem = new("属性...");
+        propItem.Click += (_, _) =>
+        {
+            try
+            {
+                using TrackPropertiesDialog dlg = new(item, item.Duration);
+                dlg.ShowDialog(this);
+            }
+            catch (Exception ex) { StartupLog.WriteException("MaterialPlayerDeck.QueueProps", ex); }
+        };
+
+        ToolStripMenuItem removeItem = new("从队列移除");
+        removeItem.Click += (_, _) =>
+        {
+            _session.RemoveAt(index);
+            SyncStateAndCover();
+            Invalidate();
+        };
+
+        ToolStripMenuItem clearItem = new("清空队列");
+        clearItem.Click += (_, _) =>
+        {
+            _session.ClearQueue();
+            SyncStateAndCover();
+            Invalidate();
+        };
+
+        menu.Items.AddRange(new ToolStripItem[]
+        {
+            playItem, revealItem, propItem, new ToolStripSeparator(), removeItem, clearItem
+        });
+        foreach (ToolStripItem cmd in menu.Items)
+        {
+            cmd.ForeColor = theme.Ink;
+            cmd.BackColor = theme.Surface;
+            cmd.Padding = new Padding(8, 6, 8, 6);
+        }
+        menu.Closed += (_, _) => menu.Dispose();
+        menu.Show(this, pt);
+    }
+
+    private void ShowMiniContextMenu(Point pt)
+    {
+        var theme = DesktopMaterial.Current;
+        ContextMenuStrip menu = new() { ShowImageMargin = false, BackColor = theme.Surface };
+        bool fav = _miniSnapshot?.favorite == true;
+        ToolStripMenuItem favItem = new(fav ? "取消收藏" : "收藏当前歌曲");
+        favItem.Click += (_, _) => _owner.ExecutePlaybackCommand("favorite");
+
+        ToolStripMenuItem lyricsItem = new("切换桌面歌词");
+        lyricsItem.Click += (_, _) => _owner.ToggleDesktopLyricsPublic();
+
+        ToolStripMenuItem quickItem = new("打开零散播放器");
+        quickItem.Click += (_, _) => _owner.ShowScatteredWindow();
+
+        ToolStripMenuItem pinItem = new("窗口置顶") { Checked = TopMost };
+        pinItem.Click += (_, _) =>
+        {
+            bool next = !TopMost;
+            TopMost = next;
+            AppSettingsStore.Update(s => s.MiniPlayerAlwaysOnTop = next);
+            Invalidate();
+        };
+
+        ToolStripMenuItem showMain = new("打开主窗口");
+        showMain.Click += (_, _) => _owner.RestoreMainWindow();
+
+        ToolStripMenuItem closeItem = new("关闭迷你播放器");
+        closeItem.Click += (_, _) => Close();
+
+        menu.Items.AddRange(new ToolStripItem[]
+        {
+            favItem, lyricsItem, quickItem, new ToolStripSeparator(), pinItem, showMain, closeItem
+        });
+        foreach (ToolStripItem cmd in menu.Items)
+        {
+            cmd.ForeColor = theme.Ink;
+            cmd.BackColor = theme.Surface;
+            cmd.Padding = new Padding(8, 6, 8, 6);
+        }
+        menu.Closed += (_, _) => menu.Dispose();
+        menu.Show(this, pt);
     }
 
     private async Task OpenFileDialogAndAddAsync(bool play)
@@ -554,11 +719,11 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
             PaintMiniDeck(g, m);
         }
 
-        using GraphicsPath borderPath = DesktopMaterial.Shape(
+        float baseCorner = Math.Clamp(m.CornerRadius, 4f, 24f);
+        m.PaintSurfaceChrome(
+            g,
             new RectangleF(0.5f, 0.5f, ClientSize.Width - 1f, ClientSize.Height - 1f),
-            S(_quick ? 20f : 16f));
-        using Pen borderPen = new(Color.FromArgb(40, m.Ink), 1f);
-        g.DrawPath(borderPen, borderPath);
+            S(_quick ? Math.Min(24f, baseCorner + 4f) : Math.Min(20f, baseCorner + 2f)));
     }
 
     private void PaintQuickDeck(Graphics g, DesktopMaterial m)
@@ -792,8 +957,17 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
                 _ = LoadThumbAsync(item.FilePath);
             m.Cover(g, isCurrent ? _coverBitmap : art, new(rowRect.Left+S(5), rowRect.Top+S(4), S(31), S(31)));
             RectangleF durRect = new(rowRect.Right - S(46f), rowRect.Top, S(40f), rowRect.Height);
-            RectangleF titleRect = new(rowRect.Left + S(42f), rowRect.Top + S(4f), durRect.Left - rowRect.Left - S(46f), S(18f));
-            RectangleF subRect = new(rowRect.Left + S(42f), rowRect.Top + S(21f), durRect.Left - rowRect.Left - S(46f), S(15f));
+            if (isHover)
+            {
+                RectangleF rmRect = new(rowRect.Right - S(26f), rowRect.Top + (rowRect.Height - S(22f)) / 2f, S(22f), S(22f));
+                _hitRects[$"remove:{i}"] = rmRect;
+                bool rmHover = _hoverHit == $"remove:{i}";
+                if (rmHover) DesktopMaterial.Pill(g, Color.FromArgb(46, m.Ink), rmRect, S(6f));
+                DesktopPopupDrawing.Icon(g, "close", new RectangleF(rmRect.X + S(5f), rmRect.Y + S(5f), rmRect.Width - S(10f), rmRect.Height - S(10f)), rmHover ? m.Ink : subColor);
+                durRect = new RectangleF(rmRect.Left - S(42f), rowRect.Top, S(38f), rowRect.Height);
+            }
+            RectangleF titleRect = new(rowRect.Left + S(42f), rowRect.Top + S(4f), Math.Max(S(40f), durRect.Left - rowRect.Left - S(46f)), S(18f));
+            RectangleF subRect = new(rowRect.Left + S(42f), rowRect.Top + S(21f), Math.Max(S(40f), durRect.Left - rowRect.Left - S(46f)), S(15f));
 
             DesktopPopupDrawing.Text(g, title, S(12.5f), titleColor, titleRect, bold: isCurrent, StringAlignment.Near);
             DesktopPopupDrawing.Text(g, artist, S(11f), subColor, subRect, bold: false, StringAlignment.Near);
@@ -1125,6 +1299,41 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
         if (_quick && e.Control && e.KeyCode == Keys.O) _ = OpenFileDialogAndAddAsync(true);
         else if (_quick && e.Alt && e.KeyCode == Keys.Enter) ShowPropertiesDialog();
         else if (e.KeyCode == Keys.Space) _ = HandleButtonClickAsync("togglePlay");
+        else if (e.Control && e.KeyCode == Keys.Left) _ = HandleButtonClickAsync("previous");
+        else if (e.Control && e.KeyCode == Keys.Right) _ = HandleButtonClickAsync("next");
+        else if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right)
+        {
+            double pos = _quick ? (_session?.Engine.Position.TotalSeconds ?? 0) : (_miniSnapshot?.position ?? 0);
+            double dur = _quick ? (_session?.Engine.Duration.TotalSeconds ?? 0) : (_miniSnapshot?.duration ?? 0);
+            if (dur > 0) CommitSeek(Math.Clamp(pos + (e.KeyCode == Keys.Right ? 5 : -5), 0, dur));
+        }
+        else if (e.KeyCode == Keys.Up || e.KeyCode == Keys.Down)
+        {
+            double delta = e.KeyCode == Keys.Up ? 5 : -5;
+            if (_quick && _session != null) { _session.SetVolume(_session.Volume + delta); Invalidate(); }
+            else if (!_quick) _owner.SetVolumePublic(_owner.GetVolumePublic() + delta);
+        }
+        else if (e.KeyCode == Keys.M)
+        {
+            if (_quick && _session != null)
+            {
+                if (_session.Volume > 0.5) { _volumeBeforeMute = _session.Volume; _session.SetVolume(0); }
+                else _session.SetVolume(_volumeBeforeMute > 0 ? _volumeBeforeMute : 80);
+                Invalidate();
+            }
+            else if (!_quick)
+            {
+                double cur = _owner.GetVolumePublic();
+                if (cur > 0.5) { _volumeBeforeMute = cur; _owner.SetVolumePublic(0); }
+                else _owner.SetVolumePublic(_volumeBeforeMute > 0 ? _volumeBeforeMute : 80);
+            }
+        }
+        else if (_quick && e.KeyCode == Keys.Delete && _session != null && _session.Index >= 0)
+        {
+            _session.RemoveAt(_session.Index);
+            SyncStateAndCover();
+            Invalidate();
+        }
         else if (e.KeyCode == Keys.Escape && _volumePopupVisible) _volumePopupVisible = false;
         else return;
         e.SuppressKeyPress = true;
@@ -1133,6 +1342,20 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        if (e.Button == MouseButtons.Right)
+        {
+            if (_quick)
+            {
+                int rq = HitTestQueueIndex(e.Location);
+                if (rq >= 0) ShowQueueContextMenu(rq, e.Location);
+                else _moreMenu.Show(this, e.Location);
+            }
+            else
+            {
+                ShowMiniContextMenu(e.Location);
+            }
+            return;
+        }
         if (e.Button != MouseButtons.Left)
         {
             return;
@@ -1206,6 +1429,8 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
         base.OnMouseWheel(e);
         if (!_quick)
         {
+            double nextMain = Math.Clamp(_owner.GetVolumePublic() + (e.Delta > 0 ? 5 : -5), 0, 100);
+            _owner.SetVolumePublic(nextMain);
             return;
         }
 
@@ -1309,6 +1534,14 @@ internal sealed class MaterialPlayerDeck : System.Windows.Forms.Form
     {
         try
         {
+            if (_quick && action.StartsWith("remove:", StringComparison.Ordinal) &&
+                int.TryParse(action.AsSpan(7), out int removeIdx) && _session is not null)
+            {
+                _session.RemoveAt(removeIdx);
+                SyncStateAndCover();
+                Invalidate();
+                return;
+            }
             switch (action)
             {
                 case "close":
