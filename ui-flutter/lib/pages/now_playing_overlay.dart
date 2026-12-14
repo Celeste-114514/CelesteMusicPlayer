@@ -114,6 +114,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   bool _shuffleActive = false;
   bool _repeatActive = false;
   bool _showAuxLyrics = false;
+  double _handleDragDistance = 0;
 
   @override
   void initState() {
@@ -721,7 +722,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
       width: 230,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: const Color(0xF0131B22),
+        color: const Color(0xFF15181D),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
         boxShadow: [
@@ -741,7 +742,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
       width: 252,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xF2131B22),
+        color: const Color(0xFF12151A),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
         boxShadow: [
@@ -826,6 +827,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
       case 'spotie':
         return _buildSpotieOverlay(
             p, fill, accent, pb, position, duration, remaining);
+      case 'qobuz':
+        return _buildQobuzOverlay(
+            p, fill, accent, pb, position, duration, remaining);
     }
     return _buildTidalOverlay(
         p, fill, accent, pb, position, duration, remaining);
@@ -842,8 +846,8 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   ) {
     final side = prefs.nowPlayingLyricsSide;
     final activeIdx = _computeActiveLyricIndex();
-    final base = Color.lerp(fill, const Color(0xFF0A1418), 0.35)!;
-    final deep = Color.lerp(base, Colors.black, 0.42)!;
+    final base = Color.lerp(fill, const Color(0xFF0B0D11), 0.35)!;
+    final deep = Color.lerp(base, Colors.black, 0.46)!;
     final lyricAccent = Color.lerp(accent, Colors.white, 0.18)!;
     final coverShadow = [
       BoxShadow(
@@ -852,15 +856,19 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         offset: const Offset(0, 14),
       )
     ];
-    final background = DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color.lerp(base, Colors.white, 0.04)!, base, deep],
+    final background = Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: deep.withValues(alpha: 1.0)),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color.lerp(base, Colors.white, 0.04)!, base, deep],
+            ),
+          ),
         ),
-      ),
-      child: Stack(children: [
         Positioned(
           top: -150,
           right: -100,
@@ -876,7 +884,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             ),
           ),
         ),
-      ]),
+      ],
     );
 
     return Material(
@@ -891,7 +899,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                 final coverSide =
                     math.max(0.0, math.min(root.maxWidth - 48, 260.0));
                 return SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+                  padding: const EdgeInsets.fromLTRB(16, 34, 16, 18),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -944,7 +952,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
 
               return Column(children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 10, 22, 6),
+                  padding: const EdgeInsets.fromLTRB(22, 32, 22, 6),
                   child: _tidalTopBar(side),
                 ),
                 Expanded(
@@ -1004,7 +1012,6 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             background: Colors.white.withValues(alpha: 0.10),
           ),
           _styledTextButton('播放队列', '播放队列', widget.onOpenQueue),
-          _styledTextButton('收起 ▼', '收起播放页', widget.onClose),
         ],
       ),
     );
@@ -1126,7 +1133,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             _styledPlayButton(
               pb: pb,
               background: Colors.white,
-              iconColor: const Color(0xFF0A1418),
+              iconColor: const Color(0xFF0B0D11),
               width: 36,
               height: 36,
               borderRadius: BorderRadius.circular(18),
@@ -1305,7 +1312,9 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   ) {
     final activeIdx = _computeActiveLyricIndex();
     final side = prefs.nowPlayingLyricsSide;
-    final glow = Color.lerp(fill, const Color(0xFF1B7882), 0.52)!;
+    final glow = Color.lerp(fill, accent, 0.28)!;
+    final mid = Color.lerp(fill, const Color(0xFF080A0E), 0.72)!;
+    final deepColor = Color.lerp(fill, const Color(0xFF040507), 0.90)!;
     final coverShadow = [
       BoxShadow(
         color: Colors.black.withValues(alpha: 0.52),
@@ -1314,20 +1323,24 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         offset: const Offset(0, 14),
       )
     ];
-    final background = DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: const Alignment(0.12, -0.28),
-          radius: 1.12,
-          colors: [
-            glow.withValues(alpha: 0.66),
-            const Color(0xFA062026),
-            const Color(0xFF02090C),
-          ],
-          stops: const [0.0, 0.62, 1.0],
+    final background = Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: deepColor.withValues(alpha: 1.0)),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(0.12, -0.28),
+              radius: 1.12,
+              colors: [
+                glow.withValues(alpha: 0.66),
+                mid,
+                deepColor,
+              ],
+              stops: const [0.0, 0.62, 1.0],
+            ),
+          ),
         ),
-      ),
-      child: Stack(children: [
         Positioned(
           left: -110,
           bottom: -150,
@@ -1343,7 +1356,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             ),
           ),
         ),
-      ]),
+      ],
     );
 
     return Material(
@@ -1357,7 +1370,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                 final coverSide =
                     math.max(0.0, math.min(root.maxWidth - 44, 230.0));
                 return SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
+                  padding: const EdgeInsets.fromLTRB(16, 32, 16, 18),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -1394,7 +1407,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                   p, accent, pb, position, duration);
               return Column(children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  padding: const EdgeInsets.fromLTRB(16, 30, 16, 4),
                   child: _samsungTopBar(accent),
                 ),
                 Expanded(
@@ -1432,13 +1445,6 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   Widget _samsungTopBar(Color accent) {
     final toLeft = prefs.nowPlayingLyricsSide == 'right';
     return Row(children: [
-      _styledIconButton(
-        Icons.keyboard_arrow_down_rounded,
-        '收起播放页',
-        widget.onClose,
-        tapSize: 36,
-        iconSize: 25,
-      ),
       const Spacer(),
       _styledIconButton(
         Icons.swap_horiz_rounded,
@@ -1662,7 +1668,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   }
 
   Widget _samsungLyricsPane(Color accent, int activeIdx) {
-    final titleColor = Color.lerp(accent, const Color(0xFF8BE4EE), 0.6)!;
+    final titleColor = Color.lerp(accent, Colors.white, 0.38)!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1713,20 +1719,24 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     double remaining,
   ) {
     final activeIdx = _computeActiveLyricIndex();
-    final base = Color.lerp(fill, const Color(0xFF1A0D12), 0.22)!;
-    final background = DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(base, Colors.white, 0.04)!,
-            base,
-            Color.lerp(base, Colors.black, 0.22)!,
-          ],
+    final base = Color.lerp(fill, const Color(0xFF0C0D10), 0.42)!;
+    final background = Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: base.withValues(alpha: 1.0)),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.lerp(base, Colors.white, 0.04)!,
+                base,
+                Color.lerp(base, Colors.black, 0.26)!,
+              ],
+            ),
+          ),
         ),
-      ),
-      child: Stack(children: [
         Positioned(
           top: -150,
           left: -100,
@@ -1743,7 +1753,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             ),
           ),
         ),
-      ]),
+      ],
     );
 
     return Material(
@@ -1757,7 +1767,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                 final coverSide =
                     math.max(0.0, math.min(root.maxWidth - 32, 230.0));
                 return SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 22),
+                  padding: const EdgeInsets.fromLTRB(16, 32, 16, 22),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -1779,7 +1789,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
               }
 
               return Padding(
-                padding: const EdgeInsets.fromLTRB(28, 20, 28, 20),
+                padding: const EdgeInsets.fromLTRB(28, 30, 28, 20),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1847,19 +1857,6 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             ),
           ),
           Positioned(
-            left: 11,
-            top: 11,
-            child: _styledIconButton(
-              Icons.keyboard_arrow_down_rounded,
-              '收起播放页',
-              widget.onClose,
-              tapSize: 34,
-              iconSize: 19,
-              background: Colors.black.withValues(alpha: 0.40),
-              borderColor: Colors.white.withValues(alpha: 0.18),
-            ),
-          ),
-          Positioned(
             right: 11,
             top: 11,
             child: _styledIconButton(
@@ -1882,7 +1879,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
               tapSize: 34,
               iconSize: 18,
               color: _showAuxLyrics
-                  ? const Color(0xFF241014)
+                  ? const Color(0xFF101216)
                   : Colors.white.withValues(alpha: 0.90),
               background: _showAuxLyrics
                   ? selectedColor.withValues(alpha: 0.92)
@@ -2149,7 +2146,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
           _styledPlayButton(
             pb: pb,
             background: Color.lerp(lightSeed, Colors.white, 0.32)!,
-            iconColor: const Color(0xFF1A0D12),
+            iconColor: const Color(0xFF101216),
             width: 78,
             height: 68,
             borderRadius: BorderRadius.circular(20),
@@ -2210,26 +2207,31 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     double remaining,
   ) {
     final activeIdx = _computeActiveLyricIndex();
-    final top = Color.lerp(fill, const Color(0xFF1B5F78), 0.28)!;
-    final deep = Color.lerp(fill, const Color(0xFF040B16), 0.78)!;
-    final green = Color.lerp(accent, const Color(0xFF1ED760), 0.72)!;
+    final top = Color.lerp(fill, Colors.black, 0.35)!;
+    final deep = Color.lerp(fill, const Color(0xFF06070A), 0.82)!;
+    final endColor = Color.lerp(deep, const Color(0xFF020304), 0.45)!;
+    final tint = Color.lerp(accent, Colors.white, 0.18)!;
     final lyricsEnabled = prefs.nowPlayingLyricsSide != 'hidden';
     final showLyrics = lyricsEnabled && _showAuxLyrics;
-    final background = DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            top,
-            Color.lerp(top, deep, 0.58)!,
-            deep,
-            const Color(0xFF02060D),
-          ],
-          stops: const [0.0, 0.36, 0.82, 1.0],
+    final background = Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: deep.withValues(alpha: 1.0)),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                top,
+                Color.lerp(top, deep, 0.58)!,
+                deep,
+                endColor,
+              ],
+              stops: const [0.0, 0.36, 0.82, 1.0],
+            ),
+          ),
         ),
-      ),
-      child: Stack(children: [
         Positioned(
           top: -170,
           right: -100,
@@ -2245,7 +2247,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             ),
           ),
         ),
-      ]),
+      ],
     );
 
     return Material(
@@ -2259,18 +2261,11 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                 final coverSide =
                     math.max(0.0, math.min(root.maxWidth - 32, 220.0));
                 return SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+                  padding: const EdgeInsets.fromLTRB(16, 32, 16, 20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(children: [
-                        _styledIconButton(
-                          Icons.keyboard_arrow_down_rounded,
-                          '收起播放页',
-                          widget.onClose,
-                          tapSize: 36,
-                          iconSize: 24,
-                        ),
                         const Spacer(),
                         _styledTextButton(
                           _styledQualityLabel(compact: true),
@@ -2302,15 +2297,15 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                       if (showLyrics) ...[
                         Align(
                           alignment: Alignment.centerRight,
-                          child: _spotieViewToggle(green),
+                          child: _spotieViewToggle(tint),
                         ),
                         const SizedBox(height: 8),
                         SizedBox(
                           height: 300,
-                          child: _buildLyricsView(green, activeIdx),
+                          child: _buildLyricsView(tint, activeIdx),
                         ),
                       ] else
-                        ..._spotieControlItems(green, pb, position, duration,
+                        ..._spotieControlItems(tint, pb, position, duration,
                             lyricsEnabled),
                     ],
                   ),
@@ -2318,19 +2313,19 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
               }
 
               return Padding(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 14),
+                padding: const EdgeInsets.fromLTRB(24, 30, 24, 14),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(
                       flex: 44,
-                      child: _spotieLeftPane(p, pb, green),
+                      child: _spotieLeftPane(p, pb, tint),
                     ),
                     const SizedBox(width: 28),
                     Expanded(
                       flex: 56,
                       child: _spotieRightPane(
-                        green,
+                        tint,
                         pb,
                         position,
                         duration,
@@ -2353,7 +2348,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   Widget _spotieLeftPane(
     SymfoniumPalette p,
     LivePlaybackState pb,
-    Color green,
+    Color tint,
   ) {
     return LayoutBuilder(builder: (context, c) {
       final available = math.max(0.0, c.maxHeight - 50.0);
@@ -2366,19 +2361,12 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             SizedBox(
               height: 36,
               child: Row(children: [
-                _styledIconButton(
-                  Icons.keyboard_arrow_down_rounded,
-                  '收起播放页',
-                  widget.onClose,
-                  tapSize: 36,
-                  iconSize: 24,
-                ),
                 const Spacer(),
                 _styledTextButton(
                   _styledQualityLabel(compact: true),
                   '音频信息提示',
                   () => _showToast(_styledAudioSpecs()),
-                  color: green,
+                  color: tint,
                   fontSize: 11,
                   background: Colors.black.withValues(alpha: 0.24),
                   padding:
@@ -2408,7 +2396,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   }
 
   Widget _spotieRightPane(
-    Color green,
+    Color tint,
     LivePlaybackState pb,
     double position,
     double duration,
@@ -2422,10 +2410,10 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         children: [
           Align(
             alignment: Alignment.centerRight,
-            child: _spotieViewToggle(green),
+            child: _spotieViewToggle(tint),
           ),
           const SizedBox(height: 10),
-          Expanded(child: _buildLyricsView(green, activeIdx)),
+          Expanded(child: _buildLyricsView(tint, activeIdx)),
         ],
       );
     }
@@ -2433,12 +2421,12 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: _spotieControlItems(
-          green, pb, position, duration, lyricsEnabled),
+          tint, pb, position, duration, lyricsEnabled),
     );
   }
 
   List<Widget> _spotieControlItems(
-    Color green,
+    Color tint,
     LivePlaybackState pb,
     double position,
     double duration,
@@ -2453,7 +2441,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
       if (lyricsEnabled) ...[
         Align(
           alignment: Alignment.centerRight,
-          child: _spotieViewToggle(green),
+          child: _spotieViewToggle(tint),
         ),
         const SizedBox(height: 16),
       ],
@@ -2506,7 +2494,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             tapSize: 40,
             iconSize: 22,
             active: _shuffleActive,
-            activeColor: green,
+            activeColor: tint,
           ),
           _styledIconButton(
             Icons.skip_previous_rounded,
@@ -2517,15 +2505,15 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
           ),
           _styledPlayButton(
             pb: pb,
-            background: green,
-            iconColor: const Color(0xFF06150D),
+            background: tint,
+            iconColor: const Color(0xFF0A0C10),
             width: 56,
             height: 56,
             borderRadius: BorderRadius.circular(14),
             iconSize: 28,
             shadows: [
               BoxShadow(
-                color: green.withValues(alpha: 0.30),
+                color: tint.withValues(alpha: 0.30),
                 blurRadius: 18,
                 offset: const Offset(0, 8),
               )
@@ -2545,7 +2533,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             tapSize: 40,
             iconSize: 22,
             active: _repeatActive,
-            activeColor: green,
+            activeColor: tint,
           ),
         ],
       ),
@@ -2560,7 +2548,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: green,
+                  color: tint,
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
                   height: 1.2,
@@ -2610,21 +2598,21 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     ];
   }
 
-  Widget _spotieViewToggle(Color green) {
+  Widget _spotieViewToggle(Color tint) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         _spotieTabChip(
           '控制视图',
           !_showAuxLyrics,
-          green,
+          tint,
           () => setState(() => _showAuxLyrics = false),
         ),
         const SizedBox(width: 6),
         _spotieTabChip(
           '歌词视图',
           _showAuxLyrics,
-          green,
+          tint,
           () => setState(() => _showAuxLyrics = true),
         ),
       ],
@@ -2634,7 +2622,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
   Widget _spotieTabChip(
     String label,
     bool selected,
-    Color green,
+    Color tint,
     VoidCallback onTap,
   ) {
     return TactilePress(
@@ -2644,12 +2632,12 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         decoration: BoxDecoration(
           color: selected
-              ? green.withValues(alpha: 0.20)
+              ? tint.withValues(alpha: 0.20)
               : Colors.white.withValues(alpha: 0.06),
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
               color: selected
-                  ? green.withValues(alpha: 0.58)
+                  ? tint.withValues(alpha: 0.58)
                   : Colors.white.withValues(alpha: 0.09)),
         ),
         child: Text(
@@ -2658,7 +2646,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color:
-                selected ? green : Colors.white.withValues(alpha: 0.72),
+                selected ? tint : Colors.white.withValues(alpha: 0.72),
             fontSize: 11.5,
             fontWeight: FontWeight.w600,
             height: 1.15,
@@ -2668,24 +2656,634 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
     );
   }
 
+  Widget _buildQobuzOverlay(
+    SymfoniumPalette p,
+    Color fill,
+    Color accent,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+    double remaining,
+  ) {
+    final activeIdx = _computeActiveLyricIndex();
+    final topTint = Color.lerp(fill, accent, 0.30)!;
+    final base = Color.lerp(fill, const Color(0xFF0A0C10), 0.72)!;
+    final deep = Color.lerp(base, Colors.black, 0.44)!;
+    final studioGlow = Color.lerp(accent, Colors.white, 0.12)!;
+    final lyricColor = Color.lerp(accent, Colors.white, 0.38)!;
+    final background = Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: deep.withValues(alpha: 1.0)),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                topTint.withValues(alpha: 1.0),
+                base.withValues(alpha: 1.0),
+                deep.withValues(alpha: 1.0),
+              ],
+              stops: const [0.0, 0.46, 1.0],
+            ),
+          ),
+        ),
+        Positioned(
+          top: -180,
+          left: -80,
+          right: -80,
+          child: IgnorePointer(
+            child: Container(
+              height: 420,
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(0.0, -0.35),
+                  radius: 0.9,
+                  colors: [
+                    studioGlow.withValues(alpha: 0.30),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return Material(
+      color: Colors.transparent,
+      child: Stack(children: [
+        Positioned.fill(child: background),
+        Positioned.fill(
+          child: SafeArea(
+            child: LayoutBuilder(builder: (context, root) {
+              if (root.maxWidth < 720) {
+                final coverSide =
+                    math.max(0.0, math.min(root.maxWidth - 48, 280.0));
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 34, 24, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(child: _qobuzCover(p, pb, side: coverSide)),
+                      const SizedBox(height: 14),
+                      Center(child: _qobuzQualityBar(accent)),
+                      const SizedBox(height: 22),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _qobuzModeToggle(accent),
+                      ),
+                      const SizedBox(height: 14),
+                      if (_showLyricsMode)
+                        SizedBox(
+                          height: 320,
+                          child: _buildLyricsView(lyricColor, activeIdx),
+                        )
+                      else
+                        ..._qobuzControlItems(
+                            accent, pb, position, duration, compact: true),
+                    ],
+                  ),
+                );
+              }
+
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(32, 30, 32, 22),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 44,
+                      child: LayoutBuilder(builder: (context, left) {
+                        final maxCover = math.max(
+                            0.0, math.min(left.maxWidth, left.maxHeight - 78));
+                        final side = math.min(maxCover, 480.0);
+                        return Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            _qobuzCover(p, pb, side: side),
+                            const SizedBox(height: 14),
+                            _qobuzQualityBar(accent),
+                          ],
+                        );
+                      }),
+                    ),
+                    const SizedBox(width: 36),
+                    Expanded(
+                      flex: 56,
+                      child: _qobuzRightPane(
+                          accent, pb, position, duration, activeIdx, lyricColor),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ),
+        ),
+        if (_qualityExpanded)
+          Positioned(
+              right: 24, bottom: 92, child: _styledAudioInfoPanel(accent)),
+        if (_showVolumePopup)
+          Positioned(right: 24, bottom: 92, child: _styledVolumePopup(accent)),
+        if (_toastMessage != null) _styledToastLayer(100),
+      ]),
+    );
+  }
+
+  Widget _qobuzCover(
+    SymfoniumPalette p,
+    LivePlaybackState pb, {
+    required double side,
+  }) {
+    if (!side.isFinite || side <= 0) return const SizedBox.shrink();
+    return Container(
+      width: side,
+      height: side,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(6),
+        border:
+            Border.all(color: Colors.white.withValues(alpha: 0.22), width: 0.8),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.56),
+            blurRadius: 38,
+            offset: const Offset(0, 18),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: CoverImage(
+          client: widget.client,
+          trackId: pb.trackId,
+          palette: p,
+          radius: 0,
+          decodeSize: 960,
+        ),
+      ),
+    );
+  }
+
+  String _qobuzSpecLine() {
+    final audio = _audioInfo;
+    if (audio == null) return '无损音频';
+    final codec = (audio['codec'] ?? '').toString().trim().toUpperCase();
+    final bits = (audio['bitDepth'] as num?)?.toInt() ?? 0;
+    final rate = (audio['sampleRate'] as num?)?.toInt() ?? 0;
+    final rateText =
+        rate > 0 ? _khzText(rate).replaceFirst('kHz', ' kHz') : '';
+    if (codec.isNotEmpty && bits > 0 && rateText.isNotEmpty) {
+      return '$codec · $bits-bit / $rateText';
+    }
+    if (codec.isNotEmpty && rateText.isNotEmpty) return '$codec · $rateText';
+    if (codec.isNotEmpty && bits > 0) return '$codec · $bits-bit';
+    if (codec.isNotEmpty) return codec;
+    return _styledQualityLabel();
+  }
+
+  Widget _qobuzQualityBar(Color accent) {
+    final audio = _audioInfo;
+    final bits = (audio?['bitDepth'] as num?)?.toInt() ?? 0;
+    final rate = (audio?['sampleRate'] as num?)?.toInt() ?? 0;
+    final isHiRes = audio == null ||
+        bits >= 24 ||
+        rate > 48000 ||
+        '$audio'.toUpperCase().contains('DSD');
+    return TactilePress(
+      onTap: _toggleStyledQuality,
+      pressedScale: 0.98,
+      child: Tooltip(
+        message: '音频信息',
+        child: Container(
+          key: const ValueKey('qobuz-quality-badge'),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0B0C0F),
+            borderRadius: BorderRadius.circular(3),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (isHiRes) ...[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD9B46A),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                  child: const Text(
+                    'Hi-Res',
+                    style: TextStyle(
+                      color: Color(0xFF14110A),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.4,
+                      height: 1.1,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'AUDIO',
+                  style: TextStyle(
+                    color: const Color(0xFFD9B46A).withValues(alpha: 0.92),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+                Container(
+                  width: 1,
+                  height: 12,
+                  margin: const EdgeInsets.symmetric(horizontal: 10),
+                  color: Colors.white.withValues(alpha: 0.18),
+                ),
+              ] else ...[
+                Text(
+                  'LOSSLESS',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.86),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+                Container(
+                  width: 1,
+                  height: 12,
+                  margin: const EdgeInsets.symmetric(horizontal: 10),
+                  color: Colors.white.withValues(alpha: 0.18),
+                ),
+              ],
+              Flexible(
+                child: Text(
+                  _qobuzSpecLine(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.86),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _qobuzModeToggle(Color accent) {
+    final activeColor = Color.lerp(accent, Colors.white, 0.55)!;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _qobuzTab('正在播放', !_showLyricsMode, activeColor, () {
+          if (_showLyricsMode) setState(() => _showLyricsMode = false);
+        }),
+        const SizedBox(width: 22),
+        _qobuzTab('歌词', _showLyricsMode, activeColor, () {
+          if (!_showLyricsMode) setState(() => _showLyricsMode = true);
+        }),
+      ],
+    );
+  }
+
+  Widget _qobuzTab(
+    String label,
+    bool selected,
+    Color activeColor,
+    VoidCallback onTap,
+  ) {
+    return TactilePress(
+      onTap: onTap,
+      pressedScale: 0.96,
+      child: Container(
+        padding: const EdgeInsets.only(bottom: 5, top: 2),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: selected ? activeColor : Colors.transparent,
+              width: 2,
+            ),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected
+                ? Colors.white
+                : Colors.white.withValues(alpha: 0.46),
+            fontSize: 12.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            letterSpacing: 0.5,
+            height: 1.15,
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _qobuzTrackText(LivePlaybackState pb, {bool compact = false}) {
+    final title = pb.title.isEmpty ? '未在播放' : pb.title;
+    final artist = pb.artist.isEmpty ? '未知艺术家' : pb.artist;
+    final album = pb.album.isEmpty ? '未知专辑' : pb.album;
+    return [
+      Text(
+        title,
+        maxLines: compact ? 2 : 3,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: compact ? 26 : 32,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.4,
+          height: 1.16,
+        ),
+      ),
+      const SizedBox(height: 10),
+      Text(
+        artist,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: Colors.white.withValues(alpha: 0.78),
+          fontSize: compact ? 14.5 : 16,
+          fontWeight: FontWeight.w500,
+          height: 1.25,
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        album,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: Colors.white.withValues(alpha: 0.46),
+          fontSize: compact ? 13 : 14,
+          fontWeight: FontWeight.w400,
+          height: 1.25,
+        ),
+      ),
+    ];
+  }
+
+  Widget _qobuzSeekBar(double position, double duration) {
+    final progress = (position / duration).clamp(0.0, 1.0);
+    final timeStyle = TextStyle(
+      color: Colors.white.withValues(alpha: 0.58),
+      fontSize: 11.5,
+      fontWeight: FontWeight.w500,
+    );
+    return Row(
+      children: [
+        SizedBox(
+          width: 44,
+          child: Text(fmtDuration(position), style: timeStyle),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _StyledSeekBar(
+            progress: progress,
+            height: 20,
+            trackHeight: 1.6,
+            activeColor: Colors.white,
+            inactiveColor: Colors.white.withValues(alpha: 0.22),
+            thumbColor: Colors.white,
+            thumbRadius: 2.5,
+            onPreview: (ratio) =>
+                setState(() => _draggingSeconds = ratio * duration),
+            onCommit: (ratio) {
+              setState(() => _draggingSeconds = null);
+              widget.onSeekSeconds(ratio * duration);
+            },
+          ),
+        ),
+        const SizedBox(width: 10),
+        SizedBox(
+          width: 44,
+          child: Text(
+            fmtDuration(duration),
+            textAlign: TextAlign.right,
+            style: timeStyle,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _qobuzPlayButton(LivePlaybackState pb) {
+    return TactilePress(
+      onTap: widget.onTogglePlay,
+      pressedScale: 0.9,
+      child: Tooltip(
+        message: pb.isPlaying ? '暂停' : '播放',
+        child: Container(
+          width: 58,
+          height: 58,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.black.withValues(alpha: 0.24),
+            border: Border.all(
+                color: Colors.white.withValues(alpha: 0.82), width: 1.1),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.32),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: AnimatedPlayPauseIcon(
+            isPlaying: pb.isPlaying,
+            color: Colors.white,
+            size: 26,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _qobuzTransportRow(Color accent, LivePlaybackState pb) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _styledIconButton(
+            Icons.shuffle_rounded,
+            '随机播放',
+            _toggleShufflePlayback,
+            tapSize: 40,
+            iconSize: 20,
+            active: _shuffleActive,
+            activeColor: accent,
+          ),
+          const SizedBox(width: 16),
+          _styledIconButton(
+            Icons.skip_previous_rounded,
+            '上一曲',
+            widget.onPrevious,
+            tapSize: 42,
+            iconSize: 26,
+          ),
+          const SizedBox(width: 16),
+          _qobuzPlayButton(pb),
+          const SizedBox(width: 16),
+          _styledIconButton(
+            Icons.skip_next_rounded,
+            '下一曲',
+            widget.onNext,
+            tapSize: 42,
+            iconSize: 26,
+          ),
+          const SizedBox(width: 16),
+          _styledIconButton(
+            Icons.repeat_rounded,
+            '列表循环',
+            _toggleRepeatPlayback,
+            tapSize: 40,
+            iconSize: 20,
+            active: _repeatActive,
+            activeColor: accent,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _qobuzActionBar(Color accent, LivePlaybackState pb) {
+    return Row(
+      children: [
+        _styledIconButton(
+          pb.isFavorite
+              ? Icons.favorite_rounded
+              : Icons.favorite_border_rounded,
+          '收藏 / 取消收藏',
+          widget.onToggleFavorite,
+          tapSize: 36,
+          iconSize: 19,
+          color: pb.isFavorite
+              ? const Color(0xFFFF5A7A)
+              : Colors.white.withValues(alpha: 0.84),
+        ),
+        const SizedBox(width: 2),
+        _styledIconButton(
+          Icons.queue_music_rounded,
+          '播放队列',
+          widget.onOpenQueue,
+          tapSize: 36,
+          iconSize: 19,
+        ),
+        const SizedBox(width: 2),
+        _styledIconButton(
+          Icons.graphic_eq_rounded,
+          '音效 DSP',
+          _openDspSettings,
+          tapSize: 36,
+          iconSize: 19,
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: _volumeSliderRow(accent, pb)),
+      ],
+    );
+  }
+
+  List<Widget> _qobuzControlItems(
+    Color accent,
+    LivePlaybackState pb,
+    double position,
+    double duration, {
+    bool compact = false,
+  }) {
+    return [
+      ..._qobuzTrackText(pb, compact: compact),
+      SizedBox(height: compact ? 20 : 26),
+      _qobuzSeekBar(position, duration),
+      SizedBox(height: compact ? 18 : 22),
+      _qobuzTransportRow(accent, pb),
+      SizedBox(height: compact ? 20 : 24),
+      _qobuzActionBar(accent, pb),
+    ];
+  }
+
+  Widget _qobuzRightPane(
+    Color accent,
+    LivePlaybackState pb,
+    double position,
+    double duration,
+    int activeIdx,
+    Color lyricColor,
+  ) {
+    if (_showLyricsMode) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _qobuzModeToggle(accent),
+          ),
+          const SizedBox(height: 12),
+          Expanded(child: _buildLyricsView(lyricColor, activeIdx)),
+        ],
+      );
+    }
+    return LayoutBuilder(builder: (context, box) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: ConstrainedBox(
+          constraints:
+              BoxConstraints(minHeight: math.max(0.0, box.maxHeight - 8)),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _qobuzModeToggle(accent),
+              ),
+              const SizedBox(height: 26),
+              ..._qobuzControlItems(
+                  accent, pb, position, duration, compact: false),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final fill = !prefs.dynamicNowPlayingColor
-        ? p.tonal
-        : widget.dynamicFill ?? const Color(0xFF2B6F8C);
-    final accent = !prefs.dynamicNowPlayingColor
-        ? p.accent
-        : widget.dynamicAccent ?? const Color(0xFF6BA6C9);
+    final fill = widget.dynamicFill ?? p.tonal;
+    final accent = widget.dynamicAccent ?? p.accent;
     final pb = widget.playback;
     final duration = pb.durationSeconds > 0 ? pb.durationSeconds : 1.0;
     final position =
         (_draggingSeconds ?? pb.positionSeconds).clamp(0.0, duration);
     final remaining = (duration - position).clamp(0.0, duration);
-    if (prefs.nowPlayingStyle != 'appleMusic' &&
-        prefs.nowPlayingStyle != 'custom') {
-      return _buildStyledOverlay(
+
+    final Widget body;
+    if (prefs.nowPlayingStyle != 'appleMusic') {
+      body = _buildStyledOverlay(
         style: prefs.nowPlayingStyle,
+        p: p,
+        fill: fill,
+        accent: accent,
+        pb: pb,
+        position: position,
+        duration: duration,
+        remaining: remaining,
+      );
+    } else {
+      body = _buildAppleOverlay(
         p: p,
         fill: fill,
         accent: accent,
@@ -2696,163 +3294,211 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
       );
     }
 
+    final baseColor =
+        Color.lerp(fill, const Color(0xFF0A0C10), 0.78)!.withValues(alpha: 1.0);
     return Material(
-      color: Colors.transparent,
+      key: const ValueKey('now-playing-opaque-base'),
+      color: baseColor,
       child: Stack(
+        fit: StackFit.expand,
         children: [
-          // 1. 五层背景渲染：弥散光晕 / 平面强调色 / 真实封面模糊 / 中心聚光辉光
-          Positioned.fill(child: _buildBackground(fill, accent)),
           Positioned.fill(
-            child: ProtectionScrim(
-              mode: prefs.nowPlayingProtection,
-              opacityPercent: prefs.nowPlayingProtectionOpacity,
+            child: ColoredBox(
+              key: const ValueKey('now-playing-opaque-fill'),
+              color: baseColor,
             ),
           ),
-
-          // 2. 主体内容
-          SafeArea(
-            child: Column(
-              children: [
-                // 顶部居中极简下拉把手（可点击或向下滑动收起）
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onClose,
-                  onVerticalDragEnd: (details) {
-                    if ((details.primaryVelocity ?? 0) > 150) widget.onClose();
-                  },
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.only(top: 12, bottom: 10),
-                    alignment: Alignment.center,
-                    child: Container(
-                      width: 44,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                ),
-
-                // 主体分舱骨架：双舱切换 / PC 三舱同屏工作台 / 单列竖向居中
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(28, 4, 34, 16),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final controlColumn = _buildRightControlColumn(
-                          p: p,
-                          accent: accent,
-                          pb: pb,
-                          position: position,
-                          duration: duration,
-                          remaining: remaining,
-                        );
-                        final layout = prefs.nowPlayingPaneLayout;
-                        if (layout == 'threePaneStudio' &&
-                            constraints.maxWidth >= 1080) {
-                          return Row(
-                            children: [
-                              Expanded(
-                                flex: 34,
-                                child: Center(child: _coverDisc(p, pb)),
-                              ),
-                              const SizedBox(width: 24),
-                              Expanded(
-                                flex: 33,
-                                child: _buildLyricsView(
-                                    accent, _computeActiveLyricIndex()),
-                              ),
-                              const SizedBox(width: 24),
-                              Expanded(flex: 33, child: controlColumn),
-                            ],
-                          );
-                        }
-                        if (layout == 'splitReversed' &&
-                            constraints.maxWidth >= 760) {
-                          final coverFlex =
-                              prefs.nowPlayingLeftPanePercent.round();
-                          return Row(
-                            children: [
-                              Expanded(
-                                flex: 100 - coverFlex,
-                                child: controlColumn,
-                              ),
-                              const SizedBox(width: 28),
-                              Expanded(
-                                flex: coverFlex,
-                                child: _buildLeftDiscOrLyrics(p, accent, pb),
-                              ),
-                            ],
-                          );
-                        }
-                        if (layout == 'centeredStack') {
-                          return Column(
-                            children: [
-                              Expanded(
-                                flex: 46,
-                                child: _buildLeftDiscOrLyrics(p, accent, pb),
-                              ),
-                              const SizedBox(height: 12),
-                              Expanded(
-                                flex: 54,
-                                child: Center(
-                                  child: ConstrainedBox(
-                                    constraints:
-                                        const BoxConstraints(maxWidth: 620),
-                                    child: controlColumn,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        }
-                        final leftFlex =
-                            prefs.nowPlayingLeftPanePercent.round();
-                        return Row(
-                          children: [
-                            Expanded(
-                              flex: leftFlex,
-                              child: _buildLeftDiscOrLyrics(p, accent, pb),
-                            ),
-                            const SizedBox(width: 28),
-                            Expanded(
-                              flex: 100 - leftFlex,
-                              child: controlColumn,
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // 3. 轻提示 Toast
-          if (_toastMessage != null)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 76,
-              child: Center(
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.72),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(_toastMessage!,
-                      style:
-                          const TextStyle(color: Colors.white, fontSize: 12.5)),
-                ),
+          body,
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Align(
+                alignment: Alignment.topCenter,
+                heightFactor: 1,
+                child: _buildSharedDragHandle(),
               ),
             ),
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSharedDragHandle() {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onClose,
+      onVerticalDragStart: (_) => _handleDragDistance = 0,
+      onVerticalDragUpdate: (details) {
+        _handleDragDistance += details.delta.dy;
+      },
+      onVerticalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        final shouldClose = velocity > 150 || _handleDragDistance > 36;
+        _handleDragDistance = 0;
+        if (shouldClose) widget.onClose();
+      },
+      onVerticalDragCancel: () => _handleDragDistance = 0,
+      child: SizedBox(
+        width: 96,
+        height: 26,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Container(
+              key: const ValueKey('now-playing-drag-handle'),
+              width: 44,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.78),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAppleOverlay({
+    required SymfoniumPalette p,
+    required Color fill,
+    required Color accent,
+    required LivePlaybackState pb,
+    required double position,
+    required double duration,
+    required double remaining,
+  }) {
+    return Stack(
+      children: [
+        // 1. 五层背景渲染：弥散光晕 / 平面强调色 / 真实封面模糊 / 中心聚光辉光
+        Positioned.fill(child: _buildBackground(fill, accent)),
+        Positioned.fill(
+          child: ProtectionScrim(
+            mode: prefs.nowPlayingProtection,
+            opacityPercent: prefs.nowPlayingProtectionOpacity,
+          ),
+        ),
+
+        // 2. 主体内容（顶部统一白条把手由外层公共外壳提供）
+        Positioned.fill(
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(28, 30, 34, 16),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final controlColumn = _buildRightControlColumn(
+                    p: p,
+                    accent: accent,
+                    pb: pb,
+                    position: position,
+                    duration: duration,
+                    remaining: remaining,
+                  );
+                  final layout = prefs.nowPlayingPaneLayout;
+                  if (layout == 'threePaneStudio' &&
+                      constraints.maxWidth >= 1080) {
+                    return Row(
+                      children: [
+                        Expanded(
+                          flex: 34,
+                          child: Center(child: _coverDisc(p, pb)),
+                        ),
+                        const SizedBox(width: 24),
+                        Expanded(
+                          flex: 33,
+                          child: _buildLyricsView(
+                              accent, _computeActiveLyricIndex()),
+                        ),
+                        const SizedBox(width: 24),
+                        Expanded(flex: 33, child: controlColumn),
+                      ],
+                    );
+                  }
+                  if (layout == 'splitReversed' &&
+                      constraints.maxWidth >= 760) {
+                    final coverFlex =
+                        prefs.nowPlayingLeftPanePercent.round();
+                    return Row(
+                      children: [
+                        Expanded(
+                          flex: 100 - coverFlex,
+                          child: controlColumn,
+                        ),
+                        const SizedBox(width: 28),
+                        Expanded(
+                          flex: coverFlex,
+                          child: _buildLeftDiscOrLyrics(p, accent, pb),
+                        ),
+                      ],
+                    );
+                  }
+                  if (layout == 'centeredStack') {
+                    return Column(
+                      children: [
+                        Expanded(
+                          flex: 46,
+                          child: _buildLeftDiscOrLyrics(p, accent, pb),
+                        ),
+                        const SizedBox(height: 12),
+                        Expanded(
+                          flex: 54,
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints:
+                                  const BoxConstraints(maxWidth: 620),
+                              child: controlColumn,
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  final leftFlex = prefs.nowPlayingLeftPanePercent.round();
+                  return Row(
+                    children: [
+                      Expanded(
+                        flex: leftFlex,
+                        child: _buildLeftDiscOrLyrics(p, accent, pb),
+                      ),
+                      const SizedBox(width: 28),
+                      Expanded(
+                        flex: 100 - leftFlex,
+                        child: controlColumn,
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+
+        // 3. 轻提示 Toast
+        if (_toastMessage != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 76,
+            child: Center(
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(_toastMessage!,
+                    style:
+                        const TextStyle(color: Colors.white, fontSize: 12.5)),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -3648,12 +4294,6 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
             ),
           ),
         ),
-        IconButton(
-          tooltip: '收起播放页',
-          onPressed: widget.onClose,
-          icon: Icon(Icons.keyboard_arrow_down_rounded,
-              color: Colors.white.withValues(alpha: 0.8), size: 26),
-        ),
       ],
     );
   }
@@ -4150,7 +4790,7 @@ class _NowPlayingOverlayState extends State<NowPlayingOverlay>
         width: 60,
         height: 60,
         decoration: BoxDecoration(
-          color: Color.lerp(accent, const Color(0xFF4F88AD), 0.35),
+          color: Color.lerp(accent, Colors.white, 0.12),
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(

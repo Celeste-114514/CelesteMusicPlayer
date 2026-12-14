@@ -14,7 +14,7 @@ const nowPlayingStyles = [
   'samsungMusic',
   'stellarMaterial',
   'spotie',
-  'custom'
+  'qobuz'
 ];
 const nowPlayingLyricsSides = ['right', 'left', 'hidden'];
 const artistAvatarShapes = ['circle', 'roundedSquare', 'squircle', 'square'];
@@ -233,6 +233,8 @@ class UiProfile {
           !json.containsKey('contrastLevel'))
         'contrastLevel': json['highContrast'] == true ? 'high' : 'normal'
     };
+    // 兼容旧存档：已删除的「自由积木」平滑迁移到 Qobuz 专属风格。
+    if (d['nowPlayingStyle'] == 'custom') d['nowPlayingStyle'] = 'qobuz';
     void choice(String key, List<String> values) {
       if (!values.contains(d[key])) throw FormatException('无效选项：$key');
     }
@@ -683,7 +685,8 @@ final List<BuiltInThemePreset> builtInThemePresets = [
       subtitle: 'Qobuz 风格 · 深灰磨砂与居中大号歌词',
       previewColor: const Color(0xffe2e8f0),
       profile: UiProfile().copyWith({
-        'nowPlayingStyle': 'custom',
+        'nowPlayingStyle': 'qobuz',
+        'dynamicNowPlayingColor': true,
         'themeMode': 'dark',
         'surfaceMaterial': 'frosted',
         'colorSource': 'customSeed',
@@ -729,7 +732,7 @@ final List<BuiltInThemePreset> builtInThemePresets = [
       subtitle: 'Symphi 风格 · AMOLED 纯黑与双胶囊波浪进度',
       previewColor: const Color(0xffff6600),
       profile: UiProfile().copyWith({
-        'nowPlayingStyle': 'custom',
+        'nowPlayingStyle': 'appleMusic',
         'themeMode': 'amoled',
         'colorSource': 'customSeed',
         'seedColorValue': 0xffff6600,
@@ -771,6 +774,7 @@ final List<BuiltInThemePreset> builtInThemePresets = [
       previewColor: const Color(0xff00ff99),
       profile: UiProfile().copyWith({
         'nowPlayingStyle': 'spotie',
+        'dynamicNowPlayingColor': true,
         'nowPlayingLyricsSide': 'right',
         'themeMode': 'dark',
         'colorSource': 'customSeed',
@@ -803,6 +807,7 @@ final List<BuiltInThemePreset> builtInThemePresets = [
       previewColor: const Color(0xffe22728),
       profile: UiProfile().copyWith({
         'nowPlayingStyle': 'appleMusic',
+        'dynamicNowPlayingColor': true,
         'themeMode': 'dark',
         'colorSource': 'customSeed',
         'seedColorValue': 0xffe22728,
@@ -879,6 +884,7 @@ final List<BuiltInThemePreset> builtInThemePresets = [
       previewColor: const Color(0xff8ab4f8),
       profile: UiProfile().copyWith({
         'nowPlayingStyle': 'samsungMusic',
+        'dynamicNowPlayingColor': true,
         'nowPlayingLyricsSide': 'left',
         'themeMode': 'amoled',
         'contrastLevel': 'high',
@@ -925,6 +931,7 @@ final List<BuiltInThemePreset> builtInThemePresets = [
       previewColor: const Color(0xffffffff),
       profile: UiProfile().copyWith({
         'nowPlayingStyle': 'tidal',
+        'dynamicNowPlayingColor': true,
         'nowPlayingLyricsSide': 'right',
         'themeMode': 'amoled',
         'colorSource': 'customSeed',

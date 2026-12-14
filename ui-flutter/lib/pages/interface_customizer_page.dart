@@ -75,6 +75,7 @@ class _CenterState extends State<InterfaceCustomizerPage> {
         builder: (context, _) {
           final p = c.profile;
           final data = p.toJson();
+          final bottomInset = MediaQuery.paddingOf(context).bottom;
           if (qualityTemplateSynced != p.qualityBadgeTemplate) {
             qualityTemplateSynced = p.qualityBadgeTemplate;
             final nextTemplate = p.qualityBadgeTemplate;
@@ -233,7 +234,7 @@ class _CenterState extends State<InterfaceCustomizerPage> {
             Expanded(
                 child: ListView(
                     key: ValueKey(tab),
-                    padding: const EdgeInsets.all(18),
+                    padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + bottomInset),
                     children: [
                   if (c.error != null) Text(c.error!),
                   if (message.isNotEmpty) Text(message),
@@ -553,7 +554,7 @@ class _CenterState extends State<InterfaceCustomizerPage> {
                             'Samsung Music 风格',
                             'Stellar Material 风格',
                             'Spotie 风格',
-                            '自由积木'
+                            'Qobuz 风格'
                           ]),
                       select(
                           '歌词显示位置（TIDAL / Samsung 等双栏风格）',

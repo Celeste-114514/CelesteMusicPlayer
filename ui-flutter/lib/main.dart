@@ -484,6 +484,26 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
         .toList();
 
     // 1. 聚合专辑
+    // 专辑艺术家取整张专辑中出现次数最多的非空 albumArtist；仅当全部为空时才回退到曲目艺术家。
+    String dominantName(Iterable<String> values) {
+      final counts = <String, int>{};
+      for (final raw in values) {
+        final name = raw.trim();
+        if (name.isEmpty) continue;
+        counts[name] = (counts[name] ?? 0) + 1;
+      }
+      if (counts.isEmpty) return '';
+      var best = '';
+      var bestCount = 0;
+      for (final entry in counts.entries) {
+        if (entry.value > bestCount) {
+          best = entry.key;
+          bestCount = entry.value;
+        }
+      }
+      return best;
+    }
+
     final albumMap = <String, List<TrackItem>>{};
     for (final t in tracks) {
       final key = t.album.isEmpty ? '未知专辑' : t.album;
@@ -493,43 +513,94 @@ class _SymfoniumShellState extends State<SymfoniumShell> {
       final list = e.value
         ..sort((a, b) => a.trackNumber.compareTo(b.trackNumber));
       final first = list.first;
+      final canonicalAlbumArtist =
+          dominantName(list.map((t) => t.albumArtist));
+      final canonicalTrackArtist = canonicalAlbumArtist.isEmpty
+          ? dominantName(list.map((t) => t.artist))
+          : '';
+      final artistName = canonicalAlbumArtist.isNotEmpty
+          ? canonicalAlbumArtist
+          : canonicalTrackArtist.isNotEmpty
+              ? canonicalTrackArtist
+              : '未知艺术家';
+      final coverTrack = list.firstWhere(
+        (t) => t.id.trim().isNotEmpty,
+        orElse: () => first,
+      );
       return AlbumGroup(
         name: e.key,
-        artist: first.displayArtist,
+        artist: artistName,
         year: first.year,
-        coverTrackId: first.id,
+        coverTrackId: coverTrack.id,
         tracks: list,
       );
     }).toList();
 
     // 2. 聚合专辑艺术家 & 所有艺术家
-    List<ArtistGroup> buildArtists(String Function(TrackItem) keyOf) {
-      final tMap = <String, List<TrackItem>>{};
-      final aMap = <String, List<AlbumGroup>>{};
-      for (final t in tracks) {
-        final name = keyOf(t).trim().isEmpty ? '未知艺术家' : keyOf(t).trim();
-        tMap.putIfAbsent(name, () => []).add(t);
-      }
-      for (final al in albums) {
-        final name = al.artist.trim().isEmpty ? '未知艺术家' : al.artist.trim();
-        aMap.putIfAbsent(name, () => []).add(al);
-      }
-      final result = tMap.entries.map((e) {
-        final ts = e.value;
-        final als = aMap[e.key] ?? const <AlbumGroup>[];
-        return ArtistGroup(
-          name: e.key,
-          coverTrackId: als.isNotEmpty ? als.first.coverTrackId : ts.first.id,
-          albums: als,
-          tracks: ts,
-        );
-      }).toList()
-        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-      return result;
+    // 专辑艺术家直接按专辑归组，确保每位专辑艺术家都有真实专辑且不会泄漏单曲合作歌手。
+    final albumArtistMap = <String, List<AlbumGroup>>{};
+    for (final album in albums) {
+      final name =
+          album.artist.trim().isEmpty ? '未知艺术家' : album.artist.trim();
+      albumArtistMap.putIfAbsent(name, () => []).add(album);
     }
+    final albumArtists = albumArtistMap.entries.map((e) {
+      final artistAlbums = e.value;
+      final mergedTracks = <TrackItem>[];
+      final seenTrackIds = <String>{};
+      for (final album in artistAlbums) {
+        for (final track in album.tracks) {
+          if (track.id.isEmpty || seenTrackIds.add(track.id)) {
+            mergedTracks.add(track);
+          }
+        }
+      }
+      final coverAlbum = artistAlbums.firstWhere(
+        (a) => a.coverTrackId.trim().isNotEmpty,
+        orElse: () => artistAlbums.first,
+      );
+      final coverTrackId = coverAlbum.coverTrackId.trim().isNotEmpty
+          ? coverAlbum.coverTrackId
+          : mergedTracks
+              .map((t) => t.id)
+              .firstWhere((id) => id.trim().isNotEmpty, orElse: () => '');
+      return ArtistGroup(
+        name: e.key,
+        coverTrackId: coverTrackId,
+        albums: artistAlbums,
+        tracks: mergedTracks,
+      );
+    }).toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-    final albumArtists = buildArtists((t) => t.displayArtist);
-    final allArtists = buildArtists((t) => t.artist);
+    // 所有艺术家仍按逐曲 artist 聚合，但补齐其参与过的专辑与有效封面曲目。
+    final allArtistTrackMap = <String, List<TrackItem>>{};
+    for (final t in tracks) {
+      final name = t.artist.trim().isEmpty ? '未知艺术家' : t.artist.trim();
+      allArtistTrackMap.putIfAbsent(name, () => []).add(t);
+    }
+    final allArtists = allArtistTrackMap.entries.map((e) {
+      final name = e.key;
+      final ts = e.value;
+      final lower = name.toLowerCase();
+      final artistAlbums = albums.where((album) {
+        if (album.artist.trim().toLowerCase() == lower) return true;
+        return album.tracks.any((t) => t.artist.trim().toLowerCase() == lower);
+      }).toList();
+      final coverTrackId = ts.firstWhere(
+        (t) => t.id.trim().isNotEmpty,
+        orElse: () => ts.first,
+      ).id;
+      return ArtistGroup(
+        name: name,
+        coverTrackId: coverTrackId.trim().isNotEmpty
+            ? coverTrackId
+            : (artistAlbums.isNotEmpty ? artistAlbums.first.coverTrackId : ''),
+        albums: artistAlbums,
+        tracks: ts,
+      );
+    }).toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
     // 3. 聚合流派
     final genreTrackMap = <String, List<TrackItem>>{};

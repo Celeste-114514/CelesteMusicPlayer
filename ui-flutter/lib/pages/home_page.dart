@@ -11,6 +11,26 @@ import '../theme/motion_system.dart';
 import '../widgets/symfonium_widgets.dart';
 import '../widgets/album_context_menu.dart';
 
+List<String> artistArtworkTrackIds(ArtistGroup artist) {
+  final ids = <String>[];
+  void add(String id) {
+    final trimmed = id.trim();
+    if (trimmed.isNotEmpty && !ids.contains(trimmed)) ids.add(trimmed);
+  }
+
+  for (final album in artist.albums) {
+    add(album.coverTrackId);
+    if (ids.length >= 4) break;
+  }
+  if (ids.length < 4) {
+    add(artist.coverTrackId);
+    for (final t in artist.tracks.take(4)) {
+      add(t.id);
+    }
+  }
+  return ids.take(4).toList();
+}
+
 class HomeSectionConfig {
   bool showHero;
   bool showMixes;
@@ -112,6 +132,7 @@ class SymfoniumHomePage extends StatelessWidget {
 
   Widget _profileHome(BuildContext context, UiProfile profile) {
     final p = palette;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final albumMap = <String, List<AlbumGroup>>{
       'recent': recentAlbums,
       'rediscover': rediscoverAlbums,
@@ -455,9 +476,7 @@ class SymfoniumHomePage extends StatelessWidget {
                                 child: ProfileArtwork(
                                     artworkId: 'artist:${artist.name}',
                                     title: artist.name,
-                                    trackIds: artist.albums
-                                        .map((a) => a.coverTrackId)
-                                        .toList(),
+                                    trackIds: artistArtworkTrackIds(artist),
                                     client: client,
                                     palette: p,
                                     circle: true),
@@ -573,13 +592,17 @@ class SymfoniumHomePage extends StatelessWidget {
         else
           ...buildAlbumSection(section, albumMap[section.id] ?? const []),
       ],
-      const SliverToBoxAdapter(child: SizedBox(height: 24)),
+      SliverToBoxAdapter(
+        key: const ValueKey('home-profile-bottom-spacer'),
+        child: SizedBox(height: 16 + bottomInset),
+      ),
     ]);
   }
 
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     if (profile != null) return _profileHome(context, profile!);
     return CustomScrollView(
       slivers: [
@@ -732,9 +755,7 @@ class SymfoniumHomePage extends StatelessWidget {
                                     ProfileArtwork(
                                         artworkId: 'artist:${artist.name}',
                                         title: artist.name,
-                                        trackIds: artist.albums
-                                            .map((a) => a.coverTrackId)
-                                            .toList(),
+                                        trackIds: artistArtworkTrackIds(artist),
                                         client: client,
                                         palette: p,
                                         circle: true),
@@ -907,7 +928,10 @@ class SymfoniumHomePage extends StatelessWidget {
           ),
         ],
 
-        const SliverToBoxAdapter(child: SizedBox(height: 18)),
+        SliverToBoxAdapter(
+          key: const ValueKey('home-bottom-spacer'),
+          child: SizedBox(height: 16 + bottomInset),
+        ),
       ],
     );
   }

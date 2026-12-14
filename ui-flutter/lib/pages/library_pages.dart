@@ -28,6 +28,26 @@ enum LibraryCategory {
   labels,
 }
 
+List<String> artistArtworkTrackIds(ArtistGroup artist) {
+  final ids = <String>[];
+  void add(String id) {
+    final trimmed = id.trim();
+    if (trimmed.isNotEmpty && !ids.contains(trimmed)) ids.add(trimmed);
+  }
+
+  for (final album in artist.albums) {
+    add(album.coverTrackId);
+    if (ids.length >= 4) break;
+  }
+  if (ids.length < 4) {
+    add(artist.coverTrackId);
+    for (final t in artist.tracks.take(4)) {
+      add(t.id);
+    }
+  }
+  return ids.take(4).toList();
+}
+
 class LibraryHubPage extends StatelessWidget {
   final SymfoniumPalette palette;
   final ValueChanged<LibraryCategory> onSelectCategory;
@@ -43,6 +63,7 @@ class LibraryHubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     const entries = <(LibraryCategory, IconData, String)>[
       (LibraryCategory.albums, Icons.album_outlined, '专辑'),
       (LibraryCategory.albumArtists, Icons.groups_outlined, '专辑艺术家'),
@@ -72,7 +93,7 @@ class LibraryHubPage extends StatelessWidget {
                   label: const Text('标签编辑'))),
         Expanded(
           child: GridView.builder(
-            padding: const EdgeInsets.fromLTRB(18, 6, 18, 20),
+            padding: EdgeInsets.fromLTRB(18, 6, 18, 20 + bottomInset),
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent:
                   UiProfileController.instance.profile.libraryCardMaxWidth,
@@ -191,6 +212,7 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final list = AlbumViewState.instance.visible(_sorted);
     const labels = ['短标题', '艺术家', '年份'];
 
@@ -238,7 +260,7 @@ class _AlbumsGridPageState extends State<AlbumsGridPage> {
         ),
         Expanded(
           child: GridView.builder(
-            padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
+            padding: EdgeInsets.fromLTRB(20, 2, 20, 20 + bottomInset),
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent:
                   UiProfileController.instance.profile.libraryCardMaxWidth,
@@ -301,6 +323,7 @@ class AlbumDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final genre = album.primaryGenre;
 
     final profile = UiProfileController.instance.profile;
@@ -576,16 +599,15 @@ class AlbumDetailPage extends StatelessWidget {
           ),
         ),
       ),
+      SliverToBoxAdapter(
+        key: const ValueKey('album-detail-bottom-spacer'),
+        child: SizedBox(height: 16 + bottomInset),
+      ),
     ];
-    return LayoutBuilder(builder: (context, box) {
-      if (box.maxWidth < 960) return CustomScrollView(slivers: slivers);
-      return Row(children: [
-        SizedBox(
-            width: box.maxWidth * profile.detailTwoPaneHeaderPercent / 100,
-            child: CustomScrollView(primary: false, slivers: [slivers.first])),
-        Expanded(child: CustomScrollView(slivers: slivers.skip(1).toList()))
-      ]);
-    });
+    return CustomScrollView(
+      key: const ValueKey('album-detail-scroll'),
+      slivers: slivers,
+    );
   }
 }
 
@@ -636,6 +658,7 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final q = _filter.trim().toLowerCase();
     final list = q.isEmpty
         ? List<ArtistGroup>.from(widget.artists)
@@ -698,7 +721,7 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
         ),
         Expanded(
           child: GridView.builder(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent:
                   UiProfileController.instance.profile.libraryCardMaxWidth,
@@ -740,9 +763,7 @@ class _ArtistsGridPageState extends State<ArtistsGridPage> {
                           child: ProfileArtwork(
                               artworkId: 'artist:${artist.name}',
                               title: artist.name,
-                              trackIds: artist.albums
-                                  .map((a) => a.coverTrackId)
-                                  .toList(),
+                              trackIds: artistArtworkTrackIds(artist),
                               client: widget.client,
                               palette: p,
                               circle: true),
@@ -886,6 +907,7 @@ class ArtistDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final topTracks = artist.tracks.take(15).toList();
     final genres = artist.genres;
 
@@ -903,8 +925,7 @@ class ArtistDetailPage extends StatelessWidget {
                     child: ProfileArtwork(
                         artworkId: 'artist:${artist.name}',
                         title: artist.name,
-                        trackIds:
-                            artist.albums.map((a) => a.coverTrackId).toList(),
+                        trackIds: artistArtworkTrackIds(artist),
                         client: client,
                         palette: p,
                         circle: true)),
@@ -1112,6 +1133,10 @@ class ArtistDetailPage extends StatelessWidget {
             ),
           ),
         ),
+        SliverToBoxAdapter(
+          key: const ValueKey('artist-detail-bottom-spacer'),
+          child: SizedBox(height: 16 + bottomInset),
+        ),
       ],
     );
   }
@@ -1155,6 +1180,7 @@ class _GenresGridPageState extends State<GenresGridPage> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final q = _filter.trim().toLowerCase();
     final list = q.isEmpty
         ? List<GenreGroup>.from(widget.genres)
@@ -1204,7 +1230,7 @@ class _GenresGridPageState extends State<GenresGridPage> {
         ),
         Expanded(
           child: GridView.builder(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent:
                   UiProfileController.instance.profile.libraryCardMaxWidth,
@@ -1362,6 +1388,7 @@ class _TracksListPageState extends State<TracksListPage> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final q = _filter.trim().toLowerCase();
     final list = q.isEmpty
         ? List<TrackItem>.from(widget.tracks)
@@ -1431,6 +1458,7 @@ class _TracksListPageState extends State<TracksListPage> {
         ),
         Expanded(
           child: ListView.builder(
+            padding: EdgeInsets.only(bottom: bottomInset),
             itemCount: list.length,
             itemBuilder: (context, i) {
               final t = list[i];
@@ -1507,6 +1535,7 @@ class SimpleGroupGridPage<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Column(
       children: [
         SymfoniumSubHeader(
@@ -1518,7 +1547,7 @@ class SimpleGroupGridPage<T> extends StatelessWidget {
                       style: TextStyle(color: p.muted, fontSize: 14)))
               : ListView.builder(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                      EdgeInsets.fromLTRB(16, 4, 16, 4 + bottomInset),
                   itemCount: items.length,
                   itemBuilder: (_, i) {
                     final item = items[i];

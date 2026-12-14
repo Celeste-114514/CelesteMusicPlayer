@@ -86,6 +86,7 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final q = _query.trim().toLowerCase();
 
     final matchedArtists = q.isEmpty ||
@@ -208,7 +209,8 @@ class _SymfoniumSearchPageState extends State<SymfoniumSearchPage> {
                       style: TextStyle(color: p.muted, fontSize: 13.5)),
                 )
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+                  padding:
+                      EdgeInsets.fromLTRB(20, 14, 20, 20 + bottomInset),
                   children: [
                     if (matchedArtists.isNotEmpty) ...[
                       Text('艺术家 (${matchedArtists.length})',
@@ -482,6 +484,7 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final wide = box.maxWidth >= 760;
         final p = widget.palette;
+        final bottomInset = MediaQuery.paddingOf(context).bottom;
         final id = _subPage == 'about' ? 'advanced' : _subPage ?? 'interface';
         final selected = id == 'dsp' ? 'playback' : id;
         final info = sections[selected] ?? sections['interface']!;
@@ -520,7 +523,8 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
                   child: ListView(
                       key: ValueKey(query),
                       primary: false,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      padding: EdgeInsets.only(
+                          left: 8, right: 8, bottom: bottomInset),
                       children: [
                     if (query.isEmpty)
                       for (final e in sections.entries)
@@ -641,7 +645,8 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
   Widget _buildPlaybackSubPage(SymfoniumPalette p, VoidCallback? back) {
     final r = widget.audioReadout;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 18, 24),
+      padding: EdgeInsets.fromLTRB(
+          16, 4, 18, 24 + MediaQuery.paddingOf(context).bottom),
       children: [
         SymfoniumSubHeader(
           palette: p,
@@ -694,7 +699,8 @@ class _SymfoniumSettingsPageState extends State<SymfoniumSettingsPage> {
 
   Widget _buildAboutSubPage(SymfoniumPalette p, VoidCallback? back) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 18, 24),
+      padding: EdgeInsets.fromLTRB(
+          16, 4, 18, 24 + MediaQuery.paddingOf(context).bottom),
       children: [
         SymfoniumSubHeader(palette: p, title: '关于 Celeste', onBack: back),
         _cardContainer(

@@ -132,12 +132,12 @@ void main() {
 
       expect(byId['studioFrosted']!.name, 'Qobuz 风格 · 录音室磨砂');
       expect(byId['studioFrosted']!.subtitle, 'Qobuz 风格 · 深灰磨砂与居中大号歌词');
-      expect(byId['studioFrosted']!.profile.nowPlayingStyle, 'custom');
+      expect(byId['studioFrosted']!.profile.nowPlayingStyle, 'qobuz');
 
       expect(byId['deepSeaCapsule']!.name, 'Symphi 风格 · 深海双胶囊');
       expect(byId['deepSeaCapsule']!.subtitle,
           'Symphi 风格 · AMOLED 纯黑与双胶囊波浪进度');
-      expect(byId['deepSeaCapsule']!.profile.nowPlayingStyle, 'custom');
+      expect(byId['deepSeaCapsule']!.profile.nowPlayingStyle, 'appleMusic');
 
       expect(byId['emeraldContrast']!.name, 'Spotie 风格 · 翡翠高对比');
       expect(byId['emeraldContrast']!.subtitle,
