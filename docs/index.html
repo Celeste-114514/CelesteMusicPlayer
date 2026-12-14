@@ -1,0 +1,1644 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CelesteMusicPlayer — 为 Windows 打造的现代发烧级本地音乐播放器</title>
+  <meta name="description" content="CelesteMusicPlayer 是一款基于 Flutter 与 Material Design 3 打造的 Windows 开源高保真本地音乐播放器，支持详尽 DSP/EQ、Bit-Perfect WASAPI 独占/ASIO/原生 DSD128、高自由度外观预设与完整批量音频标签编辑。" />
+
+  <!-- Google Fonts: Roboto, Noto Sans SC, JetBrains Mono & Material Symbols Rounded -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Roboto"', '"Noto Sans SC"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* ==========================================================================
+       Material Design 3 (Material You) Dynamic Tokens
+       ========================================================================== */
+    :root {
+      --md-motion: cubic-bezier(0.2, 0, 0, 1);
+      --md-radius: 24px;
+      --md-radius-sm: 14px;
+      --md-radius-lg: 28px;
+
+      /* Default Starlight Purple (Light) */
+      --md-sys-color-background: #fcf8ff;
+      --md-sys-color-surface: #fcf8ff;
+      --md-sys-color-surface-container-low: #f6f1fc;
+      --md-sys-color-surface-container: #efe9f7;
+      --md-sys-color-surface-container-high: #e8e0f2;
+      --md-sys-color-primary: #6750a4;
+      --md-sys-color-on-primary: #ffffff;
+      --md-sys-color-primary-container: #eaddff;
+      --md-sys-color-on-primary-container: #21005d;
+      --md-sys-color-secondary-container: #e8def8;
+      --md-sys-color-on-secondary-container: #1d192b;
+      --md-sys-color-on-surface: #1d1b20;
+      --md-sys-color-on-surface-variant: #49454f;
+      --md-sys-color-outline: #79747e;
+      --md-sys-color-outline-variant: #cac4d0;
+      --md-sys-color-nav-glass: rgba(252, 248, 255, 0.86);
+
+      /* Semantic Tokens */
+      --md-green: #188038;
+      --md-green-bg: rgba(24, 128, 56, 0.10);
+      --md-green-border: rgba(24, 128, 56, 0.35);
+      --md-amber: #b45309;
+      --md-amber-bg: rgba(180, 83, 9, 0.10);
+      --md-amber-border: rgba(180, 83, 9, 0.35);
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background-color: var(--md-sys-color-background);
+      color: var(--md-sys-color-on-surface);
+      transition: background-color 0.28s var(--md-motion), color 0.28s var(--md-motion);
+      overflow-x: hidden;
+    }
+
+    .m3-transition { transition: all 0.22s var(--md-motion); }
+
+    .material-symbols-rounded {
+      font-variation-settings: 'FILL' 0, 'wght' 450, 'GRAD' 0, 'opsz' 24;
+      user-select: none;
+    }
+    .icon-filled {
+      font-variation-settings: 'FILL' 1, 'wght' 450, 'GRAD' 0, 'opsz' 24;
+    }
+
+    /* Dynamic Radius */
+    .r-card { border-radius: var(--md-radius); }
+    .r-card-lg { border-radius: var(--md-radius-lg); }
+    .r-card-sm { border-radius: var(--md-radius-sm); }
+
+    /* Surface & Color Utilities */
+    .surface-bg { background-color: var(--md-sys-color-background); }
+    .surface-low { background-color: var(--md-sys-color-surface-container-low); }
+    .surface-container { background-color: var(--md-sys-color-surface-container); }
+    .surface-high { background-color: var(--md-sys-color-surface-container-high); }
+    .border-m3 { border-color: var(--md-sys-color-outline-variant); }
+    .text-m3 { color: var(--md-sys-color-on-surface); }
+    .text-m3-muted { color: var(--md-sys-color-on-surface-variant); }
+    .text-m3-primary { color: var(--md-sys-color-primary); }
+    .bg-m3-primary { background-color: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+    .bg-m3-primary-container { background-color: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+    .bg-m3-secondary-container { background-color: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+
+    /* M3 Buttons */
+    .m3-btn-filled {
+      background-color: var(--md-sys-color-primary);
+      color: var(--md-sys-color-on-primary);
+      transition: transform 0.2s var(--md-motion), box-shadow 0.2s var(--md-motion), filter 0.2s var(--md-motion);
+    }
+    .m3-btn-filled:hover {
+      filter: brightness(1.07);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+      transform: translateY(-1px);
+    }
+    .m3-btn-tonal {
+      background-color: var(--md-sys-color-secondary-container);
+      color: var(--md-sys-color-on-secondary-container);
+      transition: transform 0.2s var(--md-motion), filter 0.2s var(--md-motion);
+    }
+    .m3-btn-tonal:hover {
+      filter: brightness(0.96);
+      transform: translateY(-1px);
+    }
+    .m3-btn-outlined {
+      border: 1px solid var(--md-sys-color-outline-variant);
+      color: var(--md-sys-color-on-surface);
+      transition: background-color 0.2s var(--md-motion), border-color 0.2s var(--md-motion);
+    }
+    .m3-btn-outlined:hover {
+      background-color: var(--md-sys-color-surface-container-high);
+      border-color: var(--md-sys-color-outline);
+    }
+
+    /* M3 Cards */
+    .m3-card {
+      background-color: var(--md-sys-color-surface-container-low);
+      border: 1px solid var(--md-sys-color-outline-variant);
+      border-radius: var(--md-radius);
+      transition: transform 0.24s var(--md-motion), background-color 0.24s var(--md-motion), box-shadow 0.24s var(--md-motion);
+    }
+    .m3-card:hover {
+      background-color: var(--md-sys-color-surface-container);
+      transform: translateY(-2px);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.06);
+    }
+
+    /* Glass Blur */
+    .glass-bar {
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+
+    /* ==========================================================================
+       Hover Download Dropdown with Safe Bridge (Desktop Hover + Mobile Click)
+       ========================================================================== */
+    .dl-dropdown-wrap {
+      position: relative;
+      display: inline-block;
+    }
+    .dl-dropdown-panel {
+      position: absolute;
+      top: 100%;
+      padding-top: 10px; /* Safe hover bridge so cursor never loses focus */
+      z-index: 80;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(6px) scale(0.98);
+      transform-origin: top center;
+      transition: opacity 0.2s var(--md-motion), transform 0.22s var(--md-motion), visibility 0.2s;
+      pointer-events: none;
+    }
+    .dl-dropdown-wrap:hover .dl-dropdown-panel,
+    .dl-dropdown-wrap.is-open .dl-dropdown-panel,
+    .dl-dropdown-wrap:focus-within .dl-dropdown-panel {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+    .dl-dropdown-wrap:hover .dl-chevron,
+    .dl-dropdown-wrap.is-open .dl-chevron {
+      transform: rotate(180deg);
+    }
+
+    /* M3 Slider */
+    input[type="range"].m3-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--md-sys-color-surface-container-high);
+      outline: none;
+    }
+    input[type="range"].m3-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--md-sys-color-primary);
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
+    }
+
+    /* Documentation Typography */
+    .doc-prose h2 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      margin-top: 2.25rem;
+      margin-bottom: 0.85rem;
+      padding-bottom: 0.45rem;
+      border-bottom: 1px solid var(--md-sys-color-outline-variant);
+      scroll-margin-top: 5.5rem;
+    }
+    .doc-prose h3 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-top: 1.65rem;
+      margin-bottom: 0.6rem;
+      scroll-margin-top: 5.5rem;
+    }
+    .doc-prose p {
+      line-height: 1.78;
+      margin-bottom: 1rem;
+      color: var(--md-sys-color-on-surface-variant);
+    }
+    .doc-prose ul, .doc-prose ol {
+      margin-bottom: 1.1rem;
+      padding-left: 1.35rem;
+      color: var(--md-sys-color-on-surface-variant);
+      line-height: 1.75;
+    }
+    .doc-prose ul { list-style-type: disc; }
+    .doc-prose ol { list-style-type: decimal; }
+    .doc-prose li { margin-bottom: 0.35rem; }
+    .doc-prose code:not(pre code) {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.84em;
+      padding: 0.15rem 0.42rem;
+      border-radius: 6px;
+      background-color: var(--md-sys-color-surface-container-high);
+      color: var(--md-sys-color-primary);
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--md-sys-color-outline-variant); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--md-sys-color-outline); }
+  </style>
+</head>
+<body class="font-sans antialiased selection:bg-[var(--md-sys-color-primary-container)] selection:text-[var(--md-sys-color-on-primary-container)]">
+
+  <!-- ========================================================================
+       1. STICKY M3 TOP APP BAR
+       ======================================================================== -->
+  <header class="sticky top-0 z-50 border-b border-m3 glass-bar m3-transition" style="background-color: var(--md-sys-color-nav-glass);">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+      <!-- Left: Brand + View Switcher -->
+      <div class="flex items-center gap-3 sm:gap-5">
+        <a href="#home" onclick="navigateToView('home'); return false;" class="flex items-center gap-2.5 group shrink-0">
+          <div class="w-9 h-9 r-card-sm bg-m3-primary-container flex items-center justify-center shadow-sm group-hover:scale-105 m3-transition">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2L19 7V17L12 22L5 17V7L12 2Z" opacity="0.32" fill="currentColor"/>
+              <path d="M9 17V8.5L16 7V15.5" />
+              <circle cx="7.5" cy="17" r="1.8" fill="currentColor"/>
+              <circle cx="14.5" cy="15.5" r="1.8" fill="currentColor"/>
+            </svg>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-base sm:text-lg tracking-tight">CelesteMusicPlayer</span>
+            <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-m3-secondary-container" id="nav-version-pill">Latest</span>
+          </div>
+        </a>
+
+        <!-- Primary View Tabs (Home / Docs) -->
+        <nav class="flex items-center p-1 rounded-full surface-container border border-m3 text-xs sm:text-sm font-semibold">
+          <button onclick="navigateToView('home')" id="nav-tab-home" class="px-3 sm:px-4 py-1.5 rounded-full m3-transition bg-m3-primary text-[var(--md-sys-color-on-primary)]" data-i18n="nav_home">首页</button>
+          <button onclick="navigateToView('docs')" id="nav-tab-docs" class="px-3 sm:px-4 py-1.5 rounded-full m3-transition text-m3-muted hover:text-[var(--md-sys-color-on-surface)]" data-i18n="nav_docs">使用文档</button>
+        </nav>
+      </div>
+
+      <!-- Center: Home Anchors (Visible on Home view, Desktop) -->
+      <div id="home-anchors-nav" class="hidden lg:flex items-center gap-1 text-sm font-medium">
+        <a href="#features" class="px-3.5 py-2 rounded-full text-m3-muted hover:text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container)] m3-transition" data-i18n="nav_features">核心特性</a>
+        <a href="#screenshots" class="px-3.5 py-2 rounded-full text-m3-muted hover:text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container)] m3-transition" data-i18n="nav_screenshots">实机截图</a>
+        <a href="#download" class="px-3.5 py-2 rounded-full text-m3-muted hover:text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container)] m3-transition" data-i18n="nav_download">下载与环境</a>
+      </div>
+
+      <!-- Right: Tools + Hover Download Dropdown -->
+      <div class="flex items-center gap-1.5">
+        <!-- Bilingual Toggle -->
+        <button onclick="toggleLanguage()" class="h-9 px-2.5 rounded-full surface-container hover:bg-[var(--md-sys-color-surface-container-high)] border border-m3 text-xs font-semibold flex items-center gap-1 m3-transition" title="中 / EN">
+          <span class="material-symbols-rounded text-[16px]">translate</span>
+          <span id="lang-label">EN</span>
+        </button>
+
+        <!-- Theme Studio Drawer Trigger -->
+        <button onclick="openThemeDrawer()" class="h-9 w-9 rounded-full surface-container hover:bg-[var(--md-sys-color-surface-container-high)] border border-m3 inline-flex items-center justify-center text-m3-primary m3-transition" title="外观主题自定义">
+          <span class="material-symbols-rounded text-[18px]">palette</span>
+        </button>
+
+        <!-- GitHub Repo -->
+        <a href="https://github.com/Celeste-114514/CelesteMusicPlayer" target="_blank" rel="noopener noreferrer" class="hidden sm:inline-flex h-9 w-9 rounded-full surface-container hover:bg-[var(--md-sys-color-surface-container-high)] border border-m3 items-center justify-center m3-transition" title="GitHub">
+          <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+        </a>
+
+        <!-- TOP BAR HOVER DOWNLOAD BUTTON -->
+        <div class="dl-dropdown-wrap" id="nav-dl-dropdown">
+          <button onclick="toggleMobileDropdown('nav-dl-dropdown', event)" class="m3-btn-filled h-9 px-3.5 sm:px-4 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5">
+            <span class="material-symbols-rounded text-[18px]">download</span>
+            <span data-i18n="nav_cta">下载</span>
+            <span class="material-symbols-rounded text-[16px] dl-chevron m3-transition">expand_more</span>
+          </button>
+
+          <!-- Floating M3 Menu (Right-aligned) -->
+          <div class="dl-dropdown-panel right-0 w-[320px] sm:w-[356px]">
+            <div class="r-card surface-low border border-m3 shadow-2xl p-2.5 space-y-1.5">
+              <div class="px-3 py-1.5 flex items-center justify-between text-[11px] font-semibold text-m3-muted">
+                <span data-i18n="dl_menu_title">选择 Windows 最新版安装包</span>
+                <span class="font-mono text-m3-primary release-ver-text">Latest</span>
+              </div>
+
+              <!-- Self-Contained Option -->
+              <a href="#" data-dl-type="selfContained" onclick="handleDirectDownload('selfContained', event)" class="block p-3 r-card-sm hover:bg-[var(--md-sys-color-surface-container-high)] m3-transition group">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <div class="flex items-center gap-2">
+                    <span class="material-symbols-rounded text-m3-primary text-[20px]">inventory_2</span>
+                    <span class="text-sm font-bold group-hover:text-[var(--md-sys-color-primary)] m3-transition" data-i18n="dl_sc_title">自包含版 (Self-Contained)</span>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-m3-primary-container" data-i18n="dl_recommended">推荐</span>
+                </div>
+                <p class="text-xs text-m3-muted leading-relaxed pl-7" data-i18n="dl_sc_desc">内置 .NET 运行环境，开箱即用，无需额外配置。</p>
+                <div class="pl-7 mt-1.5 flex items-center gap-2 text-[11px] font-mono text-m3-muted">
+                  <span class="release-ver-text">Latest</span>
+                  <span>·</span>
+                  <span class="release-sc-size">Windows x64</span>
+                </div>
+              </a>
+
+              <!-- Framework-Dependent Option -->
+              <a href="#" data-dl-type="frameworkDependent" onclick="handleDirectDownload('frameworkDependent', event)" class="block p-3 r-card-sm hover:bg-[var(--md-sys-color-surface-container-high)] m3-transition group">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <div class="flex items-center gap-2">
+                    <span class="material-symbols-rounded text-m3-primary text-[20px]">bolt</span>
+                    <span class="text-sm font-bold group-hover:text-[var(--md-sys-color-primary)] m3-transition" data-i18n="dl_fd_title">框架依赖版 (Framework-Dependent)</span>
+                  </div>
+                </div>
+                <p class="text-xs text-m3-muted leading-relaxed pl-7" data-i18n="dl_fd_desc">体积更小巧，需提前安装 .NET 10 Desktop Runtime。</p>
+                <div class="pl-7 mt-1.5 flex items-center gap-2 text-[11px] font-mono text-m3-muted">
+                  <span class="release-ver-text">Latest</span>
+                  <span>·</span>
+                  <span class="release-fd-size">Windows x64</span>
+                </div>
+              </a>
+
+              <!-- Footer Divider: .NET 10 Runtime & All Releases -->
+              <div class="pt-2 mt-1 border-t border-m3 px-2 pb-1 space-y-1">
+                <a href="https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-[var(--md-sys-color-surface-container-high)] text-xs font-medium m3-transition">
+                  <span class="flex items-center gap-2 text-m3-primary font-semibold">
+                    <span class="material-symbols-rounded text-[16px]">deployed_code</span>
+                    <span data-i18n="dl_dotnet_link">下载 .NET 10 Desktop Runtime (x64)</span>
+                  </span>
+                  <span class="material-symbols-rounded text-[15px] text-m3-muted">open_in_new</span>
+                </a>
+                <a href="https://github.com/Celeste-114514/CelesteMusicPlayer/releases" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-[var(--md-sys-color-surface-container-high)] text-xs text-m3-muted m3-transition">
+                  <span data-i18n="dl_all_releases">查看所有历史版本 (GitHub Releases)</span>
+                  <span class="material-symbols-rounded text-[15px]">arrow_forward</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       VIEW 1: HOME PAGE (#home-view)
+       ======================================================================== -->
+  <div id="home-view">
+    <main>
+      <!-- HERO SECTION -->
+      <section class="relative pt-14 pb-16 sm:pt-20 sm:pb-24 px-4 sm:px-6 lg:px-8">
+        <div class="max-w-5xl mx-auto text-center">
+          <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-m3-primary-container text-xs sm:text-sm font-semibold mb-6">
+            <span class="material-symbols-rounded icon-filled text-[16px]">auto_awesome</span>
+            <span data-i18n="hero_eyebrow">Windows 专属 · Flutter Desktop · Material You · Bit-Perfect</span>
+          </div>
+
+          <h1 class="text-3xl sm:text-5xl lg:text-[56px] font-black tracking-tight leading-[1.15] mb-6" data-i18n="hero_title">
+            为 Windows 打造的现代发烧级本地音乐播放器
+          </h1>
+
+          <p class="text-base sm:text-lg text-m3-muted max-w-3xl mx-auto leading-relaxed mb-9" data-i18n="hero_subtitle">
+            融合类 Symfonium 现代美学与 Flutter 顺滑前端，内置详尽的 DSP 与 15 段参量均衡器、Bit-Perfect WASAPI 独占 / ASIO / 原生 DSD128 直出、高自由度外观预设系统，以及完整的批量音频标签编辑功能。
+          </p>
+
+          <!-- Primary CTA Group with Hover Version Selector -->
+          <div class="flex flex-wrap items-center justify-center gap-3 mb-10">
+            <!-- HERO HOVER DOWNLOAD BUTTON -->
+            <div class="dl-dropdown-wrap" id="hero-dl-dropdown">
+              <button onclick="toggleMobileDropdown('hero-dl-dropdown', event)" class="m3-btn-filled px-7 py-3.5 rounded-full text-sm sm:text-base font-semibold inline-flex items-center gap-2 shadow-md">
+                <span class="material-symbols-rounded text-[20px]">download</span>
+                <span data-i18n="hero_cta_dl">下载 Windows 版</span>
+                <span class="text-xs font-mono opacity-85 release-ver-text"></span>
+                <span class="material-symbols-rounded text-[18px] dl-chevron m3-transition">expand_more</span>
+              </button>
+
+              <!-- Floating M3 Menu (Centered) -->
+              <div class="dl-dropdown-panel left-1/2 -translate-x-1/2 w-[320px] sm:w-[372px] text-left">
+                <div class="r-card surface-low border border-m3 shadow-2xl p-2.5 space-y-1.5">
+                  <div class="px-3 py-1.5 flex items-center justify-between text-[11px] font-semibold text-m3-muted">
+                    <span data-i18n="dl_menu_title">选择 Windows 最新版安装包</span>
+                    <span class="font-mono text-m3-primary release-ver-text">Latest</span>
+                  </div>
+
+                  <a href="#" data-dl-type="selfContained" onclick="handleDirectDownload('selfContained', event)" class="block p-3 r-card-sm hover:bg-[var(--md-sys-color-surface-container-high)] m3-transition group">
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                      <div class="flex items-center gap-2">
+                        <span class="material-symbols-rounded text-m3-primary text-[20px]">inventory_2</span>
+                        <span class="text-sm font-bold group-hover:text-[var(--md-sys-color-primary)] m3-transition" data-i18n="dl_sc_title">自包含版 (Self-Contained)</span>
+                      </div>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-m3-primary-container" data-i18n="dl_recommended">推荐</span>
+                    </div>
+                    <p class="text-xs text-m3-muted leading-relaxed pl-7" data-i18n="dl_sc_desc">内置 .NET 运行环境，开箱即用，无需额外配置。</p>
+                    <div class="pl-7 mt-1.5 flex items-center gap-2 text-[11px] font-mono text-m3-muted">
+                      <span class="release-ver-text">Latest</span>
+                      <span>·</span>
+                      <span class="release-sc-size">Windows x64</span>
+                    </div>
+                  </a>
+
+                  <a href="#" data-dl-type="frameworkDependent" onclick="handleDirectDownload('frameworkDependent', event)" class="block p-3 r-card-sm hover:bg-[var(--md-sys-color-surface-container-high)] m3-transition group">
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                      <div class="flex items-center gap-2">
+                        <span class="material-symbols-rounded text-m3-primary text-[20px]">bolt</span>
+                        <span class="text-sm font-bold group-hover:text-[var(--md-sys-color-primary)] m3-transition" data-i18n="dl_fd_title">框架依赖版 (Framework-Dependent)</span>
+                      </div>
+                    </div>
+                    <p class="text-xs text-m3-muted leading-relaxed pl-7" data-i18n="dl_fd_desc">体积更小巧，需提前安装 .NET 10 Desktop Runtime。</p>
+                    <div class="pl-7 mt-1.5 flex items-center gap-2 text-[11px] font-mono text-m3-muted">
+                      <span class="release-ver-text">Latest</span>
+                      <span>·</span>
+                      <span class="release-fd-size">Windows x64</span>
+                    </div>
+                  </a>
+
+                  <div class="pt-2 mt-1 border-t border-m3 px-2 pb-1 space-y-1">
+                    <a href="https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-[var(--md-sys-color-surface-container-high)] text-xs font-medium m3-transition">
+                      <span class="flex items-center gap-2 text-m3-primary font-semibold">
+                        <span class="material-symbols-rounded text-[16px]">deployed_code</span>
+                        <span data-i18n="dl_dotnet_link">下载 .NET 10 Desktop Runtime (x64)</span>
+                      </span>
+                      <span class="material-symbols-rounded text-[15px] text-m3-muted">open_in_new</span>
+                    </a>
+                    <a href="https://github.com/Celeste-114514/CelesteMusicPlayer/releases" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-[var(--md-sys-color-surface-container-high)] text-xs text-m3-muted m3-transition">
+                      <span data-i18n="dl_all_releases">查看所有历史版本 (GitHub Releases)</span>
+                      <span class="material-symbols-rounded text-[15px]">arrow_forward</span>
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <button onclick="navigateToView('docs', 'quickstart')" class="m3-btn-tonal px-6 py-3.5 rounded-full text-sm sm:text-base font-semibold inline-flex items-center gap-2">
+              <span class="material-symbols-rounded text-[20px]">menu_book</span>
+              <span data-i18n="hero_cta_docs">阅读使用文档</span>
+            </button>
+
+            <a href="https://github.com/Celeste-114514/CelesteMusicPlayer" target="_blank" rel="noopener noreferrer" class="m3-btn-outlined px-5 py-3.5 rounded-full text-sm sm:text-base font-semibold inline-flex items-center gap-2">
+              <span class="material-symbols-rounded text-[20px]">code</span>
+              <span>GitHub</span>
+            </a>
+          </div>
+
+          <!-- Capability Chips -->
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <span class="px-3.5 py-1.5 rounded-full surface-container border border-m3 text-xs font-medium text-m3-muted">Windows 10 / 11 (x64)</span>
+            <span class="px-3.5 py-1.5 rounded-full surface-container border border-m3 text-xs font-medium text-m3-muted">WASAPI 独占 / ASIO</span>
+            <span class="px-3.5 py-1.5 rounded-full surface-container border border-m3 text-xs font-medium text-m3-muted">原生 DSD128</span>
+            <span class="px-3.5 py-1.5 rounded-full surface-container border border-m3 text-xs font-medium text-m3-muted">15段线性相位 EQ & DSP</span>
+            <span class="px-3.5 py-1.5 rounded-full surface-container border border-m3 text-xs font-medium text-m3-muted">批量标签编辑</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- CORE FEATURES BENTO GRID -->
+      <section id="features" class="py-14 sm:py-20 px-4 sm:px-6 lg:px-8 scroll-mt-16">
+        <div class="max-w-7xl mx-auto">
+          <div class="max-w-2xl mb-10">
+            <span class="text-xs font-bold uppercase tracking-widest text-m3-primary" data-i18n="feat_kicker">核心特性</span>
+            <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight mt-2" data-i18n="feat_heading">为音质与体验而生，每一处细节都可掌控</h2>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div class="m3-card p-6">
+              <div class="w-12 h-12 r-card-sm bg-m3-primary-container flex items-center justify-center mb-4">
+                <span class="material-symbols-rounded icon-filled text-[24px]">tune</span>
+              </div>
+              <h3 class="text-lg font-bold mb-2" data-i18n="f1_title">详尽的 DSP 与专业参量均衡器</h3>
+              <p class="text-sm text-m3-muted leading-relaxed" data-i18n="f1_desc">
+                15 段/多段参量均衡、48 段实时 FFT 频谱、最小相位/线性相位与 Matched 算法、防削波与 L/R 电平表、A/B 实时对比，支持 DSP 方案导入导出。
+              </p>
+            </div>
+
+            <div class="m3-card p-6">
+              <div class="w-12 h-12 r-card-sm bg-m3-primary-container flex items-center justify-center mb-4">
+                <span class="material-symbols-rounded icon-filled text-[24px]">verified</span>
+              </div>
+              <h3 class="text-lg font-bold mb-2" data-i18n="f2_title">Bit-Perfect 与实时音频信号链路</h3>
+              <p class="text-sm text-m3-muted leading-relaxed" data-i18n="f2_desc">
+                支持 WASAPI 共享/独占、ASIO PCM 与 ASIO 原生 DSD128 直通输出，内置全链路实时诊断视图，清晰确认每一比特纯净直达 DAC。
+              </p>
+            </div>
+
+            <div class="m3-card p-6">
+              <div class="w-12 h-12 r-card-sm bg-m3-primary-container flex items-center justify-center mb-4">
+                <span class="material-symbols-rounded icon-filled text-[24px]">palette</span>
+              </div>
+              <h3 class="text-lg font-bold mb-2" data-i18n="f3_title">类 Symfonium 美学与高自由度外观</h3>
+              <p class="text-sm text-m3-muted leading-relaxed" data-i18n="f3_desc">
+                深度遵循 Material Design 3，支持封面动态取色、浅色/深色/OLED 纯黑与自定义布局，并支持制作、导出与导入外观主题预设 JSON。
+              </p>
+            </div>
+
+            <div class="m3-card p-6">
+              <div class="w-12 h-12 r-card-sm bg-m3-primary-container flex items-center justify-center mb-4">
+                <span class="material-symbols-rounded icon-filled text-[24px]">bolt</span>
+              </div>
+              <h3 class="text-lg font-bold mb-2" data-i18n="f4_title">Flutter 顺滑桌面前端体验</h3>
+              <p class="text-sm text-m3-muted leading-relaxed" data-i18n="f4_desc">
+                高帧率流畅动效、沉浸式播放页与波形进度条、逐行高亮双语实时同步歌词，轻松驾驭数千乃至数万首本地无损曲库。
+              </p>
+            </div>
+
+            <div class="m3-card p-6">
+              <div class="w-12 h-12 r-card-sm bg-m3-primary-container flex items-center justify-center mb-4">
+                <span class="material-symbols-rounded icon-filled text-[24px]">sell</span>
+              </div>
+              <h3 class="text-lg font-bold mb-2" data-i18n="f5_title">完整批量音频标签编辑器</h3>
+              <p class="text-sm text-m3-muted leading-relaxed" data-i18n="f5_desc">
+                内置表格化批量标签编辑，支持自动猜测、模板互转、在线元数据匹配、本地高清封面替换与导出，告别外置工具切换。
+              </p>
+            </div>
+
+            <div class="m3-card p-6">
+              <div class="w-12 h-12 r-card-sm bg-m3-primary-container flex items-center justify-center mb-4">
+                <span class="material-symbols-rounded icon-filled text-[24px]">audio_file</span>
+              </div>
+              <h3 class="text-lg font-bold mb-2" data-i18n="f6_title">广泛无损与多格式支持</h3>
+              <p class="text-sm text-m3-muted leading-relaxed" data-i18n="f6_desc">
+                全面兼容 FLAC、ALAC、WAV、DSF/DFF (DSD)、APE、WV、MP3、AAC/M4A、OGG 等主流与发烧级格式，支持无缝接力播放。
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- REAL SCREENSHOTS GALLERY (NO FAKE REDRAWN UI) -->
+      <section id="screenshots" class="py-14 sm:py-20 px-4 sm:px-6 lg:px-8 scroll-mt-16">
+        <div class="max-w-7xl mx-auto">
+          <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+            <div class="max-w-2xl">
+              <span class="text-xs font-bold uppercase tracking-widest text-m3-primary" data-i18n="sc_kicker">实机界面画廊</span>
+              <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight mt-2" data-i18n="sc_heading">原汁原味的 Windows 实机界面</h2>
+              <p class="text-sm text-m3-muted mt-2" data-i18n="sc_sub">
+                此处直接展示软件真实截图，不作任何私自重绘。部署时将截图放入 <code class="font-mono text-xs px-1.5 py-0.5 rounded surface-container">./assets/screenshots/</code> 即可自动加载；你也可以点击下方按钮载入本地截图即时预览效果。
+              </p>
+            </div>
+
+            <!-- Local Preview Loader Button -->
+            <label class="m3-btn-tonal px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer shrink-0 self-start md:self-auto">
+              <span class="material-symbols-rounded text-[18px]">add_photo_alternate</span>
+              <span data-i18n="sc_load_local">载入本地实机截图预览</span>
+              <input type="file" accept="image/*" class="hidden" onchange="handleLocalScreenshotUpload(event)" />
+            </label>
+          </div>
+
+          <!-- 6 Scene Switcher Pills -->
+          <div class="flex flex-wrap gap-2 mb-6" id="screenshot-tabs">
+            <!-- Generated by JS -->
+          </div>
+
+          <!-- Windows 11 Authentic Window Frame -->
+          <div id="screenshot-dropzone" class="r-card-lg border border-m3 surface-low shadow-2xl overflow-hidden m3-transition">
+            <!-- Authentic Windows 11 Titlebar -->
+            <div class="h-10 px-4 border-b border-m3 surface-container flex items-center justify-between select-none">
+              <div class="flex items-center gap-2.5 text-xs text-m3-muted font-medium truncate">
+                <span class="w-2.5 h-2.5 rounded-full bg-m3-primary shrink-0"></span>
+                <span class="font-semibold text-m3">CelesteMusicPlayer</span>
+                <span class="opacity-50">—</span>
+                <span id="sc-window-title" class="truncate">主页与动态取色媒体库</span>
+              </div>
+              <div class="flex items-center gap-4 text-m3-muted shrink-0">
+                <span class="material-symbols-rounded text-[15px] opacity-70">remove</span>
+                <span class="material-symbols-rounded text-[14px] opacity-70">check_box_outline_blank</span>
+                <span class="material-symbols-rounded text-[15px] opacity-70">close</span>
+              </div>
+            </div>
+
+            <!-- 16:9 Real Screenshot Viewport -->
+            <div class="relative aspect-[16/9] w-full surface-container flex items-center justify-center overflow-hidden">
+              <!-- Actual <img> tag -->
+              <img id="sc-real-img" src="" alt="CelesteMusicPlayer Screenshot" class="w-full h-full object-contain hidden" onload="onScreenshotLoadSuccess()" onerror="onScreenshotLoadError()" />
+
+              <!-- Elegant Placeholder State (when image file is not yet placed in ./assets/screenshots/) -->
+              <div id="sc-placeholder" class="p-6 sm:p-10 text-center max-w-xl mx-auto space-y-4">
+                <div class="w-16 h-16 mx-auto r-card bg-m3-primary-container flex items-center justify-center">
+                  <span id="sc-ph-icon" class="material-symbols-rounded icon-filled text-[32px]">photo_library</span>
+                </div>
+                <div class="space-y-1.5">
+                  <h3 id="sc-ph-title" class="text-lg sm:text-xl font-bold">主页与动态取色媒体库</h3>
+                  <p id="sc-ph-desc" class="text-xs sm:text-sm text-m3-muted leading-relaxed"></p>
+                </div>
+                <div class="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-2 rounded-xl surface-low border border-m3 text-xs font-mono text-m3-muted">
+                  <span class="material-symbols-rounded text-[15px] text-m3-primary">folder_open</span>
+                  <span id="sc-ph-path">./assets/home.png</span>
+                </div>
+                <div class="pt-1">
+                  <label class="m3-btn-outlined px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                    <span class="material-symbols-rounded text-[16px]">upload</span>
+                    <span data-i18n="sc_ph_btn">选择或拖拽此场景的本地截图预览</span>
+                    <input type="file" accept="image/*" class="hidden" onchange="handleLocalScreenshotUpload(event)" />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Caption Footer -->
+            <div class="px-5 py-3.5 border-t border-m3 surface-low flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <p id="sc-caption-text" class="text-m3-muted"></p>
+              <span id="sc-status-badge" class="font-mono text-[11px] px-2.5 py-1 rounded-full surface-container text-m3-muted self-start sm:self-auto shrink-0">等待图片资源</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DOWNLOAD & .NET 10 RUNTIME SECTION -->
+      <section id="download" class="py-14 sm:py-20 px-4 sm:px-6 lg:px-8 scroll-mt-16">
+        <div class="max-w-7xl mx-auto">
+          <div class="text-center max-w-2xl mx-auto mb-10">
+            <span class="text-xs font-bold uppercase tracking-widest text-m3-primary" data-i18n="dl_sec_kicker">下载与运行环境</span>
+            <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight mt-2" data-i18n="dl_sec_heading">选择适合你的 Windows 版本</h2>
+            <p class="text-sm sm:text-base text-m3-muted mt-2" data-i18n="dl_sec_sub">
+              自动同步 GitHub 最新 Release（<span class="font-mono font-semibold text-m3-primary release-ver-text">Latest</span>），点击即可直接下载安装包。
+            </p>
+          </div>
+
+          <!-- Version Comparison Cards -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+            <!-- Card 1: Self-Contained -->
+            <div class="m3-card p-6 sm:p-8 flex flex-col justify-between border-2" style="border-color: var(--md-sys-color-primary);">
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-4">
+                  <div class="w-12 h-12 r-card-sm bg-m3-primary-container flex items-center justify-center">
+                    <span class="material-symbols-rounded icon-filled text-[24px]">inventory_2</span>
+                  </div>
+                  <span class="px-3 py-1 rounded-full text-xs font-bold bg-m3-primary-container" data-i18n="dl_recommended">推荐 · 开箱即用</span>
+                </div>
+                <h3 class="text-xl font-bold mb-2" data-i18n="dl_sc_title">自包含版 (Self-Contained)</h3>
+                <p class="text-sm text-m3-muted leading-relaxed mb-5" data-i18n="dl_sc_long">
+                  完整内置 .NET 10 运行环境与原生音频组件，下载安装后即可直接启动，无需手动配置任何系统依赖，适合绝大多数 Windows 用户。
+                </p>
+                <ul class="space-y-2 text-xs sm:text-sm text-m3-muted mb-6">
+                  <li class="flex items-center gap-2"><span class="material-symbols-rounded text-[17px] text-m3-primary">check_circle</span>无需单独安装 .NET Runtime</li>
+                  <li class="flex items-center gap-2"><span class="material-symbols-rounded text-[17px] text-m3-primary">check_circle</span>完整支持 WASAPI / ASIO / DSD128 与 DSP</li>
+                  <li class="flex items-center gap-2"><span class="material-symbols-rounded text-[17px] text-m3-primary">check_circle</span>版本：<span class="font-mono font-semibold text-m3 release-ver-text">Latest</span> · <span class="font-mono release-sc-size">Windows x64</span></li>
+                </ul>
+              </div>
+              <a href="#" data-dl-type="selfContained" onclick="handleDirectDownload('selfContained', event)" class="m3-btn-filled w-full py-3.5 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2">
+                <span class="material-symbols-rounded text-[20px]">download</span>
+                <span data-i18n="dl_btn_sc">直接下载自包含版</span>
+              </a>
+            </div>
+
+            <!-- Card 2: Framework-Dependent -->
+            <div class="m3-card p-6 sm:p-8 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-4">
+                  <div class="w-12 h-12 r-card-sm bg-m3-secondary-container flex items-center justify-center">
+                    <span class="material-symbols-rounded icon-filled text-[24px]">bolt</span>
+                  </div>
+                  <span class="px-3 py-1 rounded-full text-xs font-semibold surface-high text-m3-muted" data-i18n="dl_lightweight">轻量便携</span>
+                </div>
+                <h3 class="text-xl font-bold mb-2" data-i18n="dl_fd_title">框架依赖版 (Framework-Dependent)</h3>
+                <p class="text-sm text-m3-muted leading-relaxed mb-5" data-i18n="dl_fd_long">
+                  不包含运行时文件，安装包体积大幅缩小，更新下载更快。需要系统已提前安装微软官方 <strong>.NET 10 Desktop Runtime (x64)</strong>。
+                </p>
+                <ul class="space-y-2 text-xs sm:text-sm text-m3-muted mb-6">
+                  <li class="flex items-center gap-2"><span class="material-symbols-rounded text-[17px] text-m3-primary">check_circle</span>安装包体积更小，适合频繁跟进新版本</li>
+                  <li class="flex items-center gap-2"><span class="material-symbols-rounded text-[17px] text-m3-primary">check_circle</span>功能与自包含版完全一致</li>
+                  <li class="flex items-center gap-2"><span class="material-symbols-rounded text-[17px] text-m3-primary">check_circle</span>版本：<span class="font-mono font-semibold text-m3 release-ver-text">Latest</span> · <span class="font-mono release-fd-size">Windows x64</span></li>
+                </ul>
+              </div>
+              <a href="#" data-dl-type="frameworkDependent" onclick="handleDirectDownload('frameworkDependent', event)" class="m3-btn-tonal w-full py-3.5 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2">
+                <span class="material-symbols-rounded text-[20px]">download</span>
+                <span data-i18n="dl_btn_fd">直接下载框架依赖版</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- .NET 10 Desktop Runtime Highlight Card -->
+          <div class="r-card-lg surface-container border border-m3 p-6 sm:p-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+            <div class="flex items-start gap-4">
+              <div class="w-12 h-12 r-card-sm bg-m3-primary-container flex items-center justify-center shrink-0">
+                <span class="material-symbols-rounded icon-filled text-[26px]">deployed_code</span>
+              </div>
+              <div>
+                <div class="flex flex-wrap items-center gap-2 mb-1">
+                  <h3 class="text-base sm:text-lg font-bold">.NET 10 Desktop Runtime (Windows x64)</h3>
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border" style="color:var(--md-amber);background:var(--md-amber-bg);border-color:var(--md-amber-border);">框架依赖版必需</span>
+                </div>
+                <p class="text-xs sm:text-sm text-m3-muted leading-relaxed max-w-2xl">
+                  如果你选择下载「框架依赖版」，请在运行前从微软官网安装 <strong>.NET 10.0 Desktop Runtime (x64)</strong>。也可以在终端使用 <code class="font-mono px-1.5 py-0.5 rounded surface-low text-m3-primary">winget install Microsoft.DotNet.DesktopRuntime.10</code> 一键安装。
+                </p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+              <a href="https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0" target="_blank" rel="noopener noreferrer" class="m3-btn-filled px-5 py-2.5 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5">
+                <span class="material-symbols-rounded text-[18px]">open_in_new</span>
+                <span>前往微软官方下载 .NET 10</span>
+              </a>
+              <button onclick="navigateToView('docs', 'quickstart')" class="m3-btn-outlined px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold">
+                查看安装指南
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="border-t border-m3 py-8 px-4 sm:px-6 lg:px-8 text-xs sm:text-sm text-m3-muted">
+      <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div class="flex items-center gap-2">
+          <span class="font-bold text-m3">CelesteMusicPlayer</span>
+          <span>·</span>
+          <span>开源 Windows 发烧级本地音乐播放器</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-5">
+          <button onclick="navigateToView('docs', 'quickstart')" class="hover:text-[var(--md-sys-color-primary)]">使用文档</button>
+          <a href="https://github.com/Celeste-114514/CelesteMusicPlayer" target="_blank" rel="noopener noreferrer" class="hover:text-[var(--md-sys-color-primary)]">GitHub</a>
+          <a href="https://github.com/Celeste-114514/CelesteMusicPlayer/releases" target="_blank" rel="noopener noreferrer" class="hover:text-[var(--md-sys-color-primary)]">Releases</a>
+          <a href="https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0" target="_blank" rel="noopener noreferrer" class="hover:text-[var(--md-sys-color-primary)]">.NET 10</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ========================================================================
+       VIEW 2: THREE-COLUMN DOCUMENTATION PORTAL (#docs-view)
+       ======================================================================== -->
+  <div id="docs-view" class="hidden min-h-[calc(100vh-4rem)]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <!-- Mobile Docs Menu Toggle -->
+      <div class="lg:hidden py-3 border-b border-m3 flex items-center justify-between">
+        <button onclick="toggleMobileDocsSidebar()" class="m3-btn-tonal px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5">
+          <span class="material-symbols-rounded text-[18px]">menu</span>
+          <span>文档目录</span>
+        </button>
+        <span id="mobile-doc-current-title" class="text-xs font-semibold text-m3-muted truncate max-w-[200px]">快速开始</span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 py-6 lg:py-10">
+        <!-- LEFT SIDEBAR: Search + Navigation Tree -->
+        <aside id="docs-left-sidebar" class="hidden lg:block lg:col-span-3">
+          <div class="sticky top-24 space-y-5 max-h-[calc(100vh-7rem)] overflow-y-auto pr-2">
+            <!-- Real-time Keyword Search -->
+            <div class="relative">
+              <span class="material-symbols-rounded text-[18px] text-m3-muted absolute left-3.5 top-1/2 -translate-y-1/2">search</span>
+              <input id="docs-search-input" type="text" placeholder="搜索文档章节或关键词..." oninput="filterDocsSidebar(this.value)" class="w-full pl-10 pr-4 py-2.5 rounded-full surface-container border border-m3 text-xs sm:text-sm text-m3 focus:outline-none focus:border-[var(--md-sys-color-primary)]" />
+            </div>
+
+            <!-- Sidebar Tree (Populated by JS) -->
+            <nav id="docs-sidebar-nav" class="space-y-5"></nav>
+          </div>
+        </aside>
+
+        <!-- CENTER: Documentation Article Body -->
+        <article class="lg:col-span-6 xl:col-span-7 min-w-0">
+          <!-- Breadcrumb -->
+          <div class="flex items-center gap-1.5 text-xs text-m3-muted mb-3">
+            <span>文档</span>
+            <span class="material-symbols-rounded text-[14px]">chevron_right</span>
+            <span id="doc-breadcrumb-cat" class="text-m3-primary font-semibold">快速开始</span>
+          </div>
+
+          <!-- Article Content -->
+          <div id="doc-article-content" class="doc-prose"></div>
+
+          <!-- Prev / Next Navigation Cards -->
+          <div id="doc-prev-next" class="mt-12 pt-6 border-t border-m3 grid grid-cols-1 sm:grid-cols-2 gap-4"></div>
+        </article>
+
+        <!-- RIGHT SIDEBAR: On This Page TOC -->
+        <aside class="hidden lg:block lg:col-span-3 xl:col-span-2">
+          <div class="sticky top-24 space-y-3">
+            <div class="text-xs font-bold uppercase tracking-wider text-m3-muted">本页目录</div>
+            <ul id="doc-toc-list" class="space-y-2 text-xs border-l border-m3 pl-3"></ul>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       THEME STUDIO DRAWER (Material You Live Customization + JSON Presets)
+       ======================================================================== -->
+  <div id="theme-drawer-backdrop" onclick="closeThemeDrawer()" class="fixed inset-0 z-[90] bg-black/45 backdrop-blur-sm hidden"></div>
+  <aside id="theme-drawer" class="fixed top-0 right-0 z-[95] h-full w-full max-w-md surface-low border-l border-m3 shadow-2xl transform translate-x-full m3-transition flex flex-col">
+    <div class="px-6 py-4 border-b border-m3 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="material-symbols-rounded text-m3-primary">palette</span>
+        <h3 class="font-bold text-base">外观主题工坊 (Material You)</h3>
+      </div>
+      <button onclick="closeThemeDrawer()" class="w-9 h-9 rounded-full hover:bg-[var(--md-sys-color-surface-container-high)] flex items-center justify-center text-m3-muted">
+        <span class="material-symbols-rounded">close</span>
+      </button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-6 space-y-6 text-xs sm:text-sm">
+      <!-- Seed Color -->
+      <div>
+        <div class="flex items-center justify-between mb-2.5">
+          <label class="font-bold">主色调 (Seed Color)</label>
+          <button onclick="randomizeSeedColor()" class="text-xs font-semibold text-m3-primary hover:underline">随机取色</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <label class="flex items-center gap-2 px-3 py-1.5 rounded-full surface-container border border-m3 cursor-pointer">
+            <input id="seed-picker" type="color" value="#6750a4" class="w-5 h-5 rounded-full border-0 bg-transparent cursor-pointer p-0" />
+            <input id="seed-hex" type="text" value="#6750A4" maxlength="7" class="w-18 bg-transparent font-mono text-xs font-semibold uppercase focus:outline-none text-m3" />
+          </label>
+          <button onclick="setSeedColor('#6750a4')" class="w-7 h-7 rounded-full bg-[#6750a4] border-2 border-white/50"></button>
+          <button onclick="setSeedColor('#8f4a4d')" class="w-7 h-7 rounded-full bg-[#8f4a4d] border-2 border-white/50"></button>
+          <button onclick="setSeedColor('#006a6a')" class="w-7 h-7 rounded-full bg-[#006a6a] border-2 border-white/50"></button>
+          <button onclick="setSeedColor('#0b57d0')" class="w-7 h-7 rounded-full bg-[#0b57d0] border-2 border-white/50"></button>
+          <button onclick="setSeedColor('#b45309')" class="w-7 h-7 rounded-full bg-[#b45309] border-2 border-white/50"></button>
+        </div>
+      </div>
+
+      <!-- Surface Mode -->
+      <div>
+        <label class="font-bold block mb-2">表面模式</label>
+        <div class="grid grid-cols-3 p-1 rounded-full surface-container border border-m3 text-xs font-semibold">
+          <button onclick="setSurfaceMode('light')" data-mode-btn="light" class="mode-seg-btn py-2 rounded-full m3-transition bg-m3-primary text-[var(--md-sys-color-on-primary)]">浅色</button>
+          <button onclick="setSurfaceMode('dark')" data-mode-btn="dark" class="mode-seg-btn py-2 rounded-full m3-transition text-m3-muted">深色</button>
+          <button onclick="setSurfaceMode('oled')" data-mode-btn="oled" class="mode-seg-btn py-2 rounded-full m3-transition text-m3-muted">OLED 纯黑</button>
+        </div>
+      </div>
+
+      <!-- Sliders -->
+      <div class="space-y-4">
+        <div>
+          <div class="flex justify-between text-xs font-semibold mb-1.5"><span>圆角半径</span><span id="val-radius" class="font-mono text-m3-primary">24px</span></div>
+          <input id="slider-radius" type="range" min="10" max="32" value="24" class="m3-slider" />
+        </div>
+        <div>
+          <div class="flex justify-between text-xs font-semibold mb-1.5"><span>染色强度</span><span id="val-tint" class="font-mono text-m3-primary">45%</span></div>
+          <input id="slider-tint" type="range" min="0" max="100" value="45" class="m3-slider" />
+        </div>
+      </div>
+
+      <!-- Presets Export / Import -->
+      <div class="pt-4 border-t border-m3 space-y-3">
+        <div class="font-bold">预设 JSON 导出与导入</div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="exportThemeJSON()" class="m3-btn-tonal px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5">
+            <span class="material-symbols-rounded text-[16px]">download</span>导出 .json
+          </button>
+          <label class="m3-btn-outlined px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+            <span class="material-symbols-rounded text-[16px]">upload</span>导入 .json
+            <input type="file" accept=".json,application/json" class="hidden" onchange="importThemeFile(event)" />
+          </label>
+        </div>
+        <pre id="theme-json-preview" class="p-3.5 r-card-sm surface-container border border-m3 font-mono text-[11px] text-m3-muted overflow-x-auto"></pre>
+      </div>
+    </div>
+  </aside>
+
+  <!-- M3 SNACKBAR -->
+  <div id="m3-snackbar" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[110] px-5 py-3 rounded-full shadow-xl text-xs sm:text-sm font-medium opacity-0 pointer-events-none translate-y-4 m3-transition" style="background-color: var(--md-sys-color-on-surface); color: var(--md-sys-color-surface);"></div>
+
+  <!-- ========================================================================
+       JAVASCRIPT: RELEASE API, SCREENSHOTS, DOCS ENGINE & THEME STUDIO
+       ======================================================================== -->
+  <script>
+    /* ========================================================================
+       1. GITHUB RELEASE CONFIGURATION (Easy for Author to Customize)
+       ======================================================================== */
+    const RELEASE_CONFIG = {
+      repo: 'Celeste-114514/CelesteMusicPlayer',
+      apiUrl: 'https://api.github.com/repos/Celeste-114514/CelesteMusicPlayer/releases/latest',
+      releasesPage: 'https://github.com/Celeste-114514/CelesteMusicPlayer/releases',
+      dotnet10Url: 'https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0',
+      // Fallback direct download URLs if GitHub API rate-limits or before first matching asset
+      fallback: {
+        version: 'Latest',
+        selfContainedUrl: 'https://github.com/Celeste-114514/CelesteMusicPlayer/releases/latest/download/CelesteMusicPlayer-win-x64-self-contained-setup.exe',
+        selfContainedName: 'CelesteMusicPlayer-win-x64-self-contained-setup.exe',
+        selfContainedSize: 'Windows x64 · 推荐',
+        frameworkDependentUrl: 'https://github.com/Celeste-114514/CelesteMusicPlayer/releases/latest/download/CelesteMusicPlayer-win-x64-framework-dependent-setup.exe',
+        frameworkDependentName: 'CelesteMusicPlayer-win-x64-framework-dependent-setup.exe',
+        frameworkDependentSize: 'Windows x64 · 需 .NET 10'
+      }
+    };
+
+    const releaseState = {
+      version: RELEASE_CONFIG.fallback.version,
+      selfContained: {
+        url: RELEASE_CONFIG.fallback.selfContainedUrl,
+        name: RELEASE_CONFIG.fallback.selfContainedName,
+        size: RELEASE_CONFIG.fallback.selfContainedSize
+      },
+      frameworkDependent: {
+        url: RELEASE_CONFIG.fallback.frameworkDependentUrl,
+        name: RELEASE_CONFIG.fallback.frameworkDependentName,
+        size: RELEASE_CONFIG.fallback.frameworkDependentSize
+      }
+    };
+
+    function formatBytes(bytes) {
+      if (!bytes || isNaN(bytes)) return 'Windows x64';
+      const mb = bytes / (1024 * 1024);
+      return `${mb.toFixed(1)} MB`;
+    }
+
+    async function fetchLatestRelease() {
+      try {
+        const res = await fetch(RELEASE_CONFIG.apiUrl, { headers: { 'Accept': 'application/vnd.github+json' } });
+        if (!res.ok) throw new Error('GitHub API unavailable');
+        const data = await res.json();
+        if (data.tag_name) releaseState.version = data.tag_name;
+
+        const assets = Array.isArray(data.assets) ? data.assets : [];
+        const scAsset = assets.find(a => /self[-_]?contained|standalone|full|bundle/i.test(a.name))
+                     || assets.find(a => /setup\.exe$|\.msi$/i.test(a.name) && !/framework|fdd|dependent|lite/i.test(a.name))
+                     || assets[0];
+        const fdAsset = assets.find(a => /framework|fdd|dependent|lite/i.test(a.name))
+                     || assets.find(a => a !== scAsset && /\.exe$|\.zip$|\.msi$/i.test(a.name));
+
+        if (scAsset) {
+          releaseState.selfContained = {
+            url: scAsset.browser_download_url,
+            name: scAsset.name,
+            size: formatBytes(scAsset.size)
+          };
+        }
+        if (fdAsset) {
+          releaseState.frameworkDependent = {
+            url: fdAsset.browser_download_url,
+            name: fdAsset.name,
+            size: formatBytes(fdAsset.size)
+          };
+        }
+      } catch (err) {
+        // Silently keep fallback URLs
+      } finally {
+        syncReleaseUI();
+      }
+    }
+
+    function syncReleaseUI() {
+      document.querySelectorAll('.release-ver-text').forEach(el => {
+        el.textContent = releaseState.version;
+      });
+      const navPill = document.getElementById('nav-version-pill');
+      if (navPill) navPill.textContent = releaseState.version;
+
+      document.querySelectorAll('.release-sc-size').forEach(el => {
+        el.textContent = releaseState.selfContained.size;
+      });
+      document.querySelectorAll('.release-fd-size').forEach(el => {
+        el.textContent = releaseState.frameworkDependent.size;
+      });
+      document.querySelectorAll('a[data-dl-type="selfContained"]').forEach(a => {
+        a.href = releaseState.selfContained.url;
+      });
+      document.querySelectorAll('a[data-dl-type="frameworkDependent"]').forEach(a => {
+        a.href = releaseState.frameworkDependent.url;
+      });
+    }
+
+    function handleDirectDownload(type, event) {
+      const target = releaseState[type];
+      if (!target || !target.url) return;
+      const label = type === 'selfContained' ? '自包含版' : '框架依赖版';
+      showSnackbar(`正在开始下载 ${label} (${releaseState.version})：${target.name}`);
+      // Close mobile dropdown if open
+      document.querySelectorAll('.dl-dropdown-wrap.is-open').forEach(el => el.classList.remove('is-open'));
+      // Allow native <a> navigation to trigger browser download directly
+    }
+
+    function toggleMobileDropdown(id, event) {
+      event.stopPropagation();
+      const el = document.getElementById(id);
+      const isOpen = el.classList.contains('is-open');
+      document.querySelectorAll('.dl-dropdown-wrap.is-open').forEach(w => w.classList.remove('is-open'));
+      if (!isOpen) el.classList.add('is-open');
+    }
+
+    document.addEventListener('click', () => {
+      document.querySelectorAll('.dl-dropdown-wrap.is-open').forEach(w => w.classList.remove('is-open'));
+    });
+
+    /* ========================================================================
+       2. REAL SCREENSHOTS GALLERY (6 SCENES + LOCAL PREVIEW LOADER)
+       ======================================================================== */
+    const SCREENSHOT_SCENES = [
+      {
+        id: 'home',
+        label: '主页与媒体库',
+        icon: 'home',
+        path: './assets/home.png',
+        desc: 'ALAC/FLAC 曲库统计、最近添加专辑、侧边导航与动态取色界面。'
+      },
+      {
+        id: 'nowplaying',
+        label: '沉浸式播放页',
+        icon: 'graphic_eq',
+        path: './assets/player.png',
+        desc: '无损标识、实时音频波形进度条、动态封底高斯模糊与快捷控制。'
+      },
+      {
+        id: 'lyrics',
+        label: '双语同步歌词',
+        icon: 'lyrics',
+        path: './assets/lyrics.png',
+        desc: '逐行高亮双语实时同步歌词，搭配左侧歌词流与右侧专辑封面控制。'
+      },
+      {
+        id: 'eq',
+        label: '专业 EQ 与 DSP',
+        icon: 'equalizer',
+        path: './assets/eq.png',
+        desc: '15段/多段参量均衡、48段实时FFT频谱、线性/最小相位、Matched/经典、A/B对比与L/R电平表。'
+      },
+      {
+        id: 'signal',
+        label: '实时信号链路',
+        icon: 'route',
+        path: './assets/signal.png',
+        desc: 'WASAPI 共享/独占、ASIO PCM 与 ASIO 原生 DSD128 全链路 Bit-Perfect 状态确认。'
+      },
+      {
+        id: 'tags',
+        label: '批量标签编辑器',
+        icon: 'sell',
+        path: './assets/tag.png',
+        desc: '多文件表格批量编辑、自动猜测、模板互转、在线匹配、本地封面替换与导出。'
+      }
+    ];
+
+    let activeSceneId = 'home';
+    const localPreviewUrls = {};
+
+    function renderScreenshotTabs() {
+      const wrap = document.getElementById('screenshot-tabs');
+      wrap.innerHTML = SCREENSHOT_SCENES.map(s => {
+        const active = s.id === activeSceneId;
+        return `
+          <button onclick="selectScreenshotScene('${s.id}')" class="px-4 py-2 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 m3-transition ${active ? 'bg-m3-primary-container' : 'surface-container text-m3-muted hover:text-[var(--md-sys-color-on-surface)]'}">
+            <span class="material-symbols-rounded text-[17px]">${s.icon}</span>
+            <span>${s.label}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectScreenshotScene(id) {
+      activeSceneId = id;
+      renderScreenshotTabs();
+      const scene = SCREENSHOT_SCENES.find(s => s.id === id) || SCREENSHOT_SCENES[0];
+      document.getElementById('sc-window-title').textContent = scene.label;
+      document.getElementById('sc-ph-icon').textContent = scene.icon;
+      document.getElementById('sc-ph-title').textContent = scene.label;
+      document.getElementById('sc-ph-desc').textContent = scene.desc;
+      document.getElementById('sc-ph-path').textContent = scene.path;
+      document.getElementById('sc-caption-text').textContent = scene.desc;
+
+      const img = document.getElementById('sc-real-img');
+      const src = localPreviewUrls[id] || scene.path;
+      img.classList.add('hidden');
+      document.getElementById('sc-placeholder').classList.remove('hidden');
+      document.getElementById('sc-status-badge').textContent = localPreviewUrls[id] ? '本地预览已载入' : '加载中...';
+      img.src = src;
+    }
+
+    function onScreenshotLoadSuccess() {
+      document.getElementById('sc-real-img').classList.remove('hidden');
+      document.getElementById('sc-placeholder').classList.add('hidden');
+      document.getElementById('sc-status-badge').textContent = localPreviewUrls[activeSceneId] ? '本地实机截图预览' : '实机截图已加载';
+    }
+
+    function onScreenshotLoadError() {
+      document.getElementById('sc-real-img').classList.add('hidden');
+      document.getElementById('sc-placeholder').classList.remove('hidden');
+      document.getElementById('sc-status-badge').textContent = '待放入截图文件';
+    }
+
+    function handleLocalScreenshotUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      loadLocalImageForActiveScene(file);
+      event.target.value = '';
+    }
+
+    function loadLocalImageForActiveScene(file) {
+      if (!file.type.startsWith('image/')) {
+        showSnackbar('请选择有效的图片文件');
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      localPreviewUrls[activeSceneId] = url;
+      selectScreenshotScene(activeSceneId);
+      showSnackbar(`已为当前场景载入本地截图：${file.name}`);
+    }
+
+    /* ========================================================================
+       3. THREE-COLUMN DOCUMENTATION PORTAL (EchoNext-inspired)
+       ======================================================================== */
+    const DOCS_DATA = [
+      {
+        id: 'quickstart',
+        category: '快速开始',
+        title: '简介与安装指南',
+        keywords: '安装 .NET 10 自包含 框架依赖 系统要求 winget',
+        html: `
+          <h1 class="text-3xl font-black tracking-tight mb-4">快速开始</h1>
+          <p>欢迎使用 <strong>CelesteMusicPlayer</strong> 文档中心。CelesteMusicPlayer 是一款专为 Windows 10/11 打造的开源现代发烧级本地音乐播放器，结合了 Flutter 的高帧率桌面渲染、Material Design 3 动态美学以及专业级音频 DSP 与 Bit-Perfect 直出引擎。</p>
+
+          <div class="r-card-sm p-4 my-5 border flex gap-3" style="background:var(--md-green-bg);border-color:var(--md-green-border);">
+            <span class="material-symbols-rounded icon-filled text-[20px] shrink-0" style="color:var(--md-green)">tips_and_updates</span>
+            <div class="text-xs sm:text-sm leading-relaxed">
+              <strong>新手建议：</strong>如果你不确定电脑是否安装了 .NET 10 运行时，直接选择 <strong>自包含版 (Self-Contained)</strong> 即可开箱即用。
+            </div>
+          </div>
+
+          <h2 id="sys-req">系统要求与 .NET 10 安装</h2>
+          <ul>
+            <li><strong>操作系统：</strong>Windows 10 (1903 及以上) 或 Windows 11，64 位 (x64)。</li>
+            <li><strong>显卡驱动：</strong>支持 DirectX 11 / OpenGL 3.3 以上以获得最佳 Flutter 渲染帧率。</li>
+            <li><strong>运行环境：</strong>若选择框架依赖版，需安装微软官方 <code>.NET 10 Desktop Runtime (x64)</code>。</li>
+          </ul>
+          <p>你可以通过微软官网下载页安装，或在 Windows 终端 (PowerShell) 中执行以下命令一键安装：</p>
+          <div class="relative my-4 r-card-sm surface-container border border-m3 overflow-hidden">
+            <div class="px-4 py-2 border-b border-m3 flex items-center justify-between text-xs font-mono text-m3-muted">
+              <span>PowerShell</span>
+              <button onclick="copyCodeBlock(this)" class="text-m3-primary font-semibold hover:underline">复制</button>
+            </div>
+            <pre class="p-4 text-xs font-mono overflow-x-auto"><code>winget install Microsoft.DotNet.DesktopRuntime.10</code></pre>
+          </div>
+
+          <h2 id="version-guide">版本选择指南：自包含 vs 框架依赖</h2>
+          <div class="overflow-x-auto my-4 r-card-sm border border-m3">
+            <table class="w-full text-left text-xs sm:text-sm border-collapse">
+              <thead class="surface-container border-b border-m3">
+                <tr><th class="p-3 font-bold">对比项</th><th class="p-3 font-bold">自包含版 (Self-Contained)</th><th class="p-3 font-bold">框架依赖版 (Framework-Dependent)</th></tr>
+              </thead>
+              <tbody class="divide-y divide-[var(--md-sys-color-outline-variant)]">
+                <tr><td class="p-3 font-medium">前置依赖</td><td class="p-3 text-m3-muted">无，内置完整运行环境</td><td class="p-3 text-m3-muted">需安装 .NET 10 Desktop Runtime (x64)</td></tr>
+                <tr><td class="p-3 font-medium">安装包体积</td><td class="p-3 text-m3-muted">较大</td><td class="p-3 text-m3-muted">极小，适合高频更新</td></tr>
+                <tr><td class="p-3 font-medium">音频与 DSP 功能</td><td class="p-3 text-m3-muted">100% 完整一致</td><td class="p-3 text-m3-muted">100% 完整一致</td></tr>
+              </tbody>
+            </table>
+          </div>
+        `
+      },
+      {
+        id: 'audio-bitperfect',
+        category: '音频输出与 Bit-Perfect',
+        title: '信号链路、WASAPI 与 ASIO DSD',
+        keywords: 'Bit-Perfect WASAPI 独占 ASIO DSD128 信号链路 缓冲',
+        html: `
+          <h1 class="text-3xl font-black tracking-tight mb-4">音频输出与 Bit-Perfect</h1>
+          <p>CelesteMusicPlayer 内置了全透明的<strong>实时音频信号链路</strong>面板，你可以在「设置 → 播放与音频输出」中实时查看解码、缓存、DSP 与硬件输出每一环节的采样率、位深与声道数。</p>
+
+          <h2 id="signal-path-detail">实时音频信号链路详解</h2>
+          <p>当所有音频处理节点均未对原始采样率与位深进行破坏性重采样，且输出模式绕过了 Windows 系统混音器时，链路顶部会亮起 <strong>Bit-Perfect · 已确认</strong> 绿标。</p>
+
+          <h2 id="wasapi-mode">WASAPI 共享与独占模式</h2>
+          <ul>
+            <li><strong>WASAPI 共享：</strong>与其他 Windows 应用共享声卡，音频会经过系统混音器重采样至系统设定格式，适合日常多任务办公。</li>
+            <li><strong>WASAPI 独占：</strong>直接接管声卡硬件通道，彻底绕过 Windows 混音器，实现 16bit/24bit PCM 原生采样率自动切换与 Bit-Perfect 输出。</li>
+          </ul>
+
+          <h2 id="asio-dsd">ASIO 与原生 DSD128 输出</h2>
+          <p>连接支持 ASIO 驱动的外置解码耳放（DAC）时，推荐切换至 <strong>ASIO</strong> 输出模式：</p>
+          <ol>
+            <li>在「输出设备与模式」中选择 <code>ASIO</code>，并挑选对应厂商的 ASIO 驱动（如 FiiO ASIO Driver 等）。</li>
+            <li>播放 <code>.dsf</code> / <code>.dff</code> 文件时，在「解码与 DSD」中将 DSD 输出方式设为 <code>原生 DSD (Native)</code>。</li>
+            <li>确认实时信号链路显示 <code>DSF 文件 → 位序归一化 → 后台喂料 → ASIO 驱动 (IoFormat = DSD) → DAC (原生 DSD)</code> 即代表直通成功。</li>
+          </ol>
+        `
+      },
+      {
+        id: 'dsp-eq',
+        category: 'DSP 与专业均衡器',
+        title: '15 段参量 EQ、相位与方案管理',
+        keywords: 'EQ 均衡器 DSP 线性相位 最小相位 Matched FFT 防削波 A/B',
+        html: `
+          <h1 class="text-3xl font-black tracking-tight mb-4">DSP 与专业均衡器</h1>
+          <p>软件内置发烧级 64-bit 浮点 DSP 引擎，提供 15 段/多段参量均衡器、48 段实时 FFT 频谱分析、L/R 双声道峰值电平表以及耳机校正与卷积支持。</p>
+
+          <h2 id="eq-modes">EQ 模式与相位选择</h2>
+          <ul>
+            <li><strong>最小相位 (Minimum Phase)：</strong>极低延迟，无预振铃效应，模拟经典模拟均衡器听感，适合绝大多数流行与摇滚乐。</li>
+            <li><strong>线性相位 (Linear Phase)：</strong>保持各频段相位完全对齐，无相位失真，适合古典交响与高解析度母带监听。</li>
+            <li><strong>极致 Matched 算法：</strong>在奈奎斯特频率附近仍保持精准的钟形响应曲线，避免传统数字滤波器高频挤压变形。</li>
+          </ul>
+
+          <h2 id="preamp-clip">前置增益与防削波 (Anti-Clip)</h2>
+          <p>当你对低频或人声频段进行了大幅正向增益（例如 +6 dB）时，建议同步开启左侧的<strong>防削波</strong>开关，或适当调低<strong>前置增益 (Preamp)</strong>，防止 L/R 电平表顶红产生数字削波失真。</p>
+
+          <h2 id="ab-presets">A/B 对比与方案导入导出</h2>
+          <p>点击顶部工具栏的 <code>A / B</code> 按钮可在两套独立的均衡曲线之间无缝盲听切换。调校满意后，可在右侧「方案配置」中一键导出为 <code>.json</code> 文件分享给其他烧友。</p>
+        `
+      },
+      {
+        id: 'theme-customization',
+        category: '外观自定义与主题预设',
+        title: 'Material You 与预设 JSON',
+        keywords: '外观 主题 Material You 动态取色 预设 JSON 导出 导入 OLED',
+        html: `
+          <h1 class="text-3xl font-black tracking-tight mb-4">外观自定义与主题预设</h1>
+          <p>CelesteMusicPlayer 深度依赖 Google Material Design 3 (Material You)，允许你从颜色、表面材质到播放栏布局进行全方位的自由定制。</p>
+
+          <h2 id="dynamic-color">动态取色与表面模式</h2>
+          <ul>
+            <li><strong>跟随专辑封面取色：</strong>切换曲目时自动提取封面主色调，生成和谐的 M3 界面色板。</li>
+            <li><strong>固定主色调：</strong>可自由指定任意 HEX 颜色作为全局主题色。</li>
+            <li><strong>表面模式：</strong>提供浅色、深色以及专为 OLED 屏幕优化的纯黑模式。</li>
+          </ul>
+
+          <h2 id="preset-json">制作与导入/导出主题预设 JSON</h2>
+          <p>你可以将当前调校好的颜色、圆角与模糊度导出为标准 JSON 文件，随时备份或与社区分享：</p>
+          <div class="relative my-4 r-card-sm surface-container border border-m3 overflow-hidden">
+            <div class="px-4 py-2 border-b border-m3 flex items-center justify-between text-xs font-mono text-m3-muted">
+              <span>celeste-theme-preset.json</span>
+              <button onclick="copyCodeBlock(this)" class="text-m3-primary font-semibold hover:underline">复制</button>
+            </div>
+            <pre class="p-4 text-xs font-mono overflow-x-auto"><code>{
+  "name": "Starlight Purple",
+  "seedColor": "#6750A4",
+  "surfaceMode": "light",
+  "cornerRadius": 24,
+  "tintIntensity": 45
+}</code></pre>
+          </div>
+        `
+      },
+      {
+        id: 'library-tags',
+        category: '媒体库与标签编辑',
+        title: '曲库扫描与批量标签编辑',
+        keywords: '媒体库 扫描 标签编辑 批量 模板互转 封面 歌词',
+        html: `
+          <h1 class="text-3xl font-black tracking-tight mb-4">媒体库与标签编辑</h1>
+          <p>软件内置高性能本地媒体库索引与完整的表格化音频标签编辑器，无需依赖 Mp3tag 等外部软件即可高效整理数千首无损曲目。</p>
+
+          <h2 id="lib-scan">本地曲库扫描</h2>
+          <p>前往「设置 → 媒体源与曲库」添加你的本地音乐文件夹。支持 FLAC、ALAC、WAV、DSF/DFF、APE、M4A、MP3 等常见格式，并自动按艺术家、专辑艺术家、流派、年份与音乐厂牌多维度归类。</p>
+
+          <h2 id="batch-tag">批量标签编辑与模板互转</h2>
+          <ul>
+            <li><strong>多选批量修改：</strong>勾选多首曲目后，在左侧统一修改专辑、专辑艺术家、年份或流派，按 <code>Ctrl+S</code> 一键写回文件。</li>
+            <li><strong>自动编号与模板互转：</strong>支持从文件名自动解析标题/艺术家/轨号，或按自定义模板批量重命名文件。</li>
+            <li><strong>封面与歌词管理：</strong>支持一键替换本地高清封面、导出内嵌封面，并支持在线匹配双语同步歌词。</li>
+          </ul>
+        `
+      },
+      {
+        id: 'faq',
+        category: '常见问题 FAQ',
+        title: '故障排查与配置迁移',
+        keywords: 'FAQ 常见问题 无声 独占 占用 .NET 10 报错 备份 迁移',
+        html: `
+          <h1 class="text-3xl font-black tracking-tight mb-4">常见问题 FAQ</h1>
+
+          <h2 id="faq-exclusive">开启 WASAPI 独占或 ASIO 后其他软件没有声音？</h2>
+          <p>这是正常现象。独占模式与 ASIO 旨在将音频硬件通道完全交由播放器直通以实现 Bit-Perfect，从而避免 Windows 混音器介入。当你需要同时听浏览器或游戏声音时，切换回 <strong>WASAPI 共享</strong> 即可。</p>
+
+          <h2 id="faq-dotnet">双击启动提示缺少 .NET 10 运行时怎么办？</h2>
+          <div class="r-card-sm p-4 my-4 border flex gap-3" style="background:var(--md-amber-bg);border-color:var(--md-amber-border);">
+            <span class="material-symbols-rounded icon-filled text-[20px] shrink-0" style="color:var(--md-amber)">warning</span>
+            <div class="text-xs sm:text-sm leading-relaxed">
+              此提示仅出现在「框架依赖版」。请前往微软官网下载安装 <strong>.NET 10 Desktop Runtime (x64)</strong>，或直接改用无需配置的「自包含版」。
+            </div>
+          </div>
+
+          <h2 id="faq-backup">如何备份与迁移我的配置、外观与 DSP 方案？</h2>
+          <p>前往「设置 → 备份、诊断与关于」，点击「配置导出」即可将媒体库设置、外观预设与 DSP 方案打包备份，在新电脑上选择导入即可无痛恢复。</p>
+        `
+      }
+    ];
+
+    let activeDocId = 'quickstart';
+
+    function renderDocsSidebar(filterText = '') {
+      const nav = document.getElementById('docs-sidebar-nav');
+      const q = filterText.trim().toLowerCase();
+      const filtered = DOCS_DATA.filter(d => !q || d.title.toLowerCase().includes(q) || d.category.toLowerCase().includes(q) || d.keywords.toLowerCase().includes(q));
+
+      if (filtered.length === 0) {
+        nav.innerHTML = `<div class="text-xs text-m3-muted px-3 py-4">未找到匹配「${filterText}」的文档章节</div>`;
+        return;
+      }
+
+      nav.innerHTML = filtered.map(d => {
+        const active = d.id === activeDocId;
+        return `
+          <div>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-m3-muted px-3 mb-1.5">${d.category}</div>
+            <button onclick="openDocPage('${d.id}')" class="w-full text-left px-3.5 py-2 rounded-full text-xs sm:text-sm font-medium m3-transition ${active ? 'bg-m3-primary-container font-bold' : 'text-m3-muted hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)]'}">
+              ${d.title}
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function filterDocsSidebar(val) {
+      renderDocsSidebar(val);
+    }
+
+    function openDocPage(id, updateHash = true) {
+      const idx = DOCS_DATA.findIndex(d => d.id === id);
+      const doc = idx >= 0 ? DOCS_DATA[idx] : DOCS_DATA[0];
+      activeDocId = doc.id;
+
+      document.getElementById('doc-breadcrumb-cat').textContent = doc.category;
+      document.getElementById('mobile-doc-current-title').textContent = doc.title;
+      document.getElementById('doc-article-content').innerHTML = doc.html;
+
+      renderDocsSidebar(document.getElementById('docs-search-input').value);
+      buildOnThisPageTOC();
+      renderDocPrevNext(idx >= 0 ? idx : 0);
+
+      // Hide mobile sidebar after selection
+      if (window.innerWidth < 1024) {
+        document.getElementById('docs-left-sidebar').classList.add('hidden');
+      }
+      if (updateHash) {
+        history.replaceState(null, '', `#docs/${doc.id}`);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function buildOnThisPageTOC() {
+      const tocList = document.getElementById('doc-toc-list');
+      const headings = document.querySelectorAll('#doc-article-content h2, #doc-article-content h3');
+      if (headings.length === 0) {
+        tocList.innerHTML = '<li class="text-m3-muted opacity-60">本页无子标题</li>';
+        return;
+      }
+      tocList.innerHTML = Array.from(headings).map(h => {
+        const isH3 = h.tagName === 'H3';
+        return `<li class="${isH3 ? 'pl-3' : ''}"><a href="#${h.id}" onclick="document.getElementById('${h.id}').scrollIntoView({behavior:'smooth'});return false;" class="text-m3-muted hover:text-[var(--md-sys-color-primary)] block py-0.5 m3-transition">${h.textContent}</a></li>`;
+      }).join('');
+    }
+
+    function renderDocPrevNext(idx) {
+      const wrap = document.getElementById('doc-prev-next');
+      const prev = DOCS_DATA[idx - 1];
+      const next = DOCS_DATA[idx + 1];
+      wrap.innerHTML = `
+        <div>
+          ${prev ? `<button onclick="openDocPage('${prev.id}')" class="w-full text-left p-4 r-card-sm surface-low border border-m3 hover:border-[var(--md-sys-color-primary)] m3-transition">
+            <div class="text-[11px] text-m3-muted mb-1">← 上一篇</div>
+            <div class="text-sm font-bold text-m3-primary">${prev.title}</div>
+          </button>` : ''}
+        </div>
+        <div>
+          ${next ? `<button onclick="openDocPage('${next.id}')" class="w-full text-right p-4 r-card-sm surface-low border border-m3 hover:border-[var(--md-sys-color-primary)] m3-transition">
+            <div class="text-[11px] text-m3-muted mb-1">下一篇 →</div>
+            <div class="text-sm font-bold text-m3-primary">${next.title}</div>
+          </button>` : ''}
+        </div>
+      `;
+    }
+
+    function toggleMobileDocsSidebar() {
+      document.getElementById('docs-left-sidebar').classList.toggle('hidden');
+    }
+
+    function copyCodeBlock(btn) {
+      const code = btn.closest('.r-card-sm').querySelector('code').textContent;
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showSnackbar('已复制到剪贴板');
+    }
+
+    /* ========================================================================
+       4. VIEW ROUTING (HOME <-> DOCS WITH URL HASH)
+       ======================================================================== */
+    function navigateToView(view, docSlug = null) {
+      const homeView = document.getElementById('home-view');
+      const docsView = document.getElementById('docs-view');
+      const homeAnchors = document.getElementById('home-anchors-nav');
+      const tabHome = document.getElementById('nav-tab-home');
+      const tabDocs = document.getElementById('nav-tab-docs');
+
+      if (view === 'docs') {
+        homeView.classList.add('hidden');
+        docsView.classList.remove('hidden');
+        homeAnchors.classList.add('lg:hidden');
+        tabDocs.className = 'px-3 sm:px-4 py-1.5 rounded-full m3-transition bg-m3-primary text-[var(--md-sys-color-on-primary)]';
+        tabHome.className = 'px-3 sm:px-4 py-1.5 rounded-full m3-transition text-m3-muted hover:text-[var(--md-sys-color-on-surface)]';
+        openDocPage(docSlug || activeDocId, true);
+      } else {
+        docsView.classList.add('hidden');
+        homeView.classList.remove('hidden');
+        homeAnchors.classList.remove('lg:hidden');
+        tabHome.className = 'px-3 sm:px-4 py-1.5 rounded-full m3-transition bg-m3-primary text-[var(--md-sys-color-on-primary)]';
+        tabDocs.className = 'px-3 sm:px-4 py-1.5 rounded-full m3-transition text-m3-muted hover:text-[var(--md-sys-color-on-surface)]';
+        history.replaceState(null, '', '#home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+
+    function handleInitialHash() {
+      const hash = window.location.hash || '';
+      if (hash.startsWith('#docs')) {
+        const slug = hash.split('/')[1] || 'quickstart';
+        navigateToView('docs', slug);
+      }
+    }
+
+    /* ========================================================================
+       5. MATERIAL YOU THEME ENGINE & DRAWER
+       ======================================================================== */
+    let themeConfig = {
+      name: 'Starlight Purple',
+      seedColor: '#6750a4',
+      surfaceMode: 'light',
+      cornerRadius: 24,
+      tintIntensity: 45
+    };
+
+    function hexToHsl(hex) {
+      let c = hex.replace('#', '');
+      if (c.length === 3) c = c.split('').map(x => x + x).join('');
+      const r = parseInt(c.slice(0, 2), 16) / 255;
+      const g = parseInt(c.slice(2, 4), 16) / 255;
+      const b = parseInt(c.slice(4, 6), 16) / 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      let h = 0, s = 0, l = (max + min) / 2;
+      if (max !== min) {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+        else if (max === g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h /= 6;
+      }
+      return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+    }
+
+    const hsl = (h, s, l) => `hsl(${h}, ${Math.max(0, Math.min(100, s))}%, ${Math.max(0, Math.min(100, l))}%)`;
+    const hsla = (h, s, l, a) => `hsla(${h}, ${Math.max(0, Math.min(100, s))}%, ${Math.max(0, Math.min(100, l))}%, ${a})`;
+
+    function applyTheme(cfg) {
+      themeConfig = { ...cfg };
+      const root = document.documentElement;
+      const { h, s } = hexToHsl(cfg.seedColor);
+      const tint = cfg.tintIntensity / 100;
+      const surfSat = Math.round(Math.min(s, 65) * 0.45 * tint);
+      const primSat = Math.max(26, Math.min(s, 85));
+
+      const r = Number(cfg.cornerRadius);
+      root.style.setProperty('--md-radius', `${r}px`);
+      root.style.setProperty('--md-radius-sm', `${Math.max(8, Math.round(r * 0.58))}px`);
+      root.style.setProperty('--md-radius-lg', `${Math.min(34, Math.round(r * 1.2))}px`);
+
+      if (cfg.surfaceMode === 'light') {
+        root.style.setProperty('--md-sys-color-background', hsl(h, surfSat, 98.5));
+        root.style.setProperty('--md-sys-color-surface', hsl(h, surfSat, 98.5));
+        root.style.setProperty('--md-sys-color-surface-container-low', hsl(h, surfSat, 96));
+        root.style.setProperty('--md-sys-color-surface-container', hsl(h, Math.round(surfSat * 1.1), 93));
+        root.style.setProperty('--md-sys-color-surface-container-high', hsl(h, Math.round(surfSat * 1.15), 89.5));
+        root.style.setProperty('--md-sys-color-primary', hsl(h, primSat, 42));
+        root.style.setProperty('--md-sys-color-on-primary', '#ffffff');
+        root.style.setProperty('--md-sys-color-primary-container', hsl(h, Math.min(90, primSat + 10), 90));
+        root.style.setProperty('--md-sys-color-on-primary-container', hsl(h, primSat, 15));
+        root.style.setProperty('--md-sys-color-secondary-container', hsl(h, Math.round(primSat * 0.45), 90));
+        root.style.setProperty('--md-sys-color-on-secondary-container', hsl(h, Math.round(primSat * 0.5), 16));
+        root.style.setProperty('--md-sys-color-on-surface', hsl(h, Math.round(surfSat * 0.35), 12));
+        root.style.setProperty('--md-sys-color-on-surface-variant', hsl(h, Math.round(surfSat * 0.35), 34));
+        root.style.setProperty('--md-sys-color-outline', hsl(h, Math.round(surfSat * 0.35), 48));
+        root.style.setProperty('--md-sys-color-outline-variant', hsl(h, Math.round(surfSat * 0.45), 82));
+        root.style.setProperty('--md-sys-color-nav-glass', hsla(h, surfSat, 98.5, 0.86));
+      } else {
+        const isOled = cfg.surfaceMode === 'oled';
+        root.style.setProperty('--md-sys-color-background', isOled ? '#000000' : hsl(h, surfSat, 7.5));
+        root.style.setProperty('--md-sys-color-surface', isOled ? '#000000' : hsl(h, surfSat, 7.5));
+        root.style.setProperty('--md-sys-color-surface-container-low', isOled ? hsl(h, surfSat, 5) : hsl(h, surfSat, 10.5));
+        root.style.setProperty('--md-sys-color-surface-container', isOled ? hsl(h, surfSat, 8) : hsl(h, surfSat, 13.5));
+        root.style.setProperty('--md-sys-color-surface-container-high', isOled ? hsl(h, surfSat, 12) : hsl(h, surfSat, 18));
+        root.style.setProperty('--md-sys-color-primary', hsl(h, Math.min(90, primSat + 8), 78));
+        root.style.setProperty('--md-sys-color-on-primary', hsl(h, primSat, 14));
+        root.style.setProperty('--md-sys-color-primary-container', hsl(h, Math.round(primSat * 0.7), 26));
+        root.style.setProperty('--md-sys-color-on-primary-container', hsl(h, Math.min(90, primSat + 10), 91));
+        root.style.setProperty('--md-sys-color-secondary-container', hsl(h, Math.round(primSat * 0.35), 24));
+        root.style.setProperty('--md-sys-color-on-secondary-container', hsl(h, Math.round(primSat * 0.45), 90));
+        root.style.setProperty('--md-sys-color-on-surface', hsl(h, Math.round(surfSat * 0.25), 92));
+        root.style.setProperty('--md-sys-color-on-surface-variant', hsl(h, Math.round(surfSat * 0.25), 72));
+        root.style.setProperty('--md-sys-color-outline', hsl(h, Math.round(surfSat * 0.25), 52));
+        root.style.setProperty('--md-sys-color-outline-variant', hsl(h, Math.round(surfSat * 0.35), 24));
+        root.style.setProperty('--md-sys-color-nav-glass', isOled ? 'rgba(0,0,0,0.84)' : hsla(h, surfSat, 8, 0.86));
+      }
+
+      document.getElementById('seed-picker').value = cfg.seedColor;
+      document.getElementById('seed-hex').value = cfg.seedColor.toUpperCase();
+      document.getElementById('slider-radius').value = cfg.cornerRadius;
+      document.getElementById('val-radius').textContent = `${cfg.cornerRadius}px`;
+      document.getElementById('slider-tint').value = cfg.tintIntensity;
+      document.getElementById('val-tint').textContent = `${cfg.tintIntensity}%`;
+      document.querySelectorAll('.mode-seg-btn').forEach(btn => {
+        const active = btn.dataset.modeBtn === cfg.surfaceMode;
+        btn.className = `mode-seg-btn py-2 rounded-full m3-transition ${active ? 'bg-m3-primary text-[var(--md-sys-color-on-primary)]' : 'text-m3-muted'}`;
+      });
+      document.getElementById('theme-json-preview').textContent = JSON.stringify(themeConfig, null, 2);
+    }
+
+    function openThemeDrawer() {
+      document.getElementById('theme-drawer-backdrop').classList.remove('hidden');
+      document.getElementById('theme-drawer').classList.remove('translate-x-full');
+    }
+    function closeThemeDrawer() {
+      document.getElementById('theme-drawer-backdrop').classList.add('hidden');
+      document.getElementById('theme-drawer').classList.add('translate-x-full');
+    }
+    function setSeedColor(hex) { applyTheme({ ...themeConfig, seedColor: hex }); }
+    function setSurfaceMode(mode) { applyTheme({ ...themeConfig, surfaceMode: mode }); }
+    function randomizeSeedColor() {
+      setSeedColor('#' + Math.floor(Math.random() * 16777215).toString(16).padStart(6, '0'));
+    }
+    function exportThemeJSON() {
+      const blob = new Blob([JSON.stringify(themeConfig, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'celeste-theme-preset.json';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showSnackbar('已导出外观预设 JSON 文件');
+    }
+    function importThemeFile(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          const obj = JSON.parse(ev.target.result);
+          if (!obj.seedColor) throw new Error('Invalid');
+          applyTheme({ ...themeConfig, ...obj });
+          showSnackbar('已导入并应用外观预设');
+        } catch {
+          showSnackbar('JSON 文件格式无效');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    }
+
+    /* ========================================================================
+       6. BILINGUAL I18N (ZH / EN) & SNACKBAR
+       ======================================================================== */
+    let currentLang = 'zh';
+    let snackbarTimer = null;
+    const zhCache = {};
+    const I18N_EN = {
+      nav_home: 'Home', nav_docs: 'Docs', nav_features: 'Features', nav_screenshots: 'Screenshots', nav_download: 'Download', nav_cta: 'Download',
+      dl_menu_title: 'Select Latest Windows Installer', dl_sc_title: 'Self-Contained', dl_recommended: 'Recommended',
+      dl_sc_desc: 'Bundles .NET runtime. Ready out of the box.', dl_fd_title: 'Framework-Dependent',
+      dl_fd_desc: 'Smaller size. Requires .NET 10 Desktop Runtime.', dl_dotnet_link: 'Download .NET 10 Desktop Runtime (x64)',
+      dl_all_releases: 'View All Releases on GitHub',
+      hero_eyebrow: 'Windows Exclusive · Flutter Desktop · Material You · Bit-Perfect',
+      hero_title: 'Modern Audiophile Local Music Player for Windows',
+      hero_subtitle: 'Combining Symfonium-inspired aesthetics with a silky-smooth Flutter frontend. Built-in 15-band DSP/EQ, Bit-Perfect WASAPI/ASIO/Native DSD128 output, customizable theme presets, and a complete batch audio tag editor.',
+      hero_cta_dl: 'Download for Windows', hero_cta_docs: 'Read Documentation',
+      feat_kicker: 'CORE FEATURES', feat_heading: 'Crafted for pure fidelity and effortless control',
+      f1_title: 'Pro DSP & Parametric EQ', f2_title: 'Bit-Perfect & Live Signal Path', f3_title: 'Symfonium-inspired Aesthetics',
+      f4_title: 'Silky Flutter Desktop Experience', f5_title: 'Complete Batch Tag Editor', f6_title: 'Wide Lossless Format Support',
+      sc_kicker: 'REAL SCREENSHOTS', sc_heading: 'Authentic Windows Desktop Interface', sc_load_local: 'Preview Local Screenshot',
+      dl_sec_kicker: 'DOWNLOAD & RUNTIME', dl_sec_heading: 'Choose Your Windows Build', dl_btn_sc: 'Download Self-Contained', dl_btn_fd: 'Download Framework-Dependent'
+    };
+
+    function toggleLanguage() {
+      currentLang = currentLang === 'zh' ? 'en' : 'zh';
+      document.getElementById('lang-label').textContent = currentLang === 'zh' ? 'EN' : '中文';
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.dataset.i18n;
+        if (!zhCache[key]) zhCache[key] = el.textContent;
+        el.textContent = currentLang === 'en' ? (I18N_EN[key] || zhCache[key]) : zhCache[key];
+      });
+    }
+
+    function showSnackbar(msg) {
+      const el = document.getElementById('m3-snackbar');
+      el.textContent = msg;
+      el.classList.remove('opacity-0', 'translate-y-4');
+      clearTimeout(snackbarTimer);
+      snackbarTimer = setTimeout(() => el.classList.add('opacity-0', 'translate-y-4'), 3000);
+    }
+
+    /* ========================================================================
+       7. INITIALIZATION
+       ======================================================================== */
+    window.addEventListener('DOMContentLoaded', () => {
+      applyTheme(themeConfig);
+      syncReleaseUI();
+      fetchLatestRelease();
+      selectScreenshotScene('home');
+      renderDocsSidebar();
+      handleInitialHash();
+
+      // Theme Drawer Input Listeners
+      document.getElementById('seed-picker').addEventListener('input', e => setSeedColor(e.target.value));
+      document.getElementById('seed-hex').addEventListener('change', e => {
+        if (/^#[0-9a-fA-F]{6}$/.test(e.target.value.trim())) setSeedColor(e.target.value.trim());
+      });
+      document.getElementById('slider-radius').addEventListener('input', e => applyTheme({ ...themeConfig, cornerRadius: Number(e.target.value) }));
+      document.getElementById('slider-tint').addEventListener('input', e => applyTheme({ ...themeConfig, tintIntensity: Number(e.target.value) }));
+
+      // Drag & Drop support on Screenshot Frame
+      const dropzone = document.getElementById('screenshot-dropzone');
+      dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.style.borderColor = 'var(--md-sys-color-primary)'; });
+      dropzone.addEventListener('dragleave', () => { dropzone.style.borderColor = ''; });
+      dropzone.addEventListener('drop', e => {
+        e.preventDefault();
+        dropzone.style.borderColor = '';
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          loadLocalImageForActiveScene(e.dataTransfer.files[0]);
+        }
+      });
+    });
+  </script>
+</body>
+</html>
